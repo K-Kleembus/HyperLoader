@@ -287,32 +287,22 @@ def launch_pending_update() -> None:
     """Called right before the app quits: copy the new files over and restart."""
     if _pending_update is None:
         return
-    # The script lives outside the update folder (it deletes that folder at the end).
-    bat = CACHE_DIR / "apply_update.bat"
-    log = LOG_DIR / "update.log"
-    bat.write_text(
-        "@echo off\r\n"
-        "chcp 65001 >nul\r\n"  # paths may contain umlauts
-        f"set PID={os.getpid()}\r\n"
-        f'echo %date% %time% warte auf Programmende (PID %PID%) >> "{log}"\r\n'
-        ":wait\r\n"
-        # ping instead of timeout: timeout needs a console, which this hidden script doesn't have
-        'tasklist /FI "PID eq %PID%" /NH | find " %PID% " >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n'
-        f'echo %date% %time% kopiere neue Dateien >> "{log}"\r\n'
-        f'robocopy "{_pending_update}" "{APP_DIR}" /E /XD data engines models Output /R:5 /W:1 /NP /NFL /NDL >> "{log}"\r\n'
-        f'echo %date% %time% robocopy fertig (Code %errorlevel%), starte neu >> "{log}"\r\n'
-        f'start "" "{APP_DIR / "HyperLoader.exe"}"\r\n'
-        f'rmdir /s /q "{CACHE_DIR / "update"}"\r\n',
-        encoding="utf-8",
-    )
-    # Fully detached: survives the app exiting (also when the app runs inside a Windows job object).
+    # Run the updater with the NEW version's python (the installed runtime must not be locked)
+    # and the NEW version's updater script. No console tools involved - those hang without a console.
+    new = _pending_update
+    pyw = new / "runtime" / "pythonw.exe"
+    script = new / "app" / "hyperloader" / "workers" / "apply_update.py"
+    args = [str(pyw), "-E", "-s", str(script), str(os.getpid()), str(new), str(APP_DIR), str(LOG_DIR / "update.log")]
     DETACHED_PROCESS, NEW_GROUP, BREAKAWAY = 0x00000008, 0x00000200, 0x01000000
-    try:
-        subprocess.Popen(["cmd", "/c", str(bat)], close_fds=True,
-                         creationflags=DETACHED_PROCESS | NEW_GROUP | BREAKAWAY | CREATE_NO_WINDOW)
+    try:  # break away from job objects so it survives the app exiting
+        subprocess.Popen(args, cwd=str(new), close_fds=True, creationflags=DETACHED_PROCESS | NEW_GROUP | BREAKAWAY)
     except OSError:  # job doesn't allow breakaway
-        subprocess.Popen(["cmd", "/c", str(bat)], close_fds=True,
-                         creationflags=DETACHED_PROCESS | NEW_GROUP | CREATE_NO_WINDOW)
+        subprocess.Popen(args, cwd=str(new), close_fds=True, creationflags=DETACHED_PROCESS | NEW_GROUP)
+
+
+def cleanup_old_update() -> None:
+    """Remove leftovers of an applied update (called at startup)."""
+    shutil.rmtree(CACHE_DIR / "update", ignore_errors=True)
 
 
 # ====================================================================== registry

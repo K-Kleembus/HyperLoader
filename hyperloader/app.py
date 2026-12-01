@@ -181,6 +181,7 @@ def _start_server(window: MainWindow, ctx: AppContext) -> QLocalServer:
 # ====================================================================== startup tasks
 def _startup_checks(ctx: AppContext) -> None:
     cleanup_old_logs(int(settings.get("general.log_days") or 30))
+    comp_mod.cleanup_old_update()
     online = bool(settings.get("updates.check_on_start"))
 
     def after_check():
