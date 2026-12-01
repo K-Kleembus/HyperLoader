@@ -19,7 +19,7 @@ from PySide6.QtCore import QObject, Signal
 
 from ..version import APP_NAME, UPDATE_REPO, VERSION
 from . import net
-from .paths import APP_DIR, BIN_DIR, CACHE_DIR, CREATE_NO_WINDOW, FROZEN
+from .paths import APP_DIR, BIN_DIR, CACHE_DIR, CREATE_NO_WINDOW, FROZEN, LOG_DIR
 from .process import run_capture, run_streaming
 from .settings import Field, settings
 from .tasks import run_in_thread
@@ -287,18 +287,32 @@ def launch_pending_update() -> None:
     """Called right before the app quits: copy the new files over and restart."""
     if _pending_update is None:
         return
-    bat = CACHE_DIR / "update" / "apply_update.bat"
+    # The script lives outside the update folder (it deletes that folder at the end).
+    bat = CACHE_DIR / "apply_update.bat"
+    log = LOG_DIR / "update.log"
     bat.write_text(
         "@echo off\r\n"
+        "chcp 65001 >nul\r\n"  # paths may contain umlauts
         f"set PID={os.getpid()}\r\n"
+        f'echo %date% %time% warte auf Programmende (PID %PID%) >> "{log}"\r\n'
         ":wait\r\n"
-        'tasklist /FI "PID eq %PID%" | find "%PID%" >nul && (timeout /t 1 /nobreak >nul & goto wait)\r\n'
-        f'robocopy "{_pending_update}" "{APP_DIR}" /E /XD data engines models Output /R:5 /W:1 /NFL /NDL /NJH /NJS >nul\r\n'
+        # ping instead of timeout: timeout needs a console, which this hidden script doesn't have
+        'tasklist /FI "PID eq %PID%" /NH | find " %PID% " >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n'
+        f'echo %date% %time% kopiere neue Dateien >> "{log}"\r\n'
+        f'robocopy "{_pending_update}" "{APP_DIR}" /E /XD data engines models Output /R:5 /W:1 /NP /NFL /NDL >> "{log}"\r\n'
+        f'echo %date% %time% robocopy fertig (Code %errorlevel%), starte neu >> "{log}"\r\n'
         f'start "" "{APP_DIR / "HyperLoader.exe"}"\r\n'
         f'rmdir /s /q "{CACHE_DIR / "update"}"\r\n',
         encoding="utf-8",
     )
-    subprocess.Popen(["cmd", "/c", str(bat)], creationflags=CREATE_NO_WINDOW | 0x00000008)  # DETACHED_PROCESS
+    # Fully detached: survives the app exiting (also when the app runs inside a Windows job object).
+    DETACHED_PROCESS, NEW_GROUP, BREAKAWAY = 0x00000008, 0x00000200, 0x01000000
+    try:
+        subprocess.Popen(["cmd", "/c", str(bat)], close_fds=True,
+                         creationflags=DETACHED_PROCESS | NEW_GROUP | BREAKAWAY | CREATE_NO_WINDOW)
+    except OSError:  # job doesn't allow breakaway
+        subprocess.Popen(["cmd", "/c", str(bat)], close_fds=True,
+                         creationflags=DETACHED_PROCESS | NEW_GROUP | CREATE_NO_WINDOW)
 
 
 # ====================================================================== registry

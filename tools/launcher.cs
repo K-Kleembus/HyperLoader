@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HyperLoader")]
 [assembly: System.Reflection.AssemblyProduct("HyperLoader")]
 [assembly: System.Reflection.AssemblyDescription("HyperLoader launcher")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
 
 static class Launcher
 {
