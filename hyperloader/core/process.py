@@ -102,7 +102,7 @@ class ProcessRunner(QObject):
     def _on_error(self, err: QProcess.ProcessError) -> None:
         if err == QProcess.FailedToStart and not self._done:
             self._done = True
-            self.line.emit(f"Programm konnte nicht gestartet werden: {self.program}")
+            self.line.emit(f"Could not start program: {self.program}")
             self.finished.emit(-1)
 
 
@@ -116,9 +116,9 @@ def run_capture(args: Sequence[str | Path], timeout: float = 60, env: dict[str, 
         out = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
         return r.returncode, out.strip()
     except FileNotFoundError:
-        return -1, f"nicht gefunden: {args[0]}"
+        return -1, f"not found: {args[0]}"
     except subprocess.TimeoutExpired:
-        return -1, "Zeitüberschreitung"
+        return -1, "Timed out"
 
 
 def run_streaming(args: Sequence[str | Path], on_line, env: dict[str, str] | None = None,

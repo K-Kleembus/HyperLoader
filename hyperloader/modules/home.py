@@ -48,11 +48,11 @@ class GradientTitle(QWidget):
 def ago(ts: float) -> str:
     d = time.time() - ts
     if d < 60:
-        return "gerade eben"
+        return "just now"
     if d < 3600:
-        return f"vor {int(d // 60)} min"
+        return f"{int(d // 60)} min ago"
     if d < 86400:
-        return f"vor {int(d // 3600)} h"
+        return f"{int(d // 3600)} h ago"
     return time.strftime("%d.%m.%Y", time.localtime(ts))
 
 
@@ -61,12 +61,12 @@ class HomeModule(ToolModule):
     title = "Home"
     icon = "home"
     accent = ACCENT_BLUE
-    description = "Übersicht"
+    description = "Overview"
 
     def build_page(self) -> QWidget:
         inner, lay = page_container(spacing=18)
         lay.addWidget(GradientTitle("HyperLoader"))
-        lay.addWidget(label("Deine Werkzeugkiste für Downloads und Audio. Wähle oben ein Werkzeug oder starte hier.",
+        lay.addWidget(label("Your toolbox for downloads and audio. Pick a tool above or start here.",
                             "muted", wrap=True))
 
         self.update_banner = Banner("", "info")
@@ -83,7 +83,7 @@ class HomeModule(ToolModule):
             c.clicked.connect(lambda m=m: self.ctx.navigate.emit(m.id))
             badge = label("", "faint")
             self.badges[m.id] = badge
-            m.badge_changed.connect(lambda n, b=badge: b.setText(f"{n} aktiv" if n else ""))
+            m.badge_changed.connect(lambda n, b=badge: b.setText(f"{n} active" if n else ""))
             head = hbox(IconTile(m.icon, 44, m.accent), label(m.title, "h2"), "stretch", badge, spacing=14)
             head.setAlignment(Qt.AlignVCenter)
             desc = label(m.description, "muted", wrap=True)
@@ -134,11 +134,11 @@ class HomeModule(ToolModule):
     def _fill_recent(self) -> None:
         c = self.recent_card
         self._clear(c)
-        c.add(hbox(label("Zuletzt", "h2"), "stretch",
-                   button("Verlauf leeren", kind="ghost", on_click=self.ctx.history.clear)))
+        c.add(hbox(label("Recent", "h2"), "stretch",
+                   button("Clear history", kind="ghost", on_click=self.ctx.history.clear)))
         entries = self.ctx.history.entries[:8]
         if not entries:
-            c.add(label("Noch keine Aktivität. Fertige Downloads und Instrumentals erscheinen hier.", "muted", wrap=True))
+            c.add(label("No activity yet. Finished downloads and instrumentals show up here.", "muted", wrap=True))
             return
         for e in entries:
             m = self.ctx.module(e.module_id)
@@ -152,35 +152,35 @@ class HomeModule(ToolModule):
             outs = e.output_paths()
             row = hbox(g, vbox(title, meta, spacing=0), "stretch", spacing=8)
             if outs and outs[-1].exists():
-                row.addWidget(icon_button("play", "Öffnen", lambda p=outs[-1]: open_file(p)))
-                row.addWidget(icon_button("folder", "Im Ordner anzeigen", lambda p=outs[-1]: open_in_explorer(p, True)))
+                row.addWidget(icon_button("play", "Open", lambda p=outs[-1]: open_file(p)))
+                row.addWidget(icon_button("folder", "Show in folder", lambda p=outs[-1]: open_in_explorer(p, True)))
             lp = from_portable(e.log)
             if lp and lp.exists():
-                row.addWidget(icon_button("log", "Log öffnen", lambda p=lp: open_file(p)))
+                row.addWidget(icon_button("log", "Open log", lambda p=lp: open_file(p)))
             c.add(row)
 
     def _fill_components(self) -> None:
         c = self.comp_card
         self._clear(c)
-        c.add(hbox(label("Komponenten", "h2"), "stretch",
-                   icon_button("settings", "Verwalten", lambda: self.ctx.navigate.emit("settings:components"))))
+        c.add(hbox(label("Components", "h2"), "stretch",
+                   icon_button("settings", "Manage", lambda: self.ctx.navigate.emit("settings:components"))))
         for comp in self.ctx.components.items:
             if comp.id == "app":
                 continue
             if comp.checking:
-                dot, color, txt = "clock", T.TEXT_FAINT, "prüfe …"
+                dot, color, txt = "clock", T.TEXT_FAINT, "checking …"
             elif not comp.installed:
-                dot, color, txt = "warning", T.WARNING, "nicht installiert"
+                dot, color, txt = "warning", T.WARNING, "not installed"
             elif comp.update_available:
                 dot, color, txt = "update", "#5B8DEF", f"{comp.installed_version} → {comp.latest_version}"
             else:
-                dot, color, txt = "check", T.SUCCESS, comp.installed_version or "bereit"
+                dot, color, txt = "check", T.SUCCESS, comp.installed_version or "ready"
             c.add(hbox(GlyphLabel(dot, 13, color), label(comp.name), "stretch", label(txt, "faint"), spacing=8))
         ups = self.ctx.components.updates
         if ups:
-            self.update_banner.set(f"Updates verfügbar: {', '.join(u.name for u in ups)}", "info")
+            self.update_banner.set(f"Updates available: {', '.join(u.name for u in ups)}", "info")
             self.update_banner.clear_actions()
-            self.update_banner.add_action("Alle aktualisieren", self._update_all, kind="primary")
+            self.update_banner.add_action("Update all", self._update_all, kind="primary")
             self.update_banner.setVisible(True)
         else:
             self.update_banner.setVisible(False)

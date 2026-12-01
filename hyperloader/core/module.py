@@ -45,7 +45,7 @@ class ToolModule(QObject):
         return []
 
     def components(self) -> list[Component]:
-        """External tools/runtimes this module brings along (shown under Komponenten)."""
+        """External tools/runtimes this module brings along (shown under Components)."""
         return []
 
     def build_page(self) -> QWidget:

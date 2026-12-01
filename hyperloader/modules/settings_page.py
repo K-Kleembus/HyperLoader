@@ -20,19 +20,19 @@ from ..ui.widgets import Card, PathPicker, button, hbox, icon_button, label, pag
 from ..version import APP_NAME, VERSION
 
 GENERAL_FIELDS = [
-    Field("general.start_tab", "Beim Start öffnen", "choice", "home", section="Programm",
-          choices=[("Home", "home"), ("Zuletzt benutzten Tab", "last")]),
-    Field("general.confirm_close", "Warnen beim Schließen", "bool", True, section="Programm",
-          help="Nachfragen, wenn beim Beenden noch Downloads oder andere Aufgaben laufen."),
-    Field("general.notifications", "Benachrichtigungen", "choice", "smart", section="Programm",
-          choices=[("Im Programm + Windows, wenn im Hintergrund", "smart"), ("Nur im Programm", "app"), ("Aus", "off")]),
-    Field("updates.check_on_start", "Beim Start nach Updates suchen", "bool", True, section="Updates"),
-    Field("updates.repo", "Update-Kanal", "text", "", section="Updates",
-          help="GitHub »owner/repo«, von dem HyperLoader selbst Updates bezieht. Leer = Standard."),
-    Field("updates.token", "GitHub-Token", "text", "", section="Updates",
-          help="Nur für private Update-Kanäle nötig. Leer = automatisch vom angemeldeten GitHub CLI (gh)."),
-    Field("general.log_days", "Logs aufbewahren (Tage)", "int", 30, minimum=1, maximum=365, section="Logs",
-          help="Ältere Logdateien werden beim Start automatisch gelöscht."),
+    Field("general.start_tab", "Open on start", "choice", "home", section="App",
+          choices=[("Home", "home"), ("Last used tab", "last")]),
+    Field("general.confirm_close", "Warn on close", "bool", True, section="App",
+          help="Ask before quitting while downloads or other tasks are still running."),
+    Field("general.notifications", "Notifications", "choice", "smart", section="App",
+          choices=[("In the app + Windows when in background", "smart"), ("In the app only", "app"), ("Off", "off")]),
+    Field("updates.check_on_start", "Check for updates on start", "bool", True, section="Updates"),
+    Field("updates.repo", "Update channel", "text", "", section="Updates",
+          help="GitHub »owner/repo« that HyperLoader gets its own updates from. Empty = default."),
+    Field("updates.token", "GitHub token", "text", "", section="Updates",
+          help="Only needed for private update channels. Empty = taken from the signed-in GitHub CLI (gh)."),
+    Field("general.log_days", "Keep logs (days)", "int", 30, minimum=1, maximum=365, section="Logs",
+          help="Older log files are deleted automatically on start."),
 ]
 
 
@@ -66,7 +66,7 @@ class FieldEditor(QWidget):
             w.currentIndexChanged.connect(lambda *_: s.set(f.key, w.currentData()))
         elif f.kind in ("folder", "file", "exe"):
             w = PathPicker("folder" if f.kind == "folder" else "file", f.file_filter,
-                           placeholder="Standard verwenden" if not f.default_factory else "")
+                           placeholder="Use default" if not f.default_factory else "")
             p = s.get_path(f.key)
             w.set_text(str(p) if p else "")
             w.changed.connect(lambda t: s.set(f.key, t) if t else s.reset(f.key))
@@ -81,7 +81,7 @@ class FieldEditor(QWidget):
         lay.addWidget(w, 1 if expand else 0)
         if not expand:
             lay.addStretch(1)
-        self.reset_btn = retain_size(icon_button("retry", "Auf Standard zurücksetzen", self._reset))
+        self.reset_btn = retain_size(icon_button("retry", "Reset to default", self._reset))
         lay.addWidget(self.reset_btn)
         self.reset_btn.setVisible(not s.is_default(f.key))
         s.changed.connect(self._on_changed)
@@ -145,7 +145,7 @@ def build_form(ctx, fields: list[Field]) -> QWidget:
     host.setLayout(lay)
     sections: dict[str, list[Field]] = {}
     for f in fields:
-        sections.setdefault(f.section or "Allgemein", []).append(f)
+        sections.setdefault(f.section or "General", []).append(f)
     for name, fs in sections.items():
         lay.addWidget(form_card(name, [(f.label, FieldEditor(ctx, f), f.help) for f in fs]))
     lay.addStretch(1)
@@ -154,7 +154,7 @@ def build_form(ctx, fields: list[Field]) -> QWidget:
 
 class SettingsModule(ToolModule):
     id = "settings"
-    title = "Einstellungen"
+    title = "Settings"
     icon = "settings"
     accent = ACCENT_BLUE
     show_in_tabs = False
@@ -178,12 +178,12 @@ class SettingsModule(ToolModule):
         row.addWidget(self.stack, 1)
         self.sections: dict[str, int] = {}
 
-        self._add("general", "Allgemein", "settings", self._general_page())
+        self._add("general", "General", "settings", self._general_page())
         for m in self.ctx.modules:
             if m is not self and m.settings_fields():
                 self._add(m.id, m.title, m.icon, self._wrap(m.title, build_form(self.ctx, m.settings_fields())))
-        self._add("components", "Komponenten & Updates", "package", self._components_page())
-        self._add("about", "Über", "info", self._about_page())
+        self._add("components", "Components & updates", "package", self._components_page())
+        self._add("about", "About", "info", self._about_page())
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)
         return page
@@ -209,23 +209,23 @@ class SettingsModule(ToolModule):
     # ---------------------------------------------------------------- general
     def _general_page(self) -> QWidget:
         body = build_form(self.ctx, GENERAL_FIELDS)
-        folders = form_card("Ordner", [
-            ("Programmordner", hbox_widget(button("Öffnen", "folder", on_click=lambda: open_in_explorer(APP_DIR))), ""),
-            ("Einstellungen & Verlauf", hbox_widget(button("Öffnen", "folder", on_click=lambda: open_in_explorer(DATA_DIR))),
-             "Persönliche Daten. Beim Weitergeben des Programms einfach weglassen."),
-            ("Logs", hbox_widget(button("Öffnen", "folder", on_click=lambda: open_in_explorer(LOG_DIR)),
-                                 button("Alte jetzt löschen", "delete", on_click=self._cleanup_logs)),
-             "Jede Aufgabe schreibt eine eigene Logdatei, dazu das Programm-Log hyperloader.log."),
+        folders = form_card("Folders", [
+            ("App folder", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(APP_DIR))), ""),
+            ("Settings & history", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(DATA_DIR))),
+             "Personal data. Leave it out when you share the app."),
+            ("Logs", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(LOG_DIR)),
+                                 button("Delete old ones now", "delete", on_click=self._cleanup_logs)),
+             "Every task writes its own log file, plus the app log hyperloader.log."),
         ])
         body.layout().insertWidget(body.layout().count() - 1, folders)
-        return self._wrap("Allgemein", body)
+        return self._wrap("General", body)
 
     def _cleanup_logs(self) -> None:
         days = int(self.ctx.settings.get("general.log_days") or 30)
-        if QMessageBox.question(self._page, "Logs löschen", f"Alle Logs löschen, die älter als {days} Tage sind?") \
+        if QMessageBox.question(self._page, "Delete logs", f"Delete all logs older than {days} days?") \
                 == QMessageBox.Yes:
             n = cleanup_old_logs(days)
-            self.ctx.notify.emit("Logs aufgeräumt", f"{n} alte Logdateien gelöscht.", "success")
+            self.ctx.notify.emit("Logs cleaned up", f"Deleted {n} old log file{'' if n == 1 else 's'}.", "success")
 
     # ---------------------------------------------------------------- components
     def _components_page(self) -> QWidget:
@@ -239,14 +239,14 @@ class SettingsModule(ToolModule):
         self.comp_cards.setLayout(self.comp_cards_lay)
         lay.addWidget(self.comp_cards)
         lay.addSpacing(8)
-        lay.addWidget(label("Aufgaben", "h2"))
-        jl = JobList(self.ctx.system_queue, "update", "Keine laufenden Updates", "Updates und Installationen erscheinen hier.")
+        lay.addWidget(label("Tasks", "h2"))
+        jl = JobList(self.ctx.system_queue, "update", "No updates running", "Updates and installs show up here.")
         jl.setMinimumHeight(200)
         lay.addWidget(jl)
         self.ctx.components.changed.connect(self._fill_components)
         self._fill_components()
-        check = button("Nach Updates suchen", "retry", on_click=lambda: self.ctx.components.refresh_all(True))
-        return self._wrap("Komponenten & Updates", host, check)
+        check = button("Check for updates", "retry", on_click=lambda: self.ctx.components.refresh_all(True))
+        return self._wrap("Components & updates", host, check)
 
     def _fill_components(self) -> None:
         lay = self.comp_cards_lay
@@ -256,13 +256,13 @@ class SettingsModule(ToolModule):
                 w.deleteLater()
         for c in self.ctx.components.items:
             if c.checking:
-                status, role = "Prüfe …", "faint"
+                status, role = "Checking …", "faint"
             elif not c.installed:
-                status, role = "Nicht installiert", "warning"
+                status, role = "Not installed", "warning"
             elif c.update_available:
                 status, role = f"Update: {c.installed_version} → {c.latest_version}", "accent"
             else:
-                status, role = f"{c.installed_version or '?'}" + (" · aktuell" if c.checked and c.latest_version else ""), "success"
+                status, role = f"{c.installed_version or '?'}" + (" · up to date" if c.checked and c.latest_version else ""), "success"
 
             actions = QWidget()
             actions.setObjectName("Transparent")
@@ -270,19 +270,19 @@ class SettingsModule(ToolModule):
             a_lay = hbox(spacing=T.GAP)
             actions.setLayout(a_lay)
             if c.can_update() and not isinstance(c, AppComponent):
-                auto = QCheckBox("Automatisch")
-                auto.setToolTip("Beim Start automatisch aktualisieren, wenn eine neue Version da ist")
+                auto = QCheckBox("Automatic")
+                auto.setToolTip("Update automatically on start when a new version is out")
                 auto.setChecked(c.auto_update)
                 auto.toggled.connect(lambda x, c=c: self.ctx.settings.set(f"components.{c.id}.auto_update", x))
                 a_lay.addWidget(auto)
             if not c.installed and c.can_install():
                 hint = c.install_size_hint()
-                a_lay.addWidget(button(f"Installieren · {hint}" if hint else "Installieren", "download", "primary",
+                a_lay.addWidget(button(f"Install · {hint}" if hint else "Install", "download", "primary",
                                        on_click=lambda c=c: self.ctx.run_component_job(c, install=True)))
             elif c.update_available:
-                a_lay.addWidget(button("Aktualisieren", "update", "primary", on_click=lambda c=c: self.ctx.run_component_job(c)))
+                a_lay.addWidget(button("Update", "update", "primary", on_click=lambda c=c: self.ctx.run_component_job(c)))
             elif c.installed and c.can_update() and not isinstance(c, AppComponent):
-                a_lay.addWidget(button("Aktualisieren", "retry", on_click=lambda c=c: self.ctx.run_component_job(c)))
+                a_lay.addWidget(button("Update", "retry", on_click=lambda c=c: self.ctx.run_component_job(c)))
 
             card = Card(padding=18, spacing=4)
             head = hbox(label(c.name, "h3"), label(status, role), "stretch", actions, spacing=12)
@@ -291,7 +291,7 @@ class SettingsModule(ToolModule):
             card.add(label(c.description, "muted", wrap=True))
             path = c.locate()
             if isinstance(c, AppComponent) and not c.can_update():
-                card.add(label("Programm-Updates gibt es nur in der weitergegebenen Version mit eingetragenem Update-Kanal.",
+                card.add(label("App updates only work in the shared package with an update channel set.",
                                "faint", wrap=True))
             elif path and not isinstance(c, AppComponent):
                 card.add(label(str(path), "faint", selectable=True))
@@ -303,15 +303,15 @@ class SettingsModule(ToolModule):
     def _about_page(self) -> QWidget:
         body = Card(padding=20, spacing=10).add(
             label(f"{APP_NAME} {VERSION}", "h2"),
-            label("Ein Programm für YouTube-Downloads, KI-Instrumentals und mehr. "
-                  "Alles liegt im Programmordner – zum Weitergeben einfach den Ordner zippen.", "muted", wrap=True),
-            label("Verwendet: yt-dlp · FFmpeg · Deno · uv · audio-separator · PyTorch · Qt (PySide6)", "faint", wrap=True),
-            label(f"Programmordner: {APP_DIR}", "faint", selectable=True),
+            label("An app for YouTube and Spotify downloads, AI instrumentals and more. "
+                  "Everything lives in the app folder – to share it, just zip the folder.", "muted", wrap=True),
+            label("Uses: yt-dlp · FFmpeg · Deno · uv · audio-separator · PyTorch · Qt (PySide6)", "faint", wrap=True),
+            label(f"App folder: {APP_DIR}", "faint", selectable=True),
         )
         host = QWidget()
         host.setObjectName("Transparent")
         host.setLayout(vbox(body, "stretch"))
-        return self._wrap("Über", host)
+        return self._wrap("About", host)
 
 
 def hbox_widget(*items) -> QWidget:

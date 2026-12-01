@@ -33,7 +33,7 @@ def github_latest(repo: str, token: str | None = None) -> dict:
         return http_json(f"https://api.github.com/repos/{repo}/releases/latest", token=token)
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            raise RuntimeError("Kein Zugriff auf den Update-Kanal (privat oder noch kein Release)") from None
+            raise RuntimeError("No access to the update channel (private or no release yet)") from None
         raise
 
 
@@ -59,7 +59,7 @@ def download(url: str, dest: Path, progress: Callable[[float | None, str], None]
         done = 0
         while True:
             if cancelled and cancelled():
-                raise RuntimeError("Abgebrochen")
+                raise RuntimeError("Canceled")
             chunk = r.read(1 << 16)
             if not chunk:
                 break

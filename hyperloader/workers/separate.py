@@ -64,7 +64,7 @@ def get_separator(cmd):
     key = (cmd["model"], cmd["model_dir"], cmd["format"], cmd["stems"])
     if _sep is not None and _key == key:
         return _sep
-    emit("status", text="Lade KI-Modell …")
+    emit("status", text="Loading AI model …")
     import logging
     from audio_separator.separator import Separator
 
@@ -78,7 +78,7 @@ def get_separator(cmd):
     )
     sep.load_model(model_filename=cmd["model"])
     _sep, _key = sep, key
-    emit("status", text="Modell geladen")
+    emit("status", text="Model loaded")
     return sep
 
 
@@ -92,7 +92,7 @@ def separate(cmd):
     base = os.path.splitext(os.path.basename(cmd["file"]))[0]
     names = {"Instrumental": f"{base} (Instrumental)", "Vocals": f"{base} (Vocals)"}
     sys.stderr.last = -1
-    emit("status", text="Trenne Gesang und Instrumental …")
+    emit("status", text="Separating vocals and instrumental …")
     files = sep.separate(cmd["file"], custom_output_names=names)
     outputs = [f if os.path.isabs(f) else os.path.join(out_dir, f) for f in files]
     return outputs

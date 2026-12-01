@@ -51,13 +51,13 @@ class JobCard(QFrame):
         self.bar.setRange(0, 1000)
         self.bar.setTextVisible(False)
 
-        self.btn_open = icon_button("play", "Öffnen", self._open)
-        self.btn_folder = icon_button("folder", "Im Ordner anzeigen", self._folder)
-        self.btn_log = icon_button("log", "Log öffnen", lambda: open_log(self.job))
-        self.btn_retry = icon_button("retry", "Erneut versuchen", lambda: self.queue.retry(self.job))
-        self.btn_cancel = icon_button("cancel", "Abbrechen", self.job.cancel)
-        self.btn_remove = icon_button("clear", "Aus Liste entfernen", lambda: self.queue.remove(self.job))
-        self.btn_more = icon_button("more", "Mehr", lambda: self._menu(self.btn_more.geometry().center()))
+        self.btn_open = icon_button("play", "Open", self._open)
+        self.btn_folder = icon_button("folder", "Show in folder", self._folder)
+        self.btn_log = icon_button("log", "Open log", lambda: open_log(self.job))
+        self.btn_retry = icon_button("retry", "Try again", lambda: self.queue.retry(self.job))
+        self.btn_cancel = icon_button("cancel", "Cancel", self.job.cancel)
+        self.btn_remove = icon_button("clear", "Remove from list", lambda: self.queue.remove(self.job))
+        self.btn_more = icon_button("more", "More", lambda: self._menu(self.btn_more.geometry().center()))
 
         top = QHBoxLayout()
         top.setSpacing(T.GAP)
@@ -151,19 +151,19 @@ class JobCard(QFrame):
         m = QMenu(self)
         j = self.job
         if j.main_output and j.main_output.exists():
-            m.addAction(icon("play"), "Öffnen", self._open)
-            m.addAction(icon("folder"), "Im Ordner anzeigen", self._folder)
+            m.addAction(icon("play"), "Open", self._open)
+            m.addAction(icon("folder"), "Show in folder", self._folder)
         for a in self.queue.actions:
             if a.visible(j):
                 m.addAction(icon(a.icon), a.label, lambda a=a: a.callback(j))
         m.addSeparator()
-        m.addAction(icon("log"), "Log öffnen", lambda: open_log(j))
+        m.addAction(icon("log"), "Open log", lambda: open_log(j))
         if j.state.finished:
             if j.retryable:
-                m.addAction(icon("retry"), "Erneut ausführen", lambda: self.queue.retry(j))
-            m.addAction(icon("clear"), "Aus Liste entfernen", lambda: self.queue.remove(j))
+                m.addAction(icon("retry"), "Run again", lambda: self.queue.retry(j))
+            m.addAction(icon("clear"), "Remove from list", lambda: self.queue.remove(j))
         else:
-            m.addAction(icon("cancel"), "Abbrechen", j.cancel)
+            m.addAction(icon("cancel"), "Cancel", j.cancel)
         m.exec(self.mapToGlobal(pos))
 
 

@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HyperLoader")]
 [assembly: System.Reflection.AssemblyProduct("HyperLoader")]
 [assembly: System.Reflection.AssemblyDescription("HyperLoader launcher")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
 
 static class Launcher
 {
@@ -37,8 +37,8 @@ static class Launcher
         string main = Path.Combine(root, @"app\main.py");
         if (!File.Exists(py) || !File.Exists(main))
         {
-            MessageBox.Show("HyperLoader ist unvollständig.\n\nBitte die ZIP-Datei komplett entpacken " +
-                            "(nicht direkt aus der ZIP starten).", "HyperLoader",
+            MessageBox.Show("HyperLoader is incomplete.\n\nPlease extract the whole ZIP file " +
+                            "(don't start it directly from inside the ZIP).", "HyperLoader",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
@@ -51,7 +51,7 @@ static class Launcher
         try { Process.Start(psi); }
         catch (Exception e)
         {
-            MessageBox.Show("HyperLoader konnte nicht gestartet werden:\n" + e.Message, "HyperLoader",
+            MessageBox.Show("HyperLoader could not be started:\n" + e.Message, "HyperLoader",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }

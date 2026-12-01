@@ -127,9 +127,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, e) -> None:  # noqa: N802
         busy = self.ctx.busy()
         if busy and settings.get("general.confirm_close"):
-            r = QMessageBox.question(self, "Beenden?",
-                                     f"Es {'läuft' if busy == 1 else 'laufen'} noch {busy} Aufgabe(n). "
-                                     "Trotzdem beenden? Laufende Aufgaben werden abgebrochen.")
+            r = QMessageBox.question(self, "Quit?",
+                                     f"{busy} task{'' if busy == 1 else 's'} still running. "
+                                     "Quit anyway? Running tasks will be canceled.")
             if r != QMessageBox.Yes:
                 e.ignore()
                 return
@@ -192,8 +192,8 @@ def _startup_checks(ctx: AppContext) -> None:
                 ctx.run_component_job(c)
         app_c = ctx.components.get("app")
         if app_c and app_c.update_available:
-            ctx.notify.emit("HyperLoader-Update verfügbar",
-                            f"Version {app_c.latest_version} – unter Einstellungen › Komponenten installieren.", "info")
+            ctx.notify.emit("HyperLoader update available",
+                            f"Version {app_c.latest_version} – install it under Settings › Components.", "info")
 
     ctx.components.refresh_all(online, after_check)
 

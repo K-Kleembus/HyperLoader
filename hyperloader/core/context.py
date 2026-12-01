@@ -78,13 +78,13 @@ class AppContext(QObject):
         if job.state == JobState.DONE:
             self.notify.emit(job.title, job.detail, "success")
         elif job.state == JobState.FAILED:
-            self.notify.emit(job.title, job.error or "Fehlgeschlagen", "error")
+            self.notify.emit(job.title, job.error or "Failed", "error")
 
     def run_component_job(self, comp: Component, install: bool = False,
                           on_done: Callable[[Job], None] | None = None, queue: JobQueue | None = None) -> Job:
         """Install/update a component as a visible job (system queue unless another queue is given)."""
         queue = queue or self.system_queue
-        verb = "Installiere" if install else "Aktualisiere"
+        verb = "Installing" if install else "Updating"
         fn = comp.do_install if install else comp.do_update
         job = ThreadJob(queue.module_id, f"{verb} {comp.name}", fn, icon="update")
         job.is_maintenance = True

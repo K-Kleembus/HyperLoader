@@ -26,18 +26,18 @@ AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".ogg", ".opus", ".aac", ".wma", "
              ".webm", ".mp4", ".mkv"}
 
 MODELS = [
-    ("BS-RoFormer – beste Qualität (empfohlen)", "model_bs_roformer_ep_317_sdr_12.9755.ckpt"),
+    ("BS-RoFormer – best quality (recommended)", "model_bs_roformer_ep_317_sdr_12.9755.ckpt"),
     ("MelBand RoFormer Instrumental (becruily)", "mel_band_roformer_instrumental_becruily.ckpt"),
-    ("Karaoke – Backing-Vocals bleiben (becruily)", "mel_band_roformer_karaoke_becruily.ckpt"),
-    ("MDX-Net Inst HQ5 – schnell, gut ohne GPU", "UVR-MDX-NET-Inst_HQ_5.onnx"),
+    ("Karaoke – keeps backing vocals (becruily)", "mel_band_roformer_karaoke_becruily.ckpt"),
+    ("MDX-Net Inst HQ5 – fast, good without a GPU", "UVR-MDX-NET-Inst_HQ_5.onnx"),
 ]
-FORMATS = [("WAV (verlustfrei)", "WAV"), ("FLAC (verlustfrei, kleiner)", "FLAC"), ("MP3 320k", "MP3")]
+FORMATS = [("WAV (lossless)", "WAV"), ("FLAC (lossless, smaller)", "FLAC"), ("MP3 320k", "MP3")]
 
 
 class AudioSeparatorEngine(PythonEngine):
     id = "ai-audio"
-    name = "KI-Engine (Audio)"
-    description = "Python + PyTorch + audio-separator für den Instrumentler."
+    name = "AI engine (audio)"
+    description = "Python + PyTorch + audio-separator for the Instrumentler."
     main_package = "audio-separator"
     # audioread: needed by audio-separator but not declared as dependency
     packages_gpu = ["audio-separator[gpu]", "audioread"]
@@ -83,7 +83,7 @@ class EngineWorker(QObject):
     def _start_process(self, job: "SeparationJob") -> None:
         py = self.module.engine.locate()
         if not py:
-            raise RuntimeError("KI-Engine ist nicht installiert.")
+            raise RuntimeError("AI engine is not installed.")
         env = engine_env()
         if self.module.ctx.settings.get("instrumentler.device") == "cpu":
             env["CUDA_VISIBLE_DEVICES"] = ""
@@ -92,7 +92,7 @@ class EngineWorker(QObject):
         self.proc = ProcessRunner(py, ["-u", str(WORKERS_DIR / "separate.py")], env=env, parent=self)
         self.proc.line.connect(self._on_line)
         self.proc.finished.connect(self._on_exit)
-        job.update(None, "Starte KI-Engine …")
+        job.update(None, "Starting AI engine …")
         job.log.write("Engine: " + self.proc.command_line())
         self.proc.start()
 
@@ -110,7 +110,7 @@ class EngineWorker(QObject):
                 self.ready = True
                 self.device = ev.get("device", "")
                 if self.current:
-                    self.current.log.write(f"Engine bereit – Gerät: {self.device}")
+                    self.current.log.write(f"Engine ready – device: {self.device}")
                 if self.pending_cmd:
                     self._send(self.pending_cmd)
                     self.pending_cmd = None
@@ -121,7 +121,7 @@ class EngineWorker(QObject):
         if self.current:
             self.current.log.write(line)
             if "Downloading" in line or "download" in line.lower() and "model" in line.lower():
-                self.current.update(None, "Lade KI-Modell herunter (nur beim ersten Mal) …")
+                self.current.update(None, "Downloading AI model (first time only) …")
 
     def _on_exit(self, code: int) -> None:
         self.proc = None
@@ -129,7 +129,7 @@ class EngineWorker(QObject):
         job, self.current = self.current, None
         if job and not job.state.finished:
             hint = next((t for t in reversed(self.tail) if "Error" in t or "error" in t), "")
-            job.fail(f"KI-Engine wurde unerwartet beendet{': ' + hint[:160] if hint else ''}")
+            job.fail(f"AI engine quit unexpectedly{': ' + hint[:160] if hint else ''}")
 
     def kill(self) -> None:
         if self.proc:
@@ -152,7 +152,7 @@ class SeparationJob(Job):
     retryable = True
 
     def __init__(self, module: "InstrumentlerModule", file: Path, opts: SepOptions) -> None:
-        stem_txt = {"instrumental": "Instrumental", "vocals": "Gesang", "both": "Instrumental + Gesang"}[opts.stems]
+        stem_txt = {"instrumental": "Instrumental", "vocals": "Vocals", "both": "Instrumental + vocals"}[opts.stems]
         model_txt = next((t for t, v in MODELS if v == opts.model), opts.model).split(" – ")[0]
         super().__init__(module.id, file.stem, f"{stem_txt} · {opts.format} · {model_txt}")
         self.module, self.file, self.opts = module, file, opts
@@ -163,16 +163,16 @@ class SeparationJob(Job):
 
     def _start(self) -> None:
         if not self.file.exists():
-            self.fail("Datei nicht gefunden")
+            self.fail("File not found")
             return
         out_dir = self.module.ctx.settings.get_path("instrumentler.output_dir") or OUTPUT_DIR
         model_dir = self.module.ctx.settings.get_path("instrumentler.model_dir") or MODELS_DIR
         cmd = {"cmd": "separate", "id": self.id, "file": str(self.file), "out_dir": str(out_dir),
                "model": self.opts.model, "model_dir": str(model_dir), "format": self.opts.format,
                "stems": self.opts.stems}
-        self.log.section("Trennung")
-        self.log.write(f"Datei: {self.file}")
-        self.log.write(f"Modell: {self.opts.model}  Format: {self.opts.format}  Ergebnis: {self.opts.stems}")
+        self.log.section("Separation")
+        self.log.write(f"File: {self.file}")
+        self.log.write(f"Model: {self.opts.model}  Format: {self.opts.format}  Result: {self.opts.stems}")
         self.module.worker.submit(self, cmd)
 
     def on_event(self, ev: dict) -> None:
@@ -180,14 +180,14 @@ class SeparationJob(Job):
         if kind == "status":
             self.update(None, ev.get("text", ""))
         elif kind == "progress":
-            self.update(float(ev["pct"]), f"Verarbeite … {ev['pct']} %")
+            self.update(float(ev["pct"]), f"Processing … {ev['pct']}%")
         elif kind == "done":
             self.outputs = [Path(p) for p in ev.get("outputs", [])]
             self.module.worker.job_finished(self)
-            self.succeed(f"Fertig · {len(self.outputs)} Datei(en)")
+            self.succeed(f"Done · {len(self.outputs)} file(s)")
         elif kind == "error":
             self.module.worker.job_finished(self)
-            self.fail(ev.get("message", "Fehler"))
+            self.fail(ev.get("message", "Error"))
 
     def _cancel(self) -> None:
         # the model can't be interrupted mid-song -> restart the engine
@@ -200,7 +200,7 @@ class InstrumentlerModule(ToolModule):
     title = "Instrumentler"
     icon = "music"
     accent = ACCENT_PINK_YELLOW
-    description = "Entfernt mit KI den Gesang aus Songs – oder holt nur den Gesang heraus."
+    description = "Removes the vocals from songs with AI – or extracts only the vocals."
 
     def __init__(self, ctx) -> None:
         super().__init__(ctx)
@@ -215,26 +215,26 @@ class InstrumentlerModule(ToolModule):
 
     def settings_fields(self) -> list[Field]:
         return [
-            Field("instrumentler.output_dir", "Ausgabeordner", "folder", section="Speicherorte",
+            Field("instrumentler.output_dir", "Output folder", "folder", section="Locations",
                   default_factory=lambda: str(OUTPUT_DIR / "Instrumentals")),
-            Field("instrumentler.model_dir", "Modell-Ordner", "folder", section="Speicherorte",
+            Field("instrumentler.model_dir", "Model folder", "folder", section="Locations",
                   default_factory=lambda: str(MODELS_DIR),
-                  help="KI-Modelle werden beim ersten Benutzen automatisch hierhin geladen (je 0,2–1 GB)."),
-            Field("instrumentler.device", "Rechnen auf", "choice", "auto", section="KI-Engine",
-                  choices=[("Automatisch (GPU wenn vorhanden)", "auto"), ("Nur CPU", "cpu")]),
-            Field("instrumentler.keep_loaded", "Modell zwischen Aufträgen geladen lassen", "bool", True,
-                  section="KI-Engine", help="Schneller bei mehreren Songs, belegt aber Grafikspeicher."),
-            Field("instrumentler.python", "Eigenes Python verwenden", "exe", "", section="KI-Engine",
+                  help="AI models are downloaded here automatically on first use (0.2–1 GB each)."),
+            Field("instrumentler.device", "Compute on", "choice", "auto", section="AI engine",
+                  choices=[("Automatic (GPU if available)", "auto"), ("CPU only", "cpu")]),
+            Field("instrumentler.keep_loaded", "Keep model loaded between jobs", "bool", True,
+                  section="AI engine", help="Faster for several songs, but uses graphics memory."),
+            Field("instrumentler.python", "Use your own Python", "exe", "", section="AI engine",
                   file_filter="Python (python.exe)",
-                  help="Optional: python.exe einer Umgebung mit audio-separator, statt der KI-Engine von HyperLoader."),
-            Field("instrumentler.custom_model", "Eigenes Modell (Dateiname)", "text", "", section="KI-Engine",
-                  help="Beliebiger Modellname aus audio-separator --list_models. Erscheint dann in der Auswahl."),
+                  help="Optional: python.exe of an environment with audio-separator, instead of HyperLoader's AI engine."),
+            Field("instrumentler.custom_model", "Custom model (file name)", "text", "", section="AI engine",
+                  help="Any model name from audio-separator --list_models. It then shows up in the list."),
         ]
 
     def receive_files(self, paths: list[Path]) -> None:
         self.page()
         if not self.engine.installed:
-            self.ctx.notify.emit("KI-Engine fehlt", "Bitte zuerst die KI-Engine installieren.", "warning")
+            self.ctx.notify.emit("AI engine missing", "Please install the AI engine first.", "warning")
             return
         opts = self.current_options()
         for p in paths:
@@ -246,33 +246,33 @@ class InstrumentlerModule(ToolModule):
         q = self.make_queue(lambda: 1)
         q.activity_changed.connect(self._maybe_unload)
         page, lay = page_container()
-        lay.addLayout(page_header(self.icon, "Instrumentler", "Gesang entfernen mit KI – in Studioqualität"))
+        lay.addLayout(page_header(self.icon, "Instrumentler", "Remove vocals with AI – in studio quality"))
 
         self.engine_banner = Banner("", "warning")
         lay.addWidget(self.engine_banner)
 
         card = Card(padding=18, spacing=12)
-        self.stems = Segmented([("Instrumental", "instrumental", "music"), ("Nur Gesang", "vocals", "mic"),
-                                ("Beides", "both", None)])
+        self.stems = Segmented([("Instrumental", "instrumental", "music"), ("Vocals only", "vocals", "mic"),
+                                ("Both", "both", None)])
         self.model = QComboBox()
         self.fmt = QComboBox()
         for t, v in FORMATS:
             self.fmt.addItem(t, v)
-        self.target = button("", "folder", kind="ghost", tooltip="Ausgabeordner öffnen",
+        self.target = button("", "folder", kind="ghost", tooltip="Open output folder",
                              on_click=lambda: open_in_explorer(
                                  self.ctx.settings.get_path("instrumentler.output_dir") or OUTPUT_DIR))
         card.add(hbox(self.stems, self.model, self.fmt, "stretch", self.target))
-        self.drop = DropZone("Songs hierher ziehen", "oder klicken zum Auswählen · auch ganze Ordner · MP3, WAV, FLAC, M4A …",
+        self.drop = DropZone("Drop songs here", "or click to choose · whole folders work too · MP3, WAV, FLAC, M4A …",
                              AUDIO_EXT, "music")
         self.drop.files_dropped.connect(self.receive_files)
         card.add(self.drop)
         lay.addWidget(card)
 
-        lay.addLayout(hbox(label("Warteschlange", "h2"), "stretch",
-                           button("Fertige entfernen", "clear", on_click=q.clear_finished),
-                           button("Alle abbrechen", "cancel", on_click=self._cancel_all)))
-        lay.addWidget(JobList(q, "music", "Noch keine Songs",
-                              "Zieh Audio-Dateien in das Feld oben. Das Ergebnis landet im Ausgabeordner."), 1)
+        lay.addLayout(hbox(label("Queue", "h2"), "stretch",
+                           button("Clear finished", "clear", on_click=q.clear_finished),
+                           button("Cancel all", "cancel", on_click=self._cancel_all)))
+        lay.addWidget(JobList(q, "music", "No songs yet",
+                              "Drop audio files on the area above. The results go to the output folder."), 1)
 
         self._fill_models()
         self._load_options()
@@ -300,7 +300,7 @@ class InstrumentlerModule(ToolModule):
             self.model.addItem(t, v)
         custom = (self.ctx.settings.get("instrumentler.custom_model") or "").strip()
         if custom:
-            self.model.addItem(f"Eigenes: {custom}", custom)
+            self.model.addItem(f"Custom: {custom}", custom)
         i = self.model.findData(cur)
         self.model.setCurrentIndex(max(0, i))
         self.model.blockSignals(False)
@@ -334,10 +334,10 @@ class InstrumentlerModule(ToolModule):
             b.setVisible(False)
             self.drop.setEnabled(True)
             return
-        b.set("Die KI-Engine ist noch nicht installiert. Sie wird einmalig heruntergeladen "
-              f"({self.engine.install_size_hint()}) und liegt danach im HyperLoader-Ordner.", "warning")
-        b.add_action("Jetzt installieren", self._install_engine, kind="primary")
-        b.add_action("Eigenes Python …", lambda: self.ctx.navigate.emit("settings:instrumentler"))
+        b.set("The AI engine isn't installed yet. It's downloaded once "
+              f"({self.engine.install_size_hint()}) and then lives in the HyperLoader folder.", "warning")
+        b.add_action("Install now", self._install_engine, kind="primary")
+        b.add_action("Own Python …", lambda: self.ctx.navigate.emit("settings:instrumentler"))
         b.setVisible(True)
 
     def _install_engine(self) -> None:
@@ -345,13 +345,13 @@ class InstrumentlerModule(ToolModule):
             return
         self.ctx.run_component_job(self.engine, install=True, queue=self.queue,
                                    on_done=lambda j: self._update_engine_banner())
-        self.engine_banner.set("KI-Engine wird installiert – den Fortschritt siehst du unten. "
-                               "Du kannst HyperLoader währenddessen normal benutzen.", "info")
+        self.engine_banner.set("Installing the AI engine – you can see the progress below. "
+                               "You can keep using HyperLoader in the meantime.", "info")
         self.engine_banner.clear_actions()
 
     def _cancel_all(self) -> None:
         if self.queue.active and QMessageBox.question(
-                self.page(), "Alle abbrechen", "Alle Aufträge abbrechen?") == QMessageBox.Yes:
+                self.page(), "Cancel all", "Cancel all jobs?") == QMessageBox.Yes:
             self.queue.cancel_all()
 
     def _maybe_unload(self, active: int) -> None:

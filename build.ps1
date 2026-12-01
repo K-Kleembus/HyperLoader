@@ -13,10 +13,10 @@ $root = $PSScriptRoot
 Set-Location $root
 $py = Join-Path $root '.venv\Scripts\python.exe'
 $uv = Join-Path $root 'bin\uv.exe'
-foreach ($f in $py, $uv) { if (-not (Test-Path $f)) { throw "$f fehlt" } }
+foreach ($f in $py, $uv) { if (-not (Test-Path $f)) { throw "$f is missing" } }
 
 $ver = (& $py -c "from hyperloader.version import VERSION; print(VERSION)").Trim()
-Write-Host "HyperLoader $ver wird gebaut ..." -ForegroundColor Cyan
+Write-Host "Building HyperLoader $ver ..." -ForegroundColor Cyan
 
 $dist = Join-Path $root 'build\dist\HyperLoader'
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
@@ -35,7 +35,7 @@ $ErrorActionPreference = 'Stop'
 # although python itself was installed fine -> check for python.exe instead of the exit code.
 $src = Get-ChildItem $pyStore -Directory | Where-Object { $_.Name -like 'cpython-3.12.*' -and (Test-Path "$($_.FullName)\python.exe") } |
     Sort-Object Name | Select-Object -Last 1
-if (-not $src) { throw 'Python-Download fehlgeschlagen' }
+if (-not $src) { throw 'Python download failed' }
 Write-Host "Runtime: $($src.Name)"
 Copy-Item $src.FullName "$dist\runtime" -Recurse
 Get-ChildItem "$dist\runtime" -Filter 'EXTERNALLY-MANAGED' -Recurse | Remove-Item -Force
@@ -45,7 +45,7 @@ $ErrorActionPreference = 'Continue'
 & $uv pip install --python "$dist\runtime\python.exe" --break-system-packages -r "$root\requirements.txt" 2>&1 | Write-Host
 $code = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
-if ($code -ne 0) { throw 'Pakete fehlgeschlagen' }
+if ($code -ne 0) { throw 'Package install failed' }
 
 # ---- 3. slim down ------------------------------------------------------------------------------
 $lib = "$dist\runtime\Lib"
@@ -78,27 +78,27 @@ Get-ChildItem "$dist\app" -Include '__pycache__' -Recurse -Directory | Remove-It
 
 # ---- 5. launcher exe -----------------------------------------------------------------------------
 & $py tools\make_icon.py
-if ($LASTEXITCODE -ne 0) { throw 'Icon fehlgeschlagen' }
+if ($LASTEXITCODE -ne 0) { throw 'Icon build failed' }
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/win32icon:$root\hyperloader\assets\icon.ico" `
     "/out:$dist\HyperLoader.exe" /r:System.Windows.Forms.dll "$root\tools\launcher.cs"
-if ($LASTEXITCODE -ne 0) { throw 'Launcher-Build fehlgeschlagen' }
+if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed' }
 
 # ---- 6. tools + docs -----------------------------------------------------------------------------
 foreach ($t in 'yt-dlp.exe', 'ffmpeg.exe', 'deno.exe', 'uv.exe') {
     $s = Join-Path $root "bin\$t"
-    if (-not (Test-Path $s)) { throw "bin\$t fehlt" }
+    if (-not (Test-Path $s)) { throw "bin$t is missing" }
     Copy-Item $s "$dist\bin\$t" -Force
 }
-Copy-Item "$root\LIESMICH.txt" "$dist\LIESMICH.txt" -Force
+Copy-Item "$root\README.txt" "$dist\README.txt" -Force
 
 # ---- 7. zip --------------------------------------------------------------------------------------
 New-Item -ItemType Directory -Force "$root\release" | Out-Null
 $zip = Join-Path $root "release\HyperLoader-$ver.zip"
 if (Test-Path $zip) { Remove-Item $zip }
-Write-Host 'Packe zip ...'
+Write-Host 'Packing zip ...'
 & tar.exe -a -c -f $zip -C "$root\build\dist" HyperLoader
-if ($LASTEXITCODE -ne 0) { throw 'Zip fehlgeschlagen' }
+if ($LASTEXITCODE -ne 0) { throw 'Zip failed' }
 $mb = [math]::Round((Get-Item $zip).Length / 1MB)
 $size = [math]::Round(((Get-ChildItem $dist -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB)
 Write-Host "Fertig: $zip ($mb MB, entpackt $size MB)" -ForegroundColor Green

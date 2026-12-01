@@ -236,13 +236,13 @@ class PathPicker(QWidget):
 
     changed = Signal(str)
 
-    def __init__(self, mode: str = "folder", file_filter: str = "Alle Dateien (*.*)", placeholder: str = "") -> None:
+    def __init__(self, mode: str = "folder", file_filter: str = "All files (*.*)", placeholder: str = "") -> None:
         super().__init__()
         self.mode, self.file_filter = mode, file_filter
         self.edit = QLineEdit()
         self.edit.setPlaceholderText(placeholder)
         self.edit.editingFinished.connect(lambda: self.changed.emit(self.edit.text().strip()))
-        browse = button("Durchsuchen", "folder", on_click=self._browse)
+        browse = button("Browse", "folder", on_click=self._browse)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(T.GAP)
@@ -258,9 +258,9 @@ class PathPicker(QWidget):
     def _browse(self) -> None:
         start = self.text()
         if self.mode == "folder":
-            p = QFileDialog.getExistingDirectory(self, "Ordner wählen", start)
+            p = QFileDialog.getExistingDirectory(self, "Choose folder", start)
         else:
-            p, _ = QFileDialog.getOpenFileName(self, "Datei wählen", start, self.file_filter)
+            p, _ = QFileDialog.getOpenFileName(self, "Choose file", start, self.file_filter)
         if p:
             self.edit.setText(str(Path(p)))
             self.changed.emit(str(Path(p)))
@@ -318,7 +318,7 @@ class DropZone(QFrame):
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.LeftButton:
             exts = " ".join(f"*{x}" for x in sorted(self.extensions))
-            paths, _ = QFileDialog.getOpenFileNames(self, "Dateien wählen", "", f"Audio ({exts})")
+            paths, _ = QFileDialog.getOpenFileNames(self, "Choose files", "", f"Audio ({exts})")
             if paths:
                 self.files_dropped.emit([Path(p) for p in paths])
 

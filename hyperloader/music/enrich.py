@@ -57,7 +57,7 @@ def enrich(meta: TrackMeta, album_hint: str = "", log_fn=lambda s: None) -> None
     try:
         _enrich(meta, album_hint, log_fn)
     except Exception as e:  # noqa: BLE001
-        log_fn(f"Deezer-Infos nicht verfügbar: {e}")
+        log_fn(f"Deezer info unavailable: {e}")
 
 
 def _enrich(meta: TrackMeta, album_hint: str, log_fn) -> None:
@@ -109,4 +109,4 @@ def _enrich(meta: TrackMeta, album_hint: str, log_fn) -> None:
     if album_hint and not meta.album:
         meta.album = album_hint
         meta.album_artist = meta.album_artist or meta.main_artist
-        log_fn(f"Album (von YouTube Music): {album_hint}")
+        log_fn(f"Album (from YouTube Music): {album_hint}")

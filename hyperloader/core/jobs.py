@@ -34,8 +34,8 @@ class JobState(str, Enum):
 
     @property
     def label(self) -> str:
-        return {"queued": "Wartet", "running": "Läuft", "done": "Fertig",
-                "failed": "Fehlgeschlagen", "canceled": "Abgebrochen"}[self.value]
+        return {"queued": "Queued", "running": "Running", "done": "Done",
+                "failed": "Failed", "canceled": "Canceled"}[self.value]
 
 
 class JobAction:
@@ -62,7 +62,7 @@ class Job(QObject):
         self.module_id = module_id
         self.title = title
         self.subtitle = subtitle
-        self.detail = "In Warteschlange"
+        self.detail = "Queued"
         self.progress: float | None = 0.0  # 0..100, None = indeterminate
         self.state = JobState.QUEUED
         self.outputs: list[Path] = []
@@ -88,7 +88,7 @@ class Job(QObject):
     def start(self) -> None:
         self.state = JobState.RUNNING
         self.started_at = time.time()
-        self.detail = "Startet …"
+        self.detail = "Starting …"
         self.progress = None
         self.changed.emit()
         try:
@@ -102,8 +102,8 @@ class Job(QObject):
             return
         was_running = self.state == JobState.RUNNING
         self.state = JobState.CANCELED
-        self.detail = "Abgebrochen"
-        self.log.write("Vom Benutzer abgebrochen.")
+        self.detail = "Canceled"
+        self.log.write("Canceled by the user.")
         if was_running:
             try:
                 self._cancel()
@@ -111,15 +111,15 @@ class Job(QObject):
                 log.exception("cancel failed")
         self._end()
 
-    def succeed(self, detail: str = "Fertig") -> None:
+    def succeed(self, detail: str = "Done") -> None:
         if self.state.finished:
             return
         self.state = JobState.DONE
         self.progress = 100.0
         self.detail = detail
-        self.log.write(f"ERFOLG: {detail}")
+        self.log.write(f"SUCCESS: {detail}")
         for o in self.outputs:
-            self.log.write(f"Ausgabe: {o}")
+            self.log.write(f"Output: {o}")
         self._end()
 
     def fail(self, message: str) -> None:
@@ -128,7 +128,7 @@ class Job(QObject):
         self.state = JobState.FAILED
         self.error = message
         self.detail = message
-        self.log.write(f"FEHLER: {message}")
+        self.log.write(f"ERROR: {message}")
         self._end()
 
     def _end(self) -> None:
@@ -183,7 +183,7 @@ class ThreadJob(Job):
 
     def _start(self) -> None:
         run_in_thread(lambda: self.fn(self),
-                      on_done=lambda msg: self.succeed(msg or "Fertig"),
+                      on_done=lambda msg: self.succeed(msg or "Done"),
                       on_error=lambda e: self.fail(str(e) or e.__class__.__name__))
 
     def _cancel(self) -> None:

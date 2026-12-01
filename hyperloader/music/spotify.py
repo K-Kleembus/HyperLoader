@@ -47,7 +47,7 @@ def parse_link(text: str) -> tuple[str, str] | None:
         try:
             final, body = _get(SHORT_RE.search(text).group(0), timeout=15)
         except (urllib.error.URLError, OSError) as e:
-            raise SpotifyError(f"Kurzlink konnte nicht geöffnet werden: {e}") from None
+            raise SpotifyError(f"Couldn't open short link: {e}") from None
         m = LINK_RE.search(final) or LINK_RE.search(body)
         if m:
             return m.group(1).lower(), m.group(2)
@@ -60,17 +60,17 @@ def _embed_entity(kind: str, sid: str) -> dict:
         _, html = _get(f"https://open.spotify.com/embed/{kind}/{sid}")
     except urllib.error.HTTPError as e:
         if e.code in (400, 404):
-            raise SpotifyError("Nicht gefunden – ist die Playlist privat oder der Link falsch?") from None
-        raise SpotifyError(f"Spotify antwortet nicht (HTTP {e.code})") from None
+            raise SpotifyError("Not found – is the playlist private or the link wrong?") from None
+        raise SpotifyError(f"Spotify isn't responding (HTTP {e.code})") from None
     except (urllib.error.URLError, OSError) as e:
-        raise SpotifyError(f"Spotify nicht erreichbar: {getattr(e, 'reason', e)}") from None
+        raise SpotifyError(f"Can't reach Spotify: {getattr(e, 'reason', e)}") from None
     m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.S)
     if not m:
-        raise SpotifyError("Spotify-Seite hat ein unerwartetes Format (Spotify hat evtl. etwas geändert).")
+        raise SpotifyError("Spotify page has an unexpected format (Spotify may have changed something).")
     try:
         ent = json.loads(m.group(1))["props"]["pageProps"]["state"]["data"]["entity"]
     except (KeyError, TypeError, ValueError):
-        raise SpotifyError("Nicht gefunden – ist die Playlist privat oder der Link falsch?") from None
+        raise SpotifyError("Not found – is the playlist private or the link wrong?") from None
     return ent
 
 
@@ -127,7 +127,7 @@ def _embed_collection(kind: str, sid: str) -> Collection:
             t.cover_url = cover
         tracks.append(t)
     owner = ent.get("subtitle") or ""
-    col = Collection(kind, name if kind != "artist" else f"{name} – Top-Songs", owner=owner,
+    col = Collection(kind, name if kind != "artist" else f"{name} – top songs", owner=owner,
                      url=f"https://open.spotify.com/{kind}/{sid}", cover_url=cover, tracks=tracks, total=len(tracks))
     col.truncated = kind in ("playlist", "album") and len(tl) >= 100
     return col
@@ -149,7 +149,7 @@ class SpotifyApi:
             _, body = _get("https://accounts.spotify.com/api/token", {"Authorization": f"Basic {basic}",
                            "Content-Type": "application/x-www-form-urlencoded"}, b"grant_type=client_credentials")
         except urllib.error.HTTPError as e:
-            raise SpotifyError("Spotify-Zugang (Client-ID/Secret) wurde abgelehnt – Einstellungen prüfen.") from None
+            raise SpotifyError("Spotify access (client ID/secret) was rejected – check the settings.") from None
         d = json.loads(body)
         self._token, self._exp = d["access_token"], time.time() + d.get("expires_in", 3600)
         return self._token
@@ -164,8 +164,8 @@ class SpotifyApi:
                 if e.code == 429 and attempt < 3:
                     time.sleep(min(10, int(e.headers.get("Retry-After") or 2)))
                     continue
-                raise SpotifyError(f"Spotify-API: HTTP {e.code}") from None
-        raise SpotifyError("Spotify-API: zu viele Anfragen")
+                raise SpotifyError(f"Spotify API: HTTP {e.code}") from None
+        raise SpotifyError("Spotify API: too many requests")
 
     @staticmethod
     def _track(t: dict, album: dict | None = None) -> TrackMeta:
@@ -219,17 +219,17 @@ class SpotifyApi:
             a = self.get(f"artists/{sid}")
             top = self.get(f"artists/{sid}/top-tracks?market=DE").get("tracks") or []
             imgs = sorted(a.get("images") or [], key=lambda i: i.get("width") or 0)
-            return Collection("artist", f"{a.get('name')} – Top-Songs", a.get("name") or "",
+            return Collection("artist", f"{a.get('name')} – top songs", a.get("name") or "",
                               f"https://open.spotify.com/artist/{sid}", imgs[-1]["url"] if imgs else "",
                               [self._track(t) for t in top], total=len(top))
-        raise SpotifyError(f"Link-Typ '{kind}' wird nicht unterstützt")
+        raise SpotifyError(f"Link type '{kind}' is not supported")
 
 
 def read(link: str, client_id: str = "", client_secret: str = "") -> Collection:
     """Spotify link -> Collection. Uses the official API if credentials are set, else the embed page."""
     parsed = parse_link(link)
     if not parsed:
-        raise SpotifyError("Das ist kein Spotify-Link für einen Song, ein Album, eine Playlist oder einen Künstler.")
+        raise SpotifyError("That's not a Spotify link to a song, album, playlist or artist.")
     kind, sid = parsed
     if client_id and client_secret:
         try:

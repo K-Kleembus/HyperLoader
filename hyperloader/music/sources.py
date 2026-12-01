@@ -63,7 +63,7 @@ class Candidate:
         return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
 
 
-SOURCE_LABELS = {"ytmusic": "YouTube Music", "youtube": "YouTube", "soundcloud": "SoundCloud", "custom": "Eigener Link"}
+SOURCE_LABELS = {"ytmusic": "YouTube Music", "youtube": "YouTube", "soundcloud": "SoundCloud", "custom": "Custom link"}
 
 
 # ====================================================================== text matching
@@ -136,27 +136,27 @@ def score_candidate(meta: TrackMeta, c: Candidate) -> float:
         d = abs(meta.duration - c.duration)
         d_score = 1.0 if d <= 2 else 0.9 if d <= 5 else 0.7 if d <= 10 else 0.35 if d <= 20 else 0.0
         if d > 2:
-            reasons.append(f"Länge weicht {d:.0f} s ab")
+            reasons.append(f"length differs by {d:.0f} s")
     else:
         d_score = 0.6
 
     penalty = title_penalty
     if missing:
-        reasons.append("fehlt im Titel: " + " ".join(missing))
+        reasons.append("missing in title: " + " ".join(missing))
     full_want = norm(meta.title)
     full_cand = norm(c.title + " " + c.album).replace("original mix", "")
     for w in VERSION_WORDS:
         if re.search(rf"\b{w}\b", full_cand) and not re.search(rf"\b{w}\b", full_want):
             penalty += 0.3
-            reasons.append(f"„{w}“-Version")
+            reasons.append(f"“{w}” version")
     bonus = 0.03 if c.source == "ytmusic" else -0.03 if c.source == "youtube" else 0.0
     if meta.duration and c.duration:
         d = abs(meta.duration - c.duration)
         penalty += 0.5 if d > 30 else 0.2 if d > 15 else 0.0
     if t_score < 0.6:
-        reasons.append("Titel passt nicht")
+        reasons.append("title doesn't match")
     if a_score < 0.6:
-        reasons.append("Künstler passt nicht")
+        reasons.append("artist doesn't match")
     c.reasons = reasons
     score = 0.45 * t_score + 0.30 * a_score + 0.25 * d_score - penalty + bonus
     if a_score < 0.6:   # wrong artist is never a good match, however well the title fits
@@ -233,7 +233,7 @@ def search_ytmusic(query: str, kind: str = "songs", limit: int = 8, premium: boo
         url = f"https://music.youtube.com/watch?v={vid}" if src == "ytmusic" else f"https://www.youtube.com/watch?v={vid}"
         out.append(Candidate(src, url, title, artists, album, dur,
                              quality=300 if premium else 170,
-                             quality_label="Opus/AAC bis 256 kbit/s" if premium else "Opus ~130 kbit/s"))
+                             quality_label="Opus/AAC up to 256 kbit/s" if premium else "Opus ~130 kbit/s"))
         if len(out) >= limit:
             break
     return out
@@ -272,13 +272,13 @@ def probe_soundcloud(exe: Path, c: Candidate) -> bool:
     """Look at the real formats. Returns False if the track can't be downloaded (DRM / private)."""
     d = _ytdlp_json(exe, [c.url], timeout=60)
     if not d or not d.get("formats"):
-        c.reasons.append("nicht ladbar (DRM/privat)")
+        c.reasons.append("not downloadable (DRM/private)")
         return False
     best = 0
     for f in d["formats"]:
         ext = (f.get("ext") or "").lower()
         if f.get("format_id") == "download" and ext in LOSSLESS:
-            c.quality, c.quality_label = 1400, f"Original-Datei ({ext.upper()}, verlustfrei)"
+            c.quality, c.quality_label = 1400, f"Original file ({ext.upper()}, lossless)"
             return True
         best = max(best, int(f.get("abr") or 0))
         if f.get("format_id") == "download" and ext == "mp3":
@@ -331,7 +331,7 @@ def find(meta: TrackMeta, ytdlp: Path | None, cfg: SearchSettings, log_fn=lambda
         for c in found:
             score_candidate(meta, c)
         found.sort(key=lambda c: c.score, reverse=True)
-        log_fn(f"{label}: {len(found)} Treffer" + "".join(
+        log_fn(f"{label}: {len(found)} results" + "".join(
             f"\n    {c.score:.2f}  {c.title} | {', '.join(c.artists)} | {c.duration:.0f}s | {c.url}" for c in found[:4]))
         cands.extend(found)
 
@@ -343,14 +343,14 @@ def find(meta: TrackMeta, ytdlp: Path | None, cfg: SearchSettings, log_fn=lambda
             if i and (has_good() or cancelled()):
                 break
             try:
-                add(search_ytmusic(qq, "songs", premium=cfg.premium), f"YouTube Music „{qq}“")
+                add(search_ytmusic(qq, "songs", premium=cfg.premium), f"YouTube Music “{qq}”")
             except Exception as e:  # noqa: BLE001
-                log_fn(f"YouTube Music-Suche fehlgeschlagen: {e}")
+                log_fn(f"YouTube Music search failed: {e}")
     if cfg.youtube_videos and not has_good() and not cancelled():
         try:
             add(search_ytmusic(q, "videos", premium=cfg.premium), "YouTube (Videos)")
         except Exception as e:  # noqa: BLE001
-            log_fn(f"YouTube-Suche fehlgeschlagen: {e}")
+            log_fn(f"YouTube search failed: {e}")
     if ytdlp and not cancelled() and (cfg.soundcloud == "always" or (cfg.soundcloud == "fallback" and not has_good())):
         sc = search_soundcloud(ytdlp, q)
         add(sc, "SoundCloud")
@@ -361,7 +361,7 @@ def find(meta: TrackMeta, ytdlp: Path | None, cfg: SearchSettings, log_fn=lambda
             if not probe_soundcloud(ytdlp, c):
                 c.score = 0.0
             else:
-                log_fn(f"SoundCloud-Formate: {c.title} -> {c.quality_label}")
+                log_fn(f"SoundCloud formats: {c.title} -> {c.quality_label}")
     return rank(cands)
 
 

@@ -35,29 +35,29 @@ from ..ui.widgets import (
 
 URL_RE = re.compile(r"https?://\S+", re.I)
 
-VIDEO_QUALITIES = [("Beste Qualität", 0), ("2160p (4K)", 2160), ("1440p", 1440), ("1080p", 1080),
+VIDEO_QUALITIES = [("Best quality", 0), ("2160p (4K)", 2160), ("1440p", 1440), ("1080p", 1080),
                    ("720p", 720), ("480p", 480), ("360p", 360)]
-AUDIO_FORMATS = [("MP3", "mp3"), ("M4A (AAC)", "m4a"), ("Opus", "opus"), ("FLAC (verlustfrei)", "flac"),
-                 ("WAV (verlustfrei)", "wav")]
-AUDIO_QUALITIES = [("Beste (VBR)", "0"), ("320 kbit/s", "320K"), ("192 kbit/s", "192K"), ("128 kbit/s", "128K")]
+AUDIO_FORMATS = [("MP3", "mp3"), ("M4A (AAC)", "m4a"), ("Opus", "opus"), ("FLAC (lossless)", "flac"),
+                 ("WAV (lossless)", "wav")]
+AUDIO_QUALITIES = [("Best (VBR)", "0"), ("320 kbit/s", "320K"), ("192 kbit/s", "192K"), ("128 kbit/s", "128K")]
 BROWSERS = [("Firefox", "firefox"), ("Chrome", "chrome"), ("Edge", "edge"), ("Brave", "brave"),
             ("Opera", "opera"), ("Vivaldi", "vivaldi")]
 
 FRIENDLY_ERRORS = [
     (r"Sign in to confirm (your age|you.re not a bot)|age-restricted|inappropriate for some users",
-     "Anmeldung nötig (Altersbeschränkung/Bot-Schutz). Aktuelle cookies.txt in den Einstellungen hinterlegen."),
-    (r"Private video", "Das Video ist privat."),
-    (r"Video unavailable|This video is not available|removed by the uploader", "Das Video ist nicht (mehr) verfügbar."),
-    (r"not available in your country|geo.?restrict", "Das Video ist in deinem Land gesperrt."),
-    (r"members-only|Join this channel", "Nur für Kanalmitglieder."),
-    (r"Unsupported URL", "Dieser Link wird nicht unterstützt."),
-    (r"is not a valid URL", "Ungültiger Link."),
+     "Sign-in required (age restriction/bot check). Set a current cookies.txt in the settings."),
+    (r"Private video", "The video is private."),
+    (r"Video unavailable|This video is not available|removed by the uploader", "The video is not available (anymore)."),
+    (r"not available in your country|geo.?restrict", "The video is blocked in your country."),
+    (r"members-only|Join this channel", "Channel members only."),
+    (r"Unsupported URL", "This link is not supported."),
+    (r"is not a valid URL", "Invalid link."),
     (r"HTTP Error 403|Requested format is not available|nsig extraction failed|Signature extraction failed",
-     "YouTube hat etwas geändert – yt-dlp aktualisieren (Einstellungen › Komponenten) und erneut versuchen."),
-    (r"Unable to download webpage|getaddrinfo failed|timed out|Connection reset", "Netzwerkfehler – Internetverbindung prüfen."),
-    (r"No space left on device|Errno 28", "Kein Speicherplatz mehr auf dem Ziel-Laufwerk."),
-    (r"ffmpeg not found|ffprobe and ffmpeg not found", "FFmpeg wurde nicht gefunden (Einstellungen › Komponenten)."),
-    (r"Live event will begin|is upcoming", "Der Livestream hat noch nicht begonnen."),
+     "YouTube changed something – update yt-dlp (Settings › Components) and try again."),
+    (r"Unable to download webpage|getaddrinfo failed|timed out|Connection reset", "Network error – check your internet connection."),
+    (r"No space left on device|Errno 28", "No space left on the target drive."),
+    (r"ffmpeg not found|ffprobe and ffmpeg not found", "FFmpeg was not found (Settings › Components)."),
+    (r"Live event will begin|is upcoming", "The live stream hasn't started yet."),
 ]
 
 
@@ -66,7 +66,7 @@ def friendly_error(raw: str) -> str:
         if re.search(pattern, raw, re.I):
             return msg
     raw = re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*)?(\S+:\s*)?", "", raw).strip()
-    return raw[:220] or "Unbekannter Fehler (siehe Log)"
+    return raw[:220] or "Unknown error (see log)"
 
 
 def parse_time(text: str) -> str | None:
@@ -102,9 +102,9 @@ class DownloadOptions:
             if self.audio_format in ("mp3", "m4a", "opus") and self.audio_quality != "0":
                 s += f" {q.split(' ')[0]}k"
         else:
-            s = "MP4 " + (f"{self.video_quality}p" if self.video_quality else "beste Qualität")
+            s = "MP4 " + (f"{self.video_quality}p" if self.video_quality else "best quality")
         if self.clip_start or self.clip_end:
-            s += f" · Ausschnitt {self.clip_start or '0'}–{self.clip_end or 'Ende'}"
+            s += f" · clip {self.clip_start or '0'}–{self.clip_end or 'end'}"
         if self.playlist:
             s += " · Playlist"
         return s
@@ -140,20 +140,20 @@ class YtDlpJob(Job):
     def _run(self, cookie_args: list[str]) -> None:
         exe = self.module.ctx.components.get("ytdlp").locate()
         if not exe:
-            self.fail("yt-dlp wurde nicht gefunden (Einstellungen › Komponenten).")
+            self.fail("yt-dlp was not found (Settings › Components).")
             return
         args = self.module.build_args(self.url, self.opts, self.out_dir) + cookie_args
         self.used_cookies = bool(cookie_args)
-        self.log.section(f"Download {'mit Cookies' if cookie_args else ''}".strip())
+        self.log.section(f"Download {'with cookies' if cookie_args else ''}".strip())
         self.log.write(f"URL: {self.url}")
-        self.log.write(f"Ziel: {self.out_dir}")
+        self.log.write(f"Target: {self.out_dir}")
         self.runner = ProcessRunner(exe, args, cwd=self.out_dir,
                                     env={"DENO_DIR": str(CACHE_DIR / "deno")}, parent=self)
-        self.log.write("Befehl: " + self.runner.command_line())
+        self.log.write("Command: " + self.runner.command_line())
         self.runner.line.connect(self._on_line)
         self.runner.finished.connect(self._on_finished)
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        self.update(None, "Lade Video-Informationen …")
+        self.update(None, "Loading video info …")
         self.runner.start()
 
     def _cancel(self) -> None:
@@ -176,7 +176,7 @@ class YtDlpJob(Job):
                 self.subtitle = f"{self.opts.summary()} · {title}"
             else:
                 self.title = title or self.title
-            self.update(self._overall(0), "Startet Download …")
+            self.update(self._overall(0), "Starting download …")
         elif line.startswith("[HL:F]"):
             p = Path(line[6:].strip())
             if p not in self.outputs:
@@ -184,19 +184,19 @@ class YtDlpJob(Job):
         elif line.startswith("[download] Destination:"):
             self.stream_idx += 1
         elif "has already been downloaded" in line:
-            self.update(self._overall(100), "Bereits vorhanden")
+            self.update(self._overall(100), "Already exists")
         elif line.startswith("ERROR:"):
             self.last_error = line
         else:
-            for tag, text in (("[Merger]", "Füge Video und Audio zusammen …"),
-                              ("[ExtractAudio]", "Konvertiere Audio …"),
-                              ("[VideoConvertor]", "Konvertiere Video …"),
-                              ("[EmbedThumbnail]", "Bette Thumbnail ein …"),
-                              ("[Metadata]", "Schreibe Metadaten …"),
-                              ("[ModifyChapters]", "Entferne Segmente …"),
-                              ("[SponsorBlock]", "Frage SponsorBlock ab …"),
-                              ("[EmbedSubtitle]", "Bette Untertitel ein …"),
-                              ("[FixupM3u8]", "Repariere Container …"),
+            for tag, text in (("[Merger]", "Merging video and audio …"),
+                              ("[ExtractAudio]", "Converting audio …"),
+                              ("[VideoConvertor]", "Converting video …"),
+                              ("[EmbedThumbnail]", "Embedding thumbnail …"),
+                              ("[Metadata]", "Writing metadata …"),
+                              ("[ModifyChapters]", "Removing segments …"),
+                              ("[SponsorBlock]", "Querying SponsorBlock …"),
+                              ("[EmbedSubtitle]", "Embedding subtitles …"),
+                              ("[FixupM3u8]", "Repairing container …"),
                               ("[download] Downloading item", None)):
                 if line.startswith(tag):
                     if text:
@@ -217,14 +217,14 @@ class YtDlpJob(Job):
             p = float(pct.strip().rstrip("%"))
         except ValueError:
             return
-        what = "Lädt"
+        what = "Downloading"
         if self.stream_total > 1:
-            what = "Lädt Video-Spur" if self.stream_idx <= 1 else "Lädt Audio-Spur"
-        parts = [f"{what} · {p:.0f} %"]
+            what = "Downloading video track" if self.stream_idx <= 1 else "Downloading audio track"
+        parts = [f"{what} · {p:.0f}%"]
         if speed.strip() and "Unknown" not in speed and speed.strip() != "NA":
             parts.append(speed.strip())
         if eta.strip() and "Unknown" not in eta and eta.strip() != "NA":
-            parts.append(f"noch {eta.strip()}")
+            parts.append(f"{eta.strip()} left")
         self.update(self._overall(p), " · ".join(parts) + self._item_suffix())
 
     def _on_finished(self, code: int) -> None:
@@ -232,51 +232,51 @@ class YtDlpJob(Job):
             return
         if code == 0:
             n = len([o for o in self.outputs if o.exists()])
-            self.succeed(f"Gespeichert in {self.out_dir.name}" + (f" ({n} Dateien)" if n > 1 else ""))
+            self.succeed(f"Saved to {self.out_dir.name}" + (f" ({n} files)" if n > 1 else ""))
             return
         # automatic second try with cookies (age restriction, bot check ...)
         if not self.used_cookies and self.module.cookies_on_error():
-            self.log.write("Download fehlgeschlagen – neuer Versuch mit Cookies …")
+            self.log.write("Download failed – retrying with cookies …")
             self.last_error = ""
             self._run(self.module.cookie_args(force=True))
             return
-        self.fail(friendly_error(self.last_error or "yt-dlp wurde mit einem Fehler beendet"))
+        self.fail(friendly_error(self.last_error or "yt-dlp exited with an error"))
 
 
 # ====================================================================== module
 class YtDlpModule(ToolModule):
     icon = "download"
     url_regex = r"https?://"
-    url_placeholder = "Link einfügen …"
+    url_placeholder = "Paste a link …"
     supports_video = True
     page_title = "Downloader"
-    page_subtitle = "Videos & Audio herunterladen"
+    page_subtitle = "Download video & audio"
 
     # ---------------------------------------------------------------- settings
     def settings_fields(self) -> list[Field]:
         p = self.id
         return [
-            Field(f"{p}.video_dir", "Ordner für Videos", "folder", section="Speicherorte",
+            Field(f"{p}.video_dir", "Video folder", "folder", section="Locations",
                   default_factory=lambda: str(OUTPUT_DIR / f"{self.title} Video")),
-            Field(f"{p}.audio_dir", "Ordner für Audio", "folder", section="Speicherorte",
+            Field(f"{p}.audio_dir", "Audio folder", "folder", section="Locations",
                   default_factory=lambda: str(OUTPUT_DIR / f"{self.title} Audio")),
-            Field(f"{p}.filename", "Dateiname", "text", "%(title)s.%(ext)s", section="Speicherorte",
-                  help="yt-dlp Ausgabevorlage, z.B. %(uploader)s - %(title)s.%(ext)s"),
-            Field(f"{p}.parallel", "Gleichzeitige Downloads", "int", 2, minimum=1, maximum=6, section="Downloads"),
-            Field(f"{p}.rate_limit", "Max. Geschwindigkeit", "text", "", section="Downloads",
-                  help="Leer = unbegrenzt. Beispiel: 5M (5 MB/s) oder 500K"),
-            Field(f"{p}.sub_langs", "Untertitel-Sprachen", "text", "de.*,en.*", section="Downloads"),
-            Field(f"{p}.clipboard", "Links aus der Zwischenablage vorschlagen", "bool", True, section="Downloads"),
-            Field(f"{p}.cookies_mode", "Cookies verwenden", "choice", "on_error", section="Cookies",
-                  choices=[("Nie", "never"), ("Nur wenn ein Download fehlschlägt", "on_error"),
-                           ("Immer (cookies.txt)", "always"), ("Immer (aus Browser lesen)", "browser")],
-                  help="Nur für altersbeschränkte/private Videos nötig. Firefox funktioniert am zuverlässigsten."),
+            Field(f"{p}.filename", "File name", "text", "%(title)s.%(ext)s", section="Locations",
+                  help="yt-dlp output template, e.g. %(uploader)s - %(title)s.%(ext)s"),
+            Field(f"{p}.parallel", "Parallel downloads", "int", 2, minimum=1, maximum=6, section="Downloads"),
+            Field(f"{p}.rate_limit", "Max. speed", "text", "", section="Downloads",
+                  help="Empty = unlimited. Example: 5M (5 MB/s) or 500K"),
+            Field(f"{p}.sub_langs", "Subtitle languages", "text", "de.*,en.*", section="Downloads"),
+            Field(f"{p}.clipboard", "Suggest links from the clipboard", "bool", True, section="Downloads"),
+            Field(f"{p}.cookies_mode", "Use cookies", "choice", "on_error", section="Cookies",
+                  choices=[("Never", "never"), ("Only when a download fails", "on_error"),
+                           ("Always (cookies.txt)", "always"), ("Always (read from browser)", "browser")],
+                  help="Only needed for age-restricted/private videos. Firefox works most reliably."),
             Field(f"{p}.cookies_file", "cookies.txt", "file", section="Cookies",
                   default_factory=lambda: str(APP_DIR / "cookies.txt"), file_filter="Cookies (*.txt)",
-                  help="Mit der Browser-Erweiterung 'Get cookies.txt LOCALLY' im privaten Fenster exportieren."),
-            Field(f"{p}.cookies_browser", "Browser für Cookies", "choice", "firefox", choices=BROWSERS, section="Cookies"),
-            Field(f"{p}.extra_args", "Zusätzliche yt-dlp-Argumente", "text", "", section="Erweitert",
-                  help="Für Profis – wird an jeden Aufruf angehängt."),
+                  help="Export it with the browser extension 'Get cookies.txt LOCALLY' in a private window."),
+            Field(f"{p}.cookies_browser", "Browser for cookies", "choice", "firefox", choices=BROWSERS, section="Cookies"),
+            Field(f"{p}.extra_args", "Extra yt-dlp arguments", "text", "", section="Advanced",
+                  help="For experts – appended to every call."),
         ]
 
     def s(self, name: str, default=None):
@@ -307,7 +307,7 @@ class YtDlpModule(ToolModule):
         if o.playlist:
             template = "%(playlist_title|Playlist)s/%(playlist_index|0)02d - " + template
         if o.clip_start or o.clip_end:
-            stamp = f"{o.clip_start or '0'}-{o.clip_end or 'Ende'}".replace(":", ".")
+            stamp = f"{o.clip_start or '0'}-{o.clip_end or 'end'}".replace(":", ".")
             template = template.replace(".%(ext)s", f" [{stamp}].%(ext)s")
         a = ["--ignore-config", "--newline", "--no-colors", "--encoding", "utf-8",
              "--no-quiet", "--progress", "--no-simulate",
@@ -369,7 +369,7 @@ class YtDlpModule(ToolModule):
         for m in self.ctx.modules:
             if m is not self and m.file_extensions():
                 self.queue.actions.append(JobAction(
-                    f"An {m.title} senden", m.icon,
+                    f"Send to {m.title}", m.icon,
                     lambda j, m=m: self.ctx.send_files(m.id, [o for o in j.outputs if o.exists()]),
                     lambda j, m=m: any(o.suffix.lower() in m.file_extensions() for o in j.outputs)))
         self._seen_clipboard: set[str] = set()
@@ -381,11 +381,11 @@ class YtDlpModule(ToolModule):
         card = Card(padding=18, spacing=14)
         self.url_edit = QLineEdit()
         self.url_edit.setProperty("size", "big")
-        self.url_edit.setPlaceholderText(self.url_placeholder + "  (mehrere Links gehen auch)")
+        self.url_edit.setPlaceholderText(self.url_placeholder + "  (several links work too)")
         self.url_edit.setClearButtonEnabled(True)
         self.url_edit.returnPressed.connect(self._submit)
-        paste = button("Einfügen", "paste", on_click=self._paste, tooltip="Links aus der Zwischenablage einfügen", big=True)
-        self.go = button("Herunterladen", "download", "primary", on_click=self._submit, big=True)
+        paste = button("Paste", "paste", on_click=self._paste, tooltip="Paste links from the clipboard", big=True)
+        self.go = button("Download", "download", "primary", on_click=self._submit, big=True)
         card.add(hbox(self.url_edit, paste, self.go))
 
         # mode / quality row
@@ -405,10 +405,10 @@ class YtDlpModule(ToolModule):
             self.aq.addItem(t, v)
         self.aq.setMinimumWidth(150)
         self.af.currentIndexChanged.connect(lambda *_: self._sync_mode())
-        self.more_btn = button("Optionen", "sliders")
+        self.more_btn = button("Options", "sliders")
         self.more_btn.setCheckable(True)
         self.more_btn.toggled.connect(lambda on: self.more.setVisible(on))
-        self.target = button("", "folder", kind="ghost", on_click=self._open_target, tooltip="Zielordner öffnen")
+        self.target = button("", "folder", kind="ghost", on_click=self._open_target, tooltip="Open target folder")
         card.add(hbox(self.mode, self.vq, self.af, self.aq, self.more_btn, "stretch", self.target))
 
         # advanced options
@@ -418,25 +418,25 @@ class YtDlpModule(ToolModule):
         g.setContentsMargins(2, 4, 0, 0)
         g.setHorizontalSpacing(32)
         g.setVerticalSpacing(2)
-        self.cb_thumb = QCheckBox("Thumbnail einbetten")
-        self.cb_meta = QCheckBox("Metadaten einbetten")
-        self.cb_chap = QCheckBox("Kapitel einbetten")
-        self.cb_subs = QCheckBox("Untertitel einbetten")
-        self.cb_compat = QCheckBox("Maximale Kompatibilität (H.264)")
-        self.cb_compat.setToolTip("Spielt überall ab (Windows, Handy, Schnittprogramme). Aus = teils höhere Qualität (VP9/AV1).")
-        self.cb_playlist = QCheckBox("Ganze Playlist laden")
-        self.cb_sponsor = QCheckBox("Sponsor-Segmente entfernen")
-        self.cb_sponsor.setToolTip("Entfernt Sponsoren, Eigenwerbung und 'Abonnieren'-Erinnerungen (SponsorBlock).")
+        self.cb_thumb = QCheckBox("Embed thumbnail")
+        self.cb_meta = QCheckBox("Embed metadata")
+        self.cb_chap = QCheckBox("Embed chapters")
+        self.cb_subs = QCheckBox("Embed subtitles")
+        self.cb_compat = QCheckBox("Maximum compatibility (H.264)")
+        self.cb_compat.setToolTip("Plays everywhere (Windows, phones, video editors). Off = sometimes higher quality (VP9/AV1).")
+        self.cb_playlist = QCheckBox("Download whole playlist")
+        self.cb_sponsor = QCheckBox("Remove sponsor segments")
+        self.cb_sponsor.setToolTip("Removes sponsors, self-promotion and 'subscribe' reminders (SponsorBlock).")
         self.clip_from = QLineEdit()
-        self.clip_from.setPlaceholderText("von  0:00")
+        self.clip_from.setPlaceholderText("from  0:00")
         self.clip_to = QLineEdit()
-        self.clip_to.setPlaceholderText("bis  Ende")
+        self.clip_to.setPlaceholderText("to  end")
         for e in (self.clip_from, self.clip_to):
             e.setFixedWidth(120)
         boxes = [self.cb_thumb, self.cb_meta, self.cb_chap, self.cb_compat, self.cb_subs, self.cb_playlist, self.cb_sponsor]
         for i, b in enumerate(boxes):
             g.addWidget(b, i // 3, i % 3)
-        clip_lbl = label("Nur Ausschnitt", "formlabel")
+        clip_lbl = label("Clip only", "formlabel")
         g.addWidget(clip_lbl, 3, 0)
         g.addLayout(hbox(self.clip_from, label("–", "muted"), self.clip_to, label("z.B. 1:05 – 2:30", "faint"), "stretch"),
                     3, 1, 1, 2)
@@ -453,11 +453,11 @@ class YtDlpModule(ToolModule):
 
         # ---- queue
         self.count_lbl = label("", "muted")
-        lay.addLayout(hbox(label("Warteschlange", "h2"), self.count_lbl, "stretch",
-                           button("Fertige entfernen", "clear", on_click=self.queue.clear_finished),
-                           button("Alle abbrechen", "cancel", on_click=self._cancel_all)))
-        lay.addWidget(JobList(self.queue, "download", "Noch nichts heruntergeladen",
-                              "Füge oben einen Link ein und klicke auf Herunterladen."), 1)
+        lay.addLayout(hbox(label("Queue", "h2"), self.count_lbl, "stretch",
+                           button("Clear finished", "clear", on_click=self.queue.clear_finished),
+                           button("Cancel all", "cancel", on_click=self._cancel_all)))
+        lay.addWidget(JobList(self.queue, "download", "Nothing downloaded yet",
+                              "Paste a link above and click Download."), 1)
         self.queue.activity_changed.connect(lambda *_: self._update_count())
         self.queue.job_removed.connect(lambda *_: self._update_count())
         self._update_count()
@@ -523,11 +523,11 @@ class YtDlpModule(ToolModule):
 
     def _update_count(self) -> None:
         active = len(self.queue.active)
-        self.count_lbl.setText(f"{active} aktiv" if active else "")
+        self.count_lbl.setText(f"{active} active" if active else "")
 
     def _cancel_all(self) -> None:
         if self.queue.active and QMessageBox.question(
-                self.page(), "Alle abbrechen", "Alle laufenden und wartenden Downloads abbrechen?") == QMessageBox.Yes:
+                self.page(), "Cancel all", "Cancel all running and queued downloads?") == QMessageBox.Yes:
             self.queue.cancel_all()
 
     # ---------------------------------------------------------------- actions
@@ -538,17 +538,17 @@ class YtDlpModule(ToolModule):
             self.url_edit.setText(" ".join(urls))
             self.url_edit.setFocus()
         else:
-            self.ctx.notify.emit("Kein Link gefunden", "In der Zwischenablage ist kein passender Link.", "warning")
+            self.ctx.notify.emit("No link found", "There's no matching link in the clipboard.", "warning")
 
     def _submit(self) -> None:
         urls = self.extract_urls(self.url_edit.text())
         if not urls:
-            self.ctx.notify.emit("Kein gültiger Link", f"Bitte einen {self.title}-Link einfügen.", "warning")
+            self.ctx.notify.emit("Not a valid link", f"Please paste a {self.title} link.", "warning")
             return
         o = self.current_options()
         for t in (o.clip_start, o.clip_end):
             if parse_time(t) is None:
-                self.ctx.notify.emit("Ungültige Zeit", "Ausschnitt bitte als 1:23 oder 1:02:03 angeben.", "warning")
+                self.ctx.notify.emit("Invalid time", "Please enter the clip as 1:23 or 1:02:03.", "warning")
                 return
         self.add_urls(urls, o)
         self.url_edit.clear()
@@ -579,9 +579,9 @@ class YtDlpModule(ToolModule):
         self._seen_clipboard.update(urls)
         b = self.clip_banner
         short = urls[0] if len(urls[0]) < 70 else urls[0][:67] + "…"
-        b.set(f"Link in der Zwischenablage: {short}" + (f"  (+{len(urls) - 1} weitere)" if len(urls) > 1 else ""), "info")
+        b.set(f"Link in the clipboard: {short}" + (f"  (+{len(urls) - 1} more)" if len(urls) > 1 else ""), "info")
         b.clear_actions()
-        b.add_action("Herunterladen", lambda: self.add_urls(urls), kind="primary")
-        b.add_action("Ins Feld", lambda: (self.url_edit.setText(" ".join(urls)), b.setVisible(False)))
+        b.add_action("Download", lambda: self.add_urls(urls), kind="primary")
+        b.add_action("Paste into field", lambda: (self.url_edit.setText(" ".join(urls)), b.setVisible(False)))
         b.add_action("✕", lambda: b.setVisible(False), kind="ghost")
         b.setVisible(True)

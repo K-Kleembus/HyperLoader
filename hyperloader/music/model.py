@@ -58,7 +58,7 @@ class Collection:
 
     @property
     def kind_label(self) -> str:
-        return {"track": "Song", "album": "Album", "playlist": "Playlist", "artist": "Künstler"}.get(self.kind, "")
+        return {"track": "Song", "album": "Album", "playlist": "Playlist", "artist": "Artist"}.get(self.kind, "")
 
 
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -70,4 +70,4 @@ def safe_name(text: str, limit: int = 120) -> str:
     text = re.sub(r"\s+", " ", text)
     if text.upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}:
         text = "_" + text
-    return text[:limit].rstrip(" .") or "Unbenannt"
+    return text[:limit].rstrip(" .") or "Untitled"

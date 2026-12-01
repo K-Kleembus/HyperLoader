@@ -38,14 +38,18 @@ from ..ui.job_list import JobList
 from ..ui.widgets import Banner, Card, button, hbox, label, page_container, page_header
 from .ytdlp_base import friendly_error
 
-FORMATS = [("Beste Qualität (Original, ohne Umwandlung)", "best"),
-           ("M4A / AAC (läuft überall, meist ohne Umwandlung)", "m4a"),
-           ("MP3 (umgewandelt, für alte Geräte)", "mp3")]
-FILENAMES = [("Künstler - Titel", "{artist} - {title}"), ("Titel - Künstler", "{title} - {artist}"),
-             ("Titel", "{title}")]
-SOUNDCLOUD = [("Aus", "off"), ("Nur wenn YouTube nichts Passendes hat", "fallback"),
-              ("Immer vergleichen (langsamer, findet verlustfreie Originale)", "always")]
+FORMATS = [("Best quality (original, no conversion)", "best"),
+           ("M4A / AAC (plays everywhere, mostly no conversion)", "m4a"),
+           ("MP3 (converted, for old devices)", "mp3")]
+FILENAMES = [("Artist - Title", "{artist} - {title}"), ("Title - Artist", "{title} - {artist}"),
+             ("Title", "{title}")]
+SOUNDCLOUD = [("Off", "off"), ("Only if YouTube has no good match", "fallback"),
+              ("Always compare (slower, finds lossless originals)", "always")]
 AUDIO_EXTS = (".opus", ".m4a", ".mp3", ".ogg", ".flac", ".wav", ".webm", ".aac")
+
+
+def songs(n: int) -> str:
+    return f"{n} song" + ("" if n == 1 else "s")
 
 
 @dataclass
@@ -54,7 +58,7 @@ class MusicOptions:
     search: SearchSettings = None  # type: ignore[assignment]
 
     def label(self) -> str:
-        return {"best": "Beste Qualität", "m4a": "M4A", "mp3": "MP3"}.get(self.fmt, self.fmt)
+        return {"best": "Best quality", "m4a": "M4A", "mp3": "MP3"}.get(self.fmt, self.fmt)
 
 
 class CollectionRun:
@@ -83,12 +87,12 @@ class CollectionRun:
             try:
                 self._write_m3u(files)
             except OSError as e:
-                self.module.ctx.notify.emit("Playlist-Datei", f"Konnte .m3u8 nicht schreiben: {e}", "warning")
+                self.module.ctx.notify.emit("Playlist file", f"Couldn't write .m3u8: {e}", "warning")
         if self.reported or not (done or failed):  # later single retries / all canceled: no summary
             return
         self.reported = True
-        text = f"{len(done)} von {len(self.jobs)} Songs geladen" + (f", {len(failed)} fehlgeschlagen" if failed else "")
-        self.module.ctx.notify.emit(f"{self.col.kind_label} fertig: {self.col.name}", text,
+        text = f"{len(done)} of {songs(len(self.jobs))} downloaded" + (f", {len(failed)} failed" if failed else "")
+        self.module.ctx.notify.emit(f"{self.col.kind_label} done: {self.col.name}", text,
                                     "warning" if failed else "success")
         self.module.ctx.history.record_job(SimpleNamespace(
             module_id=self.module.id, title=f"{self.col.kind_label}: {self.col.name}",
@@ -168,7 +172,7 @@ class MusicTrackJob(Job):
 
     # ---------------------------------------------------------------- phase 1: find + infos (thread)
     def _start(self) -> None:
-        self.update(None, "Lese Song-Infos …")
+        self.update(None, "Reading song info …")
         run_in_thread(self._prepare, self._prepared, lambda e: self.fail(str(e) or e.__class__.__name__))
 
     def _prepare(self) -> str:
@@ -183,7 +187,7 @@ class MusicTrackJob(Job):
                 m.date = m.date or d.date
                 self.title = m.display
             except Exception as e:  # noqa: BLE001
-                log(f"Spotify-Details nicht verfügbar: {e}")
+                log(f"Spotify details unavailable: {e}")
         elif m.source_id and not m.date:
             try:
                 d = spotify.track_details(m.source_id)
@@ -197,8 +201,8 @@ class MusicTrackJob(Job):
                 return "exists"
 
         if not self.candidates:
-            self.update_from_thread(None, "Suche passende Version …")
-            self.log.section("Suche")
+            self.update_from_thread(None, "Searching for a matching version …")
+            self.log.section("Search")
             ytdlp = self.module.ctx.components.get("ytdlp").locate()
             self.candidates = find(m, ytdlp, self.opts.search, log, lambda: self.cancel_requested)
         if self.cancel_requested:
@@ -207,8 +211,8 @@ class MusicTrackJob(Job):
         good = [c for c in self.candidates if c.score >= GOOD_MATCH or c.source == "custom"]
         if not good:
             return "nomatch"
-        self.log.section("Infos")
-        self.update_from_thread(None, "Hole Album-Infos …")
+        self.log.section("Info")
+        self.update_from_thread(None, "Fetching album info …")
         hint = good[0].album if good[0].source == "ytmusic" else ""
         enrich.enrich(m, hint, log)
         if m.cover_url:
@@ -217,16 +221,16 @@ class MusicTrackJob(Job):
                 with urllib.request.urlopen(req, timeout=20) as r:
                     self.cover = r.read()
             except Exception as e:  # noqa: BLE001
-                log(f"Cover nicht geladen: {e}")
+                log(f"Cover not loaded: {e}")
         return "ok"
 
     def _prepared(self, res: str) -> None:
         if self.state.finished:
             return
         if res == "exists":
-            self.succeed("Bereits vorhanden – übersprungen")
+            self.succeed("Already exists – skipped")
         elif res == "nomatch":
-            self.fail("Keine passende Version gefunden – über „Andere Version wählen …“ selbst aussuchen")
+            self.fail("No matching version found – pick one yourself via “Choose another version …”")
         elif res == "ok":
             self._next_candidate()
 
@@ -237,8 +241,8 @@ class MusicTrackJob(Job):
         if (not good or len(self.attempts) >= limit) and not self.extended and not self.forced:
             # the good versions failed (age restriction, DRM ...): look on the other sources too
             self.extended = True
-            self.update(None, "Suche Ersatz auf anderen Quellen …")
-            self.log.section("Suche auf weiteren Quellen")
+            self.update(None, "Searching other sources for a replacement …")
+            self.log.section("Search on more sources")
             cfg = self.opts.search
             wider = SearchSettings(False, True, cfg.soundcloud if cfg.soundcloud != "off" else "off", cfg.premium)
             ytdlp = self.module.ctx.components.get("ytdlp").locate()
@@ -256,7 +260,7 @@ class MusicTrackJob(Job):
             run_in_thread(work, done, lambda e: self.fail(str(e)))
             return
         if not good or len(self.attempts) >= limit:
-            self.fail(friendly_error(self.last_error) if self.last_error else "Download fehlgeschlagen")
+            self.fail(friendly_error(self.last_error) if self.last_error else "Download failed")
             return
         c = good[0]
         self.attempts.append(c)
@@ -272,7 +276,7 @@ class MusicTrackJob(Job):
         self.used_cookies = False
         exe = mod.ctx.components.get("ytdlp").locate()
         if not exe:
-            self.fail("yt-dlp wurde nicht gefunden (Einstellungen › Komponenten).")
+            self.fail("yt-dlp was not found (Settings › Components).")
             return
         self.folder.mkdir(parents=True, exist_ok=True)
         tag = re.sub(r"\W", "", self.meta.source_id or str(id(self)))[:24]
@@ -306,15 +310,15 @@ class MusicTrackJob(Job):
             args += shlex.split(extra, posix=False)
         args += ["--", c.url]
 
-        self.log.section(f"Download von {c.source_label}")
-        self.log.write(f"Gewählt: {c.title} | {', '.join(c.artists)} | {c.duration:.0f} s | Treffer {c.score:.0%} | {c.url}")
+        self.log.section(f"Download from {c.source_label}")
+        self.log.write(f"Chosen: {c.title} | {', '.join(c.artists)} | {c.duration:.0f} s | match {c.score:.0%} | {c.url}")
         self.runner = ProcessRunner(exe, args, cwd=self.folder, env={"DENO_DIR": str(CACHE_DIR / "deno")}, parent=self)
-        self.log.write("Befehl: " + self.runner.command_line())
+        self.log.write("Command: " + self.runner.command_line())
         self.runner.line.connect(self._on_line)
         self.runner.finished.connect(self._on_finished)
         self._tmp = None
         self.last_error = ""
-        self.update(0, f"Lädt von {c.source_label} …")
+        self.update(0, f"Downloading from {c.source_label} …")
         self.runner.start()
 
     def _cancel(self) -> None:
@@ -329,7 +333,7 @@ class MusicTrackJob(Job):
             except ValueError:
                 return
             sp = speed.strip()
-            txt = f"Lädt von {self.chosen.source_label} · {p:.0f} %" + (f" · {sp}" if sp and "Unknown" not in sp and sp != "NA" else "")
+            txt = f"Downloading from {self.chosen.source_label} · {p:.0f}%" + (f" · {sp}" if sp and "Unknown" not in sp and sp != "NA" else "")
             self.update(p * 0.9, txt)
             return
         self.log.write(line)
@@ -345,7 +349,7 @@ class MusicTrackJob(Job):
         elif line.startswith("[HL:F]"):
             self._tmp = Path(line[6:].strip())
         elif line.startswith("[ExtractAudio]"):
-            self.update(92, "Bereite Audiodatei vor …")
+            self.update(92, "Preparing audio file …")
         elif line.startswith("ERROR:"):
             self.last_error = line
 
@@ -353,18 +357,18 @@ class MusicTrackJob(Job):
         if self.state.finished:
             return
         if code != 0 or not self._tmp or not self._tmp.exists():
-            self.log.write(f"Quelle fehlgeschlagen: {self.chosen.source_label} – {self.last_error or code}")
+            self.log.write(f"Source failed: {self.chosen.source_label} – {self.last_error or code}")
             # age-restricted (often "explicit" songs): same version again with the YouTube cookies
             if (not self.used_cookies and self.chosen.source in ("ytmusic", "youtube")
                     and re.search(r"confirm your age|age-restricted|not a bot", self.last_error, re.I)
                     and self._youtube_cookies()):
-                self.log.write("Altersbeschränkt – neuer Versuch mit den YouTube-Cookies …")
+                self.log.write("Age-restricted – retrying with the YouTube cookies …")
                 self._download(self.chosen, with_cookies=True)
                 return
             self._next_candidate()
             return
-        self.update(95, "Schreibe Cover & Infos …")
-        run_in_thread(self._finish_file, self._done, lambda e: self.fail(f"Konnte Datei nicht fertigstellen: {e}"))
+        self.update(95, "Writing cover & tags …")
+        run_in_thread(self._finish_file, self._done, lambda e: self.fail(f"Couldn't finish the file: {e}"))
 
     # ---------------------------------------------------------------- phase 3: tags + final name (thread)
     def _finish_file(self) -> Path:
@@ -373,13 +377,13 @@ class MusicTrackJob(Job):
         try:
             tagging.tag_file(tmp, self.meta, self.cover)
         except Exception as e:  # noqa: BLE001
-            self.log.write(f"Tags konnten nicht geschrieben werden: {e}")
+            self.log.write(f"Couldn't write tags: {e}")
         final = self.folder / (self.final_name() + tmp.suffix.lower())
         for old in self.replaces:
             if old.exists() and old.resolve() != final.resolve():
                 try:
                     old.unlink()
-                    self.log.write(f"Alte Version gelöscht: {old}")
+                    self.log.write(f"Old version deleted: {old}")
                 except OSError:
                     pass
         os.replace(tmp, final)
@@ -391,23 +395,23 @@ class MusicTrackJob(Job):
         self.outputs = [final]
         c = self.chosen
         q = self.got_format or c.quality_label
-        self.succeed(f"{c.source_label} · {q}" + (f" · {c.score:.0%} Treffer" if c.source != "custom" else ""))
+        self.succeed(f"{c.source_label} · {q}" + (f" · {c.score:.0%} match" if c.source != "custom" else ""))
 
 
 # ====================================================================== link -> list of songs
 class ResolveJob(ThreadJob):
     def __init__(self, module: "SpotifyModule", link: str, opts: MusicOptions) -> None:
         self.link, self.opts, self.module = link, opts, module
-        super().__init__(module.id, "Spotify-Link wird gelesen …", self._work, subtitle=link, icon="link")
+        super().__init__(module.id, "Reading Spotify link …", self._work, subtitle=link, icon="link")
         self.is_maintenance = True
         self.col: Collection | None = None
 
     def _work(self, job) -> str:
         self.col = spotify.read(self.link, self.module.s("client_id") or "", self.module.s("client_secret") or "")
         if not self.col.tracks:
-            raise RuntimeError("Keine Songs gefunden (leer, privat oder nur Podcasts).")
+            raise RuntimeError("No songs found (empty, private or podcasts only).")
         self.quiet = True  # success: the songs themselves show up instead
-        return f"{len(self.col.tracks)} Songs"
+        return songs(len(self.col.tracks))
 
     def clone(self) -> "Job | None":
         return ResolveJob(self.module, self.link, self.opts)
@@ -418,16 +422,16 @@ class VersionDialog(QDialog):
     def __init__(self, parent: QWidget, job: MusicTrackJob) -> None:
         super().__init__(parent)
         self.job, self.result_cand = job, None
-        self.setWindowTitle("Andere Version wählen")
+        self.setWindowTitle("Choose another version")
         self.resize(900, 460)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 18, 20, 18)
         lay.setSpacing(12)
         lay.addWidget(label(job.meta.display, "h2"))
-        lay.addWidget(label(f"Spotify-Länge {int(job.meta.duration // 60)}:{int(job.meta.duration % 60):02d} · "
-                            "Doppelklick lädt die Version. Bereits geladene Datei wird ersetzt.", "muted"))
+        lay.addWidget(label(f"Spotify length {int(job.meta.duration // 60)}:{int(job.meta.duration % 60):02d} · "
+                            "Double-click downloads that version. An already downloaded file is replaced.", "muted"))
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Quelle", "Titel", "Künstler", "Länge", "Qualität", "Treffer"])
+        self.tree.setHeaderLabels(["Source", "Title", "Artist", "Length", "Quality", "Match"])
         self.tree.setRootIsDecorated(False)
         self.tree.setAlternatingRowColors(False)
         hdr = self.tree.header()
@@ -437,7 +441,7 @@ class VersionDialog(QDialog):
         for c in cands:
             d = f"{int(c.duration // 60)}:{int(c.duration % 60):02d}" if c.duration else "–"
             it = QTreeWidgetItem([c.source_label, c.title, ", ".join(c.artists), d, c.quality_label,
-                                  f"{c.score:.0%}" + (" · aktuell" if c is job.chosen else "")])
+                                  f"{c.score:.0%}" + (" · current" if c is job.chosen else "")])
             it.setToolTip(1, c.url + ("\n" + ", ".join(c.reasons) if c.reasons else ""))
             it.setData(0, Qt.UserRole, c)
             self.tree.addTopLevelItem(it)
@@ -446,20 +450,20 @@ class VersionDialog(QDialog):
         self.tree.itemDoubleClicked.connect(lambda *_: self._accept())
         lay.addWidget(self.tree, 1)
         self.custom = QLineEdit()
-        self.custom.setPlaceholderText("Oder eigenen Link einfügen: YouTube, SoundCloud, Bandcamp … (alles, was yt-dlp kann)")
+        self.custom.setPlaceholderText("Or paste your own link: YouTube, SoundCloud, Bandcamp … (anything yt-dlp supports)")
         self.custom.setClearButtonEnabled(True)
         lay.addWidget(self.custom)
-        lay.addLayout(hbox("stretch", button("Abbrechen", on_click=self.reject),
-                           button("Diese Version laden", "download", "primary", on_click=self._accept)))
+        lay.addLayout(hbox("stretch", button("Cancel", on_click=self.reject),
+                           button("Download this version", "download", "primary", on_click=self._accept)))
         T.theme.style_page(self, job.module.accent)
 
     def _accept(self) -> None:
         url = self.custom.text().strip()
         if url:
             if not re.match(r"https?://", url):
-                QMessageBox.warning(self, "Ungültiger Link", "Bitte einen vollständigen Link (https://…) einfügen.")
+                QMessageBox.warning(self, "Invalid link", "Please paste a complete link (https://…).")
                 return
-            self.result_cand = Candidate("custom", url, url, [], "", 0, quality_label="wie Quelle", score=1.0)
+            self.result_cand = Candidate("custom", url, url, [], "", 0, quality_label="as source", score=1.0)
         else:
             it = self.tree.currentItem()
             if it is None:
@@ -474,34 +478,34 @@ class SpotifyModule(ToolModule):
     title = "Spotify"
     icon = "album"
     accent = ACCENT_GREEN
-    description = "Songs, Alben und Playlists von Spotify-Links – automatisch in bester verfügbarer Qualität."
+    description = "Songs, albums and playlists from Spotify links – automatically in the best available quality."
 
     def settings_fields(self) -> list[Field]:
         return [
-            Field("spotify.dir", "Ordner", "folder", section="Speicherorte",
+            Field("spotify.dir", "Folder", "folder", section="Locations",
                   default_factory=lambda: str(OUTPUT_DIR / "Spotify")),
-            Field("spotify.subfolders", "Unterordner pro Album / Playlist", "bool", True, section="Speicherorte"),
-            Field("spotify.filename", "Dateiname", "choice", "{artist} - {title}", choices=FILENAMES,
-                  section="Speicherorte", help="Bei Alben kommt die Tracknummer davor."),
-            Field("spotify.m3u", "Playlist-Datei (.m3u8) anlegen", "bool", True, section="Speicherorte",
-                  help="Damit Musik-Player die Reihenfolge der Playlist kennen."),
-            Field("spotify.format", "Format", "choice", "best", choices=FORMATS, section="Quellen & Qualität"),
-            Field("spotify.src_ytmusic", "YouTube Music durchsuchen", "bool", True, section="Quellen & Qualität"),
-            Field("spotify.src_youtube", "YouTube-Videos als Ausweichquelle", "bool", True, section="Quellen & Qualität"),
+            Field("spotify.subfolders", "Subfolder per album / playlist", "bool", True, section="Locations"),
+            Field("spotify.filename", "File name", "choice", "{artist} - {title}", choices=FILENAMES,
+                  section="Locations", help="Albums get the track number in front."),
+            Field("spotify.m3u", "Create playlist file (.m3u8)", "bool", True, section="Locations",
+                  help="So music players know the playlist order."),
+            Field("spotify.format", "Format", "choice", "best", choices=FORMATS, section="Sources & quality"),
+            Field("spotify.src_ytmusic", "Search YouTube Music", "bool", True, section="Sources & quality"),
+            Field("spotify.src_youtube", "YouTube videos as fallback", "bool", True, section="Sources & quality"),
             Field("spotify.src_soundcloud", "SoundCloud", "choice", "fallback", choices=SOUNDCLOUD,
-                  section="Quellen & Qualität"),
-            Field("spotify.premium", "YouTube Premium nutzen", "bool", False, section="Quellen & Qualität",
-                  help="Mit Premium-Konto bis 256 kbit/s statt ~130. Nutzt die Cookies aus den YouTube-Einstellungen."),
-            Field("spotify.parallel", "Gleichzeitige Downloads", "int", 3, minimum=1, maximum=6, section="Downloads"),
-            Field("spotify.skip_existing", "Bereits vorhandene Songs überspringen", "bool", True, section="Downloads",
-                  help="Praktisch, um eine Playlist später nur um neue Songs zu ergänzen."),
-            Field("spotify.clipboard", "Links aus der Zwischenablage vorschlagen", "bool", True, section="Downloads"),
-            Field("spotify.rate_limit", "Max. Geschwindigkeit", "text", "", section="Downloads",
-                  help="Leer = unbegrenzt. Beispiel: 5M (5 MB/s) oder 500K"),
-            Field("spotify.client_id", "Client-ID", "text", "", section="Spotify-Zugang (optional)",
-                  help="Nur für Playlists mit mehr als 100 Songs nötig: kostenlose App auf developer.spotify.com anlegen."),
-            Field("spotify.client_secret", "Client-Secret", "secret", "", section="Spotify-Zugang (optional)"),
-            Field("spotify.extra_args", "Zusätzliche yt-dlp-Argumente", "text", "", section="Erweitert"),
+                  section="Sources & quality"),
+            Field("spotify.premium", "Use YouTube Premium", "bool", False, section="Sources & quality",
+                  help="With a Premium account up to 256 kbit/s instead of ~130. Uses the cookies from the YouTube settings."),
+            Field("spotify.parallel", "Parallel downloads", "int", 3, minimum=1, maximum=6, section="Downloads"),
+            Field("spotify.skip_existing", "Skip songs that already exist", "bool", True, section="Downloads",
+                  help="Handy for topping up a playlist with only its new songs later."),
+            Field("spotify.clipboard", "Suggest links from the clipboard", "bool", True, section="Downloads"),
+            Field("spotify.rate_limit", "Max. speed", "text", "", section="Downloads",
+                  help="Empty = unlimited. Example: 5M (5 MB/s) or 500K"),
+            Field("spotify.client_id", "Client ID", "text", "", section="Spotify access (optional)",
+                  help="Only needed for playlists with more than 100 songs: create a free app on developer.spotify.com."),
+            Field("spotify.client_secret", "Client secret", "secret", "", section="Spotify access (optional)"),
+            Field("spotify.extra_args", "Extra yt-dlp arguments", "text", "", section="Advanced"),
         ]
 
     def s(self, name: str, default=None):
@@ -532,7 +536,7 @@ class SpotifyModule(ToolModule):
     # ---------------------------------------------------------------- page
     def build_page(self) -> QWidget:
         q = self.make_queue(lambda: self.s("parallel") or 3)
-        q.actions.append(JobAction("Andere Version wählen …", "list", self._choose_version,
+        q.actions.append(JobAction("Choose another version …", "list", self._choose_version,
                                    lambda j: isinstance(j, MusicTrackJob) and j.state.finished
                                    and j.state != JobState.CANCELED))
         q.job_finished.connect(self._on_job_finished)
@@ -540,16 +544,16 @@ class SpotifyModule(ToolModule):
 
         page, lay = page_container()
         lay.addLayout(page_header(self.icon, "Spotify Downloader",
-                                  "Songs, Alben & Playlists – automatisch in der besten verfügbaren Qualität"))
+                                  "Songs, albums & playlists – automatically in the best available quality"))
 
         card = Card(padding=18, spacing=14)
         self.url_edit = QLineEdit()
         self.url_edit.setProperty("size", "big")
-        self.url_edit.setPlaceholderText("Spotify-Link einfügen: Song, Album, Playlist oder Künstler")
+        self.url_edit.setPlaceholderText("Paste a Spotify link: song, album, playlist or artist")
         self.url_edit.setClearButtonEnabled(True)
         self.url_edit.returnPressed.connect(self._submit)
-        paste = button("Einfügen", "paste", on_click=self._paste, tooltip="Links aus der Zwischenablage einfügen", big=True)
-        go = button("Herunterladen", "download", "primary", on_click=self._submit, big=True)
+        paste = button("Paste", "paste", on_click=self._paste, tooltip="Paste links from the clipboard", big=True)
+        go = button("Download", "download", "primary", on_click=self._submit, big=True)
         card.add(hbox(self.url_edit, paste, go))
 
         self.fmt = QComboBox()
@@ -558,11 +562,11 @@ class SpotifyModule(ToolModule):
         self.fmt.setMinimumWidth(330)
         self.fmt.setCurrentIndex(max(0, self.fmt.findData(self.s("format"))))
         self.fmt.currentIndexChanged.connect(lambda *_: self.ctx.settings.set("spotify.format", self.fmt.currentData()))
-        self.src_btn = button("Quellen", "sliders")
+        self.src_btn = button("Sources", "sliders")
         self.src_btn.setCheckable(True)
         self.src_btn.toggled.connect(lambda on: self.src_panel.setVisible(on))
         self.target = button("", "folder", kind="ghost", on_click=lambda: open_in_explorer(self.base_dir),
-                             tooltip="Zielordner öffnen")
+                             tooltip="Open target folder")
         card.add(hbox(self.fmt, self.src_btn, "stretch", self.target))
 
         # sources panel (bound to the same settings as the settings page)
@@ -574,11 +578,11 @@ class SpotifyModule(ToolModule):
         g.setVerticalSpacing(2)
         self._bool_boxes = {}
         for i, (key, text, tip) in enumerate([
-                ("src_ytmusic", "YouTube Music", "Offizielle Audiospuren – fast alles da, Opus ~130 kbit/s"),
-                ("src_youtube", "YouTube-Videos (Ausweichquelle)", "Wenn ein Song nicht auf YouTube Music ist"),
-                ("premium", "YouTube-Premium-Cookies (bis 256 kbit/s)",
-                 "Nur mit Premium-Konto. Nutzt die cookies.txt aus den YouTube-Einstellungen."),
-                ("skip_existing", "Vorhandene überspringen", "Songs, die schon im Ordner liegen, nicht neu laden")]):
+                ("src_ytmusic", "YouTube Music", "Official audio tracks – almost everything is there, Opus ~130 kbit/s"),
+                ("src_youtube", "YouTube videos (fallback)", "When a song isn't on YouTube Music"),
+                ("premium", "YouTube Premium cookies (up to 256 kbit/s)",
+                 "Premium account only. Uses the cookies.txt from the YouTube settings."),
+                ("skip_existing", "Skip existing", "Don't download songs again that are already in the folder")]):
             cb = QCheckBox(text)
             cb.setToolTip(tip)
             cb.setChecked(bool(self.s(key)))
@@ -603,11 +607,11 @@ class SpotifyModule(ToolModule):
         lay.addWidget(self.clip_banner)
 
         self.count_lbl = label("", "muted")
-        lay.addLayout(hbox(label("Warteschlange", "h2"), self.count_lbl, "stretch",
-                           button("Fertige entfernen", "clear", on_click=q.clear_finished),
-                           button("Alle abbrechen", "cancel", on_click=self._cancel_all)))
-        lay.addWidget(JobList(q, "album", "Noch nichts heruntergeladen",
-                              "Füge oben einen Spotify-Link ein – Song, Album oder ganze Playlist."), 1)
+        lay.addLayout(hbox(label("Queue", "h2"), self.count_lbl, "stretch",
+                           button("Clear finished", "clear", on_click=q.clear_finished),
+                           button("Cancel all", "cancel", on_click=self._cancel_all)))
+        lay.addWidget(JobList(q, "album", "Nothing downloaded yet",
+                              "Paste a Spotify link above – a song, an album or a whole playlist."), 1)
         q.activity_changed.connect(lambda *_: self._update_count())
         q.job_removed.connect(lambda *_: self._update_count())
         self._update_count()
@@ -634,11 +638,11 @@ class SpotifyModule(ToolModule):
 
     def _update_count(self) -> None:
         n = len([j for j in self.queue.active if isinstance(j, MusicTrackJob)])
-        self.count_lbl.setText(f"{n} aktiv" if n else "")
+        self.count_lbl.setText(f"{n} active" if n else "")
 
     def _cancel_all(self) -> None:
         if self.queue.active and QMessageBox.question(
-                self.page(), "Alle abbrechen", "Alle laufenden und wartenden Downloads abbrechen?") == QMessageBox.Yes:
+                self.page(), "Cancel all", "Cancel all running and queued downloads?") == QMessageBox.Yes:
             self.queue.cancel_all()
 
     # ---------------------------------------------------------------- actions
@@ -648,12 +652,12 @@ class SpotifyModule(ToolModule):
             self.url_edit.setText(" ".join(urls))
             self.url_edit.setFocus()
         else:
-            self.ctx.notify.emit("Kein Link gefunden", "In der Zwischenablage ist kein Spotify-Link.", "warning")
+            self.ctx.notify.emit("No link found", "There's no Spotify link in the clipboard.", "warning")
 
     def _submit(self) -> None:
         urls = self.extract_urls(self.url_edit.text())
         if not urls:
-            self.ctx.notify.emit("Kein gültiger Link", "Bitte einen Spotify-Link einfügen (open.spotify.com/…).", "warning")
+            self.ctx.notify.emit("Not a valid link", "Please paste a Spotify link (open.spotify.com/…).", "warning")
             return
         self.add_links(urls)
         self.url_edit.clear()
@@ -681,18 +685,18 @@ class SpotifyModule(ToolModule):
             run.jobs[i - 1] = j
             self.queue.add(j, None if idx is None else idx + i - 1)
         if col.kind != "track":
-            self.ctx.notify.emit(f"{col.kind_label}: {col.name}", f"{len(col.tracks)} Songs in der Warteschlange", "info")
+            self.ctx.notify.emit(f"{col.kind_label}: {col.name}", f"{songs(len(col.tracks))} queued", "info")
         if col.truncated:
             self.ctx.notify.emit(
-                "Nur die ersten 100 Songs",
-                "Ohne Spotify-Zugang liefert Spotify höchstens 100 Songs. Für längere Playlists Client-ID und "
-                "Secret unter Einstellungen › Spotify eintragen.", "warning")
+                "Only the first 100 songs",
+                "Without Spotify access, Spotify returns at most 100 songs. For longer playlists, enter a client ID and "
+                "secret under Settings › Spotify.", "warning")
 
     def _choose_version(self, job: Job) -> None:
         if not isinstance(job, MusicTrackJob):
             return
         if not job.candidates:
-            self.ctx.notify.emit("Keine Alternativen", "Für diesen Song wurde noch nicht gesucht.", "warning")
+            self.ctx.notify.emit("No alternatives", "This song hasn't been searched yet.", "warning")
             return
         dlg = VersionDialog(self.page(), job)
         if dlg.exec() == QDialog.Accepted and dlg.result_cand is not None:
@@ -716,9 +720,9 @@ class SpotifyModule(ToolModule):
         self._seen_clipboard.update(urls)
         b = self.clip_banner
         short = urls[0] if len(urls[0]) < 70 else urls[0][:67] + "…"
-        b.set(f"Spotify-Link in der Zwischenablage: {short}" + (f"  (+{len(urls) - 1} weitere)" if len(urls) > 1 else ""), "info")
+        b.set(f"Spotify link in the clipboard: {short}" + (f"  (+{len(urls) - 1} more)" if len(urls) > 1 else ""), "info")
         b.clear_actions()
-        b.add_action("Herunterladen", lambda: self.add_links(urls), kind="primary")
-        b.add_action("Ins Feld", lambda: (self.url_edit.setText(" ".join(urls)), b.setVisible(False)))
+        b.add_action("Download", lambda: self.add_links(urls), kind="primary")
+        b.add_action("Paste into field", lambda: (self.url_edit.setText(" ".join(urls)), b.setVisible(False)))
         b.add_action("✕", lambda: b.setVisible(False), kind="ghost")
         b.setVisible(True)

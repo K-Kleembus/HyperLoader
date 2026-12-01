@@ -30,7 +30,7 @@ class Field:
     choices: list[tuple[str, Any]] = field(default_factory=list)  # (label, value)
     minimum: int = 0
     maximum: int = 100
-    file_filter: str = "Alle Dateien (*.*)"
+    file_filter: str = "All files (*.*)"
     # Optional callable that computes the default lazily (e.g. auto-detected paths)
     default_factory: Callable[[], Any] | None = None
     section: str = ""  # sub-heading inside the module's settings page

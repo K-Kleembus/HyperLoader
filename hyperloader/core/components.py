@@ -1,7 +1,7 @@
 """External components (tools, runtimes, the app itself) with version + update handling.
 
 Each component knows how to find itself, read its version, check the latest
-version online and update/install itself. The Settings > Komponenten page and
+version online and update/install itself. The Settings > Components page and
 the startup update check are built purely on this interface, so a new tool is
 just a new ``Component`` subclass.
 """
@@ -97,7 +97,7 @@ class Component(QObject):
                 try:
                     latest = self.fetch_latest()
                 except Exception as e:  # noqa: BLE001
-                    err = f"Update-Prüfung fehlgeschlagen: {e}"
+                    err = f"Update check failed: {e}"
             return installed, latest, err
 
         def finish(res):
@@ -156,7 +156,7 @@ class BinaryTool(Component):
 
 class YtDlpTool(BinaryTool):
     id, name, exe = "ytdlp", "yt-dlp", "yt-dlp.exe"
-    description = "Lädt Videos & Audio von YouTube und ~1800 anderen Seiten."
+    description = "Downloads video & audio from YouTube and ~1800 other sites."
     required = True
     auto_update_default = True  # YouTube changes often, old versions break quickly
     github_repo = "yt-dlp/yt-dlp"
@@ -168,17 +168,17 @@ class YtDlpTool(BinaryTool):
     def do_update(self, job) -> str:
         exe = self.locate()
         if not exe:
-            raise RuntimeError("yt-dlp.exe nicht gefunden")
-        job.update_from_thread(None, "Aktualisiere yt-dlp …")
+            raise RuntimeError("yt-dlp.exe not found")
+        job.update_from_thread(None, "Updating yt-dlp …")
         code = run_streaming([exe, "-U"], job.log.write)
         if code != 0:
-            raise RuntimeError("yt-dlp-Update fehlgeschlagen (siehe Log)")
-        return f"yt-dlp ist aktuell ({self.read_version()})"
+            raise RuntimeError("yt-dlp update failed (see log)")
+        return f"yt-dlp is up to date ({self.read_version()})"
 
 
 class DenoTool(BinaryTool):
     id, name, exe = "deno", "Deno", "deno.exe"
-    description = "JavaScript-Laufzeit, die yt-dlp für YouTube braucht."
+    description = "JavaScript runtime that yt-dlp needs for YouTube."
     required = True
     github_repo = "denoland/deno"
 
@@ -188,17 +188,17 @@ class DenoTool(BinaryTool):
     def do_update(self, job) -> str:
         exe = self.locate()
         if not exe:
-            raise RuntimeError("deno.exe nicht gefunden")
-        job.update_from_thread(None, "Aktualisiere Deno …")
+            raise RuntimeError("deno.exe not found")
+        job.update_from_thread(None, "Updating Deno …")
         code = run_streaming([exe, "upgrade"], job.log.write)
         if code != 0:
-            raise RuntimeError("Deno-Update fehlgeschlagen (siehe Log)")
-        return f"Deno ist aktuell ({self.read_version()})"
+            raise RuntimeError("Deno update failed (see log)")
+        return f"Deno is up to date ({self.read_version()})"
 
 
 class FfmpegTool(BinaryTool):
     id, name, exe = "ffmpeg", "FFmpeg", "ffmpeg.exe"
-    description = "Wandelt Audio/Video um (MP3, MP4, Zusammenfügen, Ausschnitte)."
+    description = "Converts audio/video (MP3, MP4, merging, clips)."
     required = True
     version_args = ["-version"]
     version_regex = r"ffmpeg version (\S+)"
@@ -206,13 +206,13 @@ class FfmpegTool(BinaryTool):
 
 class UvTool(BinaryTool):
     id, name, exe = "uv", "uv", "uv.exe"
-    description = "Installiert Python-Laufzeiten für KI-Funktionen (z.B. Instrumentler)."
+    description = "Installs Python runtimes for AI features (e.g. Instrumentler)."
 
 
 # ====================================================================== the app itself
 class AppComponent(Component):
     id, name = "app", APP_NAME
-    description = "Das Programm selbst."
+    description = "The app itself."
 
     @property
     def repo(self) -> str:
@@ -249,26 +249,26 @@ class AppComponent(Component):
         data = getattr(self, "_release", None) or net.github_latest(self.repo, token)
         asset = next((a for a in data.get("assets", []) if a["name"].lower().endswith(".zip")), None)
         if not asset:
-            raise RuntimeError("Release enthält keine .zip-Datei")
+            raise RuntimeError("Release contains no .zip file")
         zpath = CACHE_DIR / "update" / asset["name"]
         # the API asset URL works for public and (with token) private repos
         net.download(asset["url"], zpath,
-                     lambda p, t: job.update_from_thread(p, f"Lade Update … {t}"),
+                     lambda p, t: job.update_from_thread(p, f"Downloading update … {t}"),
                      lambda: job.cancel_requested, token=token)
-        job.update_from_thread(None, "Entpacke …")
+        job.update_from_thread(None, "Extracting …")
         extract = CACHE_DIR / "update" / "extracted"
         shutil.rmtree(extract, ignore_errors=True)
         with zipfile.ZipFile(zpath) as z:
             z.extractall(extract)
         root = next((p.parent for p in extract.rglob("HyperLoader.exe")), None)
         if root is None:
-            raise RuntimeError("HyperLoader.exe nicht im Update gefunden")
+            raise RuntimeError("HyperLoader.exe not found in the update")
         # never downgrade tools that updated themselves in the meantime
         for tool in (root / "bin").glob("*.exe"):
             if (BIN_DIR / tool.name).exists():
                 tool.unlink()
         prepare_restart_update(root)
-        return f"Update auf {self.latest_version} bereit – wird beim Neustart installiert"
+        return f"Update to {self.latest_version} ready – installs on restart"
 
 
 _pending_update: Path | None = None
@@ -317,13 +317,13 @@ class ComponentRegistry(QObject):
         self.items.append(c)
         c.status_changed.connect(self.changed)
         settings.register([
-            Field(f"components.{c.id}.auto_update", f"{c.name} automatisch aktualisieren", "bool",
+            Field(f"components.{c.id}.auto_update", f"Update {c.name} automatically", "bool",
                   c.auto_update_default),
         ])
         if isinstance(c, BinaryTool):
-            settings.register([Field(c.setting_key, f"{c.name} Pfad", "exe", "",
-                                     help="Leer lassen = mitgeliefertes Programm im bin-Ordner verwenden",
-                                     file_filter="Programme (*.exe)")])
+            settings.register([Field(c.setting_key, f"{c.name} path", "exe", "",
+                                     help="Leave empty to use the bundled program in the bin folder",
+                                     file_filter="Programs (*.exe)")])
 
     def get(self, cid: str) -> Component | None:
         return next((c for c in self.items if c.id == cid), None)

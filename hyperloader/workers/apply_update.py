@@ -15,6 +15,7 @@ import time
 
 KEEP = {"data", "engines", "models", "Output"}   # personal / big folders: never touched
 REPLACE = {"app", "runtime"}                       # replaced completely (no stale files)
+OBSOLETE = {"LIESMICH.txt"}                        # files older versions shipped, removed on update
 
 
 def main() -> None:
@@ -24,7 +25,7 @@ def main() -> None:
         with open(log, "a", encoding="utf-8") as fh:
             fh.write(time.strftime("%Y-%m-%d %H:%M:%S  ") + msg + "\n")
 
-    write(f"Update: warte auf Programmende (PID {pid})")
+    write(f"Update: waiting for the app to exit (PID {pid})")
     k32 = ctypes.windll.kernel32
     handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
     if handle:
@@ -44,15 +45,24 @@ def main() -> None:
                     shutil.copytree(s, d, dirs_exist_ok=True)
                 else:
                     shutil.copy2(s, d)
-                write(f"Update: {name} ersetzt")
+                write(f"Update: replaced {name}")
                 break
             except OSError as e:
                 if attempt == 19:
-                    write(f"Update: FEHLER bei {name}: {e}")
+                    write(f"Update: ERROR on {name}: {e}")
                 time.sleep(0.5)
 
-    exe = os.path.join(dst, "HyperLoader.exe")
-    write("Update: fertig, starte HyperLoader neu")
+    for name in OBSOLETE:
+        p = os.path.join(dst, name)
+        if os.path.isfile(p) and not os.path.exists(os.path.join(src, name)):
+            try:
+                os.remove(p)
+                write(f"Update: removed obsolete {name}")
+            except OSError as e:
+                write(f"Update: could not remove {name}: {e}")
+
+    exe =os.path.join(dst, "HyperLoader.exe")
+    write("Update: done, restarting HyperLoader")
     subprocess.Popen([exe], cwd=dst, close_fds=True, creationflags=0x00000008 | 0x00000200)
 
 
@@ -62,6 +72,6 @@ if __name__ == "__main__":
     except Exception as e:  # noqa: BLE001
         try:
             with open(sys.argv[4], "a", encoding="utf-8") as fh:
-                fh.write(f"Update: abgebrochen: {e!r}\n")
+                fh.write(f"Update: aborted: {e!r}\n")
         except Exception:  # noqa: BLE001
             pass
