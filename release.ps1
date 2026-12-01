@@ -1,4 +1,4 @@
-# Publishes a new HyperLoader version as GitHub release (installed copies then offer the update).
+﻿# Publishes a new HyperLoader version as GitHub release (installed copies then offer the update).
 #   1. raise VERSION in hyperloader\version.py
 #   2. commit your changes
 #   3. powershell -ExecutionPolicy Bypass -File release.ps1 [-Notes "Was ist neu"]
@@ -21,7 +21,9 @@ if ($exists) { throw "Release $tag gibt es schon - VERSION in hyperloader\versio
 & "$root\build.ps1"
 $zip = Join-Path $root "release\HyperLoader-$ver.zip"
 
-git push
+$ErrorActionPreference = 'Continue'   # git writes progress to stderr
+git push 2>&1 | Write-Host
+$ErrorActionPreference = 'Stop'
 if (-not $Notes) { $Notes = "HyperLoader $ver" }
 gh release create $tag $zip --repo $repo --title "HyperLoader $ver" --notes $Notes --target (git rev-parse HEAD)
 if ($LASTEXITCODE -ne 0) { throw 'Release fehlgeschlagen' }

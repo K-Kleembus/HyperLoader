@@ -1,4 +1,4 @@
-# Builds the shareable HyperLoader folder + zip.
+﻿# Builds the shareable HyperLoader folder + zip.
 #   Result:  build\dist\HyperLoader\            (the finished program)
 #            release\HyperLoader-<version>.zip  (send this to friends / upload as GitHub release)
 #
