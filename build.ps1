@@ -87,7 +87,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed' }
 # ---- 6. tools + docs -----------------------------------------------------------------------------
 foreach ($t in 'yt-dlp.exe', 'ffmpeg.exe', 'deno.exe', 'uv.exe') {
     $s = Join-Path $root "bin\$t"
-    if (-not (Test-Path $s)) { throw "bin$t is missing" }
+    if (-not (Test-Path $s)) { throw "bin\$t is missing" }
     Copy-Item $s "$dist\bin\$t" -Force
 }
 Copy-Item "$root\README.txt" "$dist\README.txt" -Force
@@ -101,4 +101,4 @@ Write-Host 'Packing zip ...'
 if ($LASTEXITCODE -ne 0) { throw 'Zip failed' }
 $mb = [math]::Round((Get-Item $zip).Length / 1MB)
 $size = [math]::Round(((Get-ChildItem $dist -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB)
-Write-Host "Fertig: $zip ($mb MB, entpackt $size MB)" -ForegroundColor Green
+Write-Host "Done: $zip ($mb MB, $size MB unpacked)" -ForegroundColor Green
