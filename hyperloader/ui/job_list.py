@@ -1,0 +1,211 @@
+"""Visual list of jobs for any JobQueue."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QProgressBar, QVBoxLayout, QWidget
+
+from ..core import theme as T
+from ..core.icons import icon
+from ..core.jobs import Job, JobQueue, JobState
+from ..core.paths import open_file, open_in_explorer
+from .widgets import EmptyState, GlyphLabel, icon_button, label, retain_size, scroll
+
+STATE_STYLE = {
+    JobState.QUEUED: ("clock", T.TEXT_FAINT),
+    JobState.RUNNING: (None, None),
+    JobState.DONE: ("check", T.SUCCESS),
+    JobState.FAILED: ("error", T.DANGER),
+    JobState.CANCELED: ("cancel", T.TEXT_FAINT),
+}
+
+
+def fmt_duration(sec: float) -> str:
+    sec = int(sec)
+    return f"{sec // 60}:{sec % 60:02d}" if sec >= 60 else f"{sec}s"
+
+
+def open_log(job: Job) -> None:
+    """Logs are plain files - open them in the default text editor."""
+    open_file(job.log.path)
+
+
+class JobCard(QFrame):
+    HEIGHT = 76
+
+    def __init__(self, job: Job, queue: JobQueue) -> None:
+        super().__init__()
+        self.job, self.queue = job, queue
+        self.accent = getattr(queue, "accent", None) or T.theme.accent
+        self.setObjectName("Card")
+        self.setFixedHeight(self.HEIGHT)
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+
+        self.glyph = GlyphLabel(job.kind_icon, 20)
+        self.glyph.setFixedSize(36, 36)
+        self.title = label("", "h3")
+        self.title.setMinimumWidth(80)
+        self.detail = label("", "muted")
+        self.sub = label("", "faint")
+        self.bar = retain_size(QProgressBar())
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+
+        self.btn_open = icon_button("play", "Öffnen", self._open)
+        self.btn_folder = icon_button("folder", "Im Ordner anzeigen", self._folder)
+        self.btn_log = icon_button("log", "Log öffnen", lambda: open_log(self.job))
+        self.btn_retry = icon_button("retry", "Erneut versuchen", lambda: self.queue.retry(self.job))
+        self.btn_cancel = icon_button("cancel", "Abbrechen", self.job.cancel)
+        self.btn_remove = icon_button("clear", "Aus Liste entfernen", lambda: self.queue.remove(self.job))
+        self.btn_more = icon_button("more", "Mehr", lambda: self._menu(self.btn_more.geometry().center()))
+
+        top = QHBoxLayout()
+        top.setSpacing(T.GAP)
+        top.addWidget(self.title, 1)
+        top.addWidget(self.sub)
+        text = QVBoxLayout()
+        text.setSpacing(4)
+        text.addStretch(1)
+        text.addLayout(top)
+        text.addWidget(self.detail)
+        text.addWidget(self.bar)
+        text.addStretch(1)
+
+        # Fixed slots: every card has the same button columns, hidden buttons keep their space,
+        # so titles/subtitles/buttons line up across all cards. Cancel and remove share one slot.
+        btns = QHBoxLayout()
+        btns.setSpacing(4)
+        for b in (self.btn_open, self.btn_folder, self.btn_retry, self.btn_log, self.btn_more):
+            btns.addWidget(retain_size(b))
+        self.end_slot = QWidget()
+        self.end_slot.setFixedSize(T.ICON_BTN, T.ICON_BTN)
+        end_lay = QHBoxLayout(self.end_slot)
+        end_lay.setContentsMargins(0, 0, 0, 0)
+        end_lay.addWidget(self.btn_cancel)
+        end_lay.addWidget(self.btn_remove)
+        btns.addWidget(self.end_slot)
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(14, 0, 12, 0)
+        lay.setSpacing(14)
+        lay.addWidget(self.glyph, 0, Qt.AlignVCenter)
+        lay.addLayout(text, 1)
+        lay.addLayout(btns)
+        lay.setAlignment(btns, Qt.AlignVCenter)
+
+        job.changed.connect(self.refresh)
+        self._timer = QTimer(self, interval=1000, timeout=self.refresh)
+        self._timer.start()
+        self.refresh()
+
+    def refresh(self) -> None:
+        j = self.job
+        fm = self.title.fontMetrics()
+        self.title.setText(fm.elidedText(j.title, Qt.ElideRight, max(120, self.title.width())))
+        self.title.setToolTip(j.title)
+        self.detail.setText(self.detail.fontMetrics().elidedText(j.detail, Qt.ElideRight, max(120, self.detail.width())))
+        self.detail.setToolTip(j.detail)
+        role = "danger" if j.state == JobState.FAILED else "muted"
+        if self.detail.property("role") != role:
+            self.detail.setProperty("role", role)
+            self.detail.style().polish(self.detail)
+        info = [j.subtitle] if j.subtitle else []
+        if j.started_at:
+            info.append(fmt_duration(j.duration))
+        self.sub.setText("  ·  ".join(info))
+
+        running = j.state == JobState.RUNNING
+        self.bar.setVisible(running or j.state == JobState.QUEUED)
+        if j.progress is None and running:
+            self.bar.setRange(0, 0)
+        else:
+            self.bar.setRange(0, 1000)
+            self.bar.setValue(int((j.progress or 0) * 10))
+
+        ic, color = STATE_STYLE[j.state]
+        self.glyph.set_glyph(ic or j.kind_icon, color or self.accent.light())
+
+        has_out = j.main_output is not None and j.main_output.exists()
+        self.btn_open.setVisible(j.state == JobState.DONE and has_out)
+        self.btn_folder.setVisible(has_out)
+        self.btn_retry.setVisible(j.state in (JobState.FAILED, JobState.CANCELED) and j.retryable)
+        self.btn_cancel.setVisible(not j.state.finished)
+        self.btn_remove.setVisible(j.state.finished)
+        self.btn_more.setVisible(bool(self.queue.actions) and j.state == JobState.DONE)
+        if j.state.finished:
+            self._timer.stop()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.refresh()
+
+    def _open(self) -> None:
+        if self.job.main_output:
+            open_file(self.job.main_output)
+
+    def _folder(self) -> None:
+        if self.job.main_output:
+            open_in_explorer(self.job.main_output, select=True)
+
+    def _menu(self, pos) -> None:
+        m = QMenu(self)
+        j = self.job
+        if j.main_output and j.main_output.exists():
+            m.addAction(icon("play"), "Öffnen", self._open)
+            m.addAction(icon("folder"), "Im Ordner anzeigen", self._folder)
+        for a in self.queue.actions:
+            if a.visible(j):
+                m.addAction(icon(a.icon), a.label, lambda a=a: a.callback(j))
+        m.addSeparator()
+        m.addAction(icon("log"), "Log öffnen", lambda: open_log(j))
+        if j.state.finished:
+            if j.retryable:
+                m.addAction(icon("retry"), "Erneut ausführen", lambda: self.queue.retry(j))
+            m.addAction(icon("clear"), "Aus Liste entfernen", lambda: self.queue.remove(j))
+        else:
+            m.addAction(icon("cancel"), "Abbrechen", j.cancel)
+        m.exec(self.mapToGlobal(pos))
+
+
+class JobList(QWidget):
+    """Scrollable list of all jobs of a queue (newest on top) with an empty state."""
+
+    def __init__(self, queue: JobQueue, empty_icon: str, empty_title: str, empty_text: str) -> None:
+        super().__init__()
+        self.queue = queue
+        self.cards: dict[int, JobCard] = {}
+        self.inner = QWidget()
+        self.inner.setObjectName("Transparent")
+        self.list_lay = QVBoxLayout(self.inner)
+        self.list_lay.setContentsMargins(0, 0, 0, 0)
+        self.list_lay.setSpacing(T.GAP)
+        self.list_lay.addStretch(1)
+        self.empty = EmptyState(empty_icon, empty_title, empty_text)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.empty)
+        self.area = scroll(self.inner)
+        lay.addWidget(self.area)
+        queue.job_added.connect(self._add)
+        queue.job_removed.connect(self._remove)
+        for j in queue.jobs:
+            self._add(j)
+        self._update_empty()
+
+    def _add(self, job: Job) -> None:
+        card = JobCard(job, self.queue)
+        self.cards[id(job)] = card
+        self.list_lay.insertWidget(0, card)
+        self._update_empty()
+
+    def _remove(self, job: Job) -> None:
+        card = self.cards.pop(id(job), None)
+        if card:
+            card.setParent(None)
+            card.deleteLater()
+        self._update_empty()
+
+    def _update_empty(self) -> None:
+        has = bool(self.cards)
+        self.empty.setVisible(not has)
+        self.area.setVisible(has)

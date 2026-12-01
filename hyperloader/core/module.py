@@ -1,0 +1,98 @@
+"""The plug-in interface every tab implements.
+
+To add a new feature:
+  1. create ``hyperloader/modules/<name>.py`` with a ``ToolModule`` subclass
+  2. add it to ``MODULES`` in ``hyperloader/modules/__init__.py``
+That's it - tab, accent color, settings page, job queue, logs, history and
+component updates are wired up automatically.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtWidgets import QWidget
+
+from .components import Component
+from .jobs import JobQueue
+from .settings import Field
+from .theme import ACCENT_BLUE, Accent, theme
+
+if TYPE_CHECKING:
+    from .context import AppContext
+
+
+class ToolModule(QObject):
+    badge_changed = Signal(int)  # number shown on the tab (e.g. running jobs)
+
+    id: str = ""
+    title: str = ""
+    icon: str = "puzzle"         # glyph name from core.icons
+    accent: Accent = ACCENT_BLUE
+    description: str = ""
+    show_in_tabs: bool = True
+
+    def __init__(self, ctx: "AppContext") -> None:
+        super().__init__()
+        self.ctx = ctx
+        self.queue: JobQueue | None = None
+        self._page: QWidget | None = None
+
+    # ---------------------------------------------------------------- override
+    def settings_fields(self) -> list[Field]:
+        """Declarative settings; rendered automatically on the settings page."""
+        return []
+
+    def components(self) -> list[Component]:
+        """External tools/runtimes this module brings along (shown under Komponenten)."""
+        return []
+
+    def build_page(self) -> QWidget:
+        raise NotImplementedError
+
+    def file_extensions(self) -> set[str]:
+        """File types this module can take (for drag&drop onto the exe / 'send to')."""
+        return set()
+
+    def receive_files(self, paths: list[Path]) -> None:
+        pass
+
+    def receive_text(self, text: str) -> bool:
+        """Handle a command-line argument / pasted text (e.g. a URL). Return True if handled."""
+        return False
+
+    def on_activated(self) -> None:
+        """Tab became visible."""
+
+    def on_app_activated(self) -> None:
+        """App window got focus while this tab is visible (e.g. check clipboard)."""
+
+    def shutdown(self) -> None:
+        if self.queue:
+            self.queue.cancel_all()
+
+    # ---------------------------------------------------------------- helpers
+    def page(self) -> QWidget:
+        """Build the page once, styled with this module's accent (so tab switches are instant)."""
+        if self._page is None:
+            prev = theme.accent
+            theme.accent = self.accent  # widgets created now pick up the right accent
+            try:
+                self._page = self.build_page()
+            finally:
+                theme.accent = prev
+            theme.style_page(self._page, self.accent)
+        return self._page
+
+    def make_queue(self, max_parallel=lambda: 1) -> JobQueue:
+        """Create this module's job queue, hooked into history and notifications."""
+        q = JobQueue(self.id, max_parallel)
+        q.accent = self.accent
+        q.activity_changed.connect(self.badge_changed)
+        q.job_finished.connect(self.ctx.on_job_finished)
+        self.queue = q
+        return q
+
+    def busy_jobs(self) -> int:
+        return len(self.queue.active) if self.queue else 0

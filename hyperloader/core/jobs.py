@@ -1,0 +1,267 @@
+"""Generic job system shared by every module.
+
+A ``Job`` is one unit of work (a download, a separation, an update ...).
+A ``JobQueue`` runs jobs with a parallelism limit. The UI (``ui/job_list.py``)
+renders any job, so new modules get queue, progress, logs, retry and history
+for free.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from enum import Enum
+from pathlib import Path
+from typing import Callable
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from .logs import JobLog
+from .tasks import run_in_thread
+
+log = logging.getLogger("hyperloader.jobs")
+
+
+class JobState(str, Enum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    CANCELED = "canceled"
+
+    @property
+    def finished(self) -> bool:
+        return self in (JobState.DONE, JobState.FAILED, JobState.CANCELED)
+
+    @property
+    def label(self) -> str:
+        return {"queued": "Wartet", "running": "Läuft", "done": "Fertig",
+                "failed": "Fehlgeschlagen", "canceled": "Abgebrochen"}[self.value]
+
+
+class JobAction:
+    """An extra action shown in a job's context menu (e.g. 'Send to Instrumentler')."""
+
+    def __init__(self, label: str, icon: str, callback: Callable[["Job"], None],
+                 visible: Callable[["Job"], bool] = lambda j: True) -> None:
+        self.label, self.icon, self.callback, self.visible = label, icon, callback, visible
+
+
+class Job(QObject):
+    changed = Signal()
+    finished = Signal()
+    _thread_update = Signal(object, object)  # (progress, detail) from worker threads
+
+    kind_icon = "file"  # icon shown in the list
+    retryable = False   # set True when clone() is implemented
+
+    def __init__(self, module_id: str, title: str, subtitle: str = "") -> None:
+        super().__init__()
+        self.module_id = module_id
+        self.title = title
+        self.subtitle = subtitle
+        self.detail = "In Warteschlange"
+        self.progress: float | None = 0.0  # 0..100, None = indeterminate
+        self.state = JobState.QUEUED
+        self.outputs: list[Path] = []
+        self.error: str = ""
+        self.created = time.time()
+        self.started_at: float | None = None
+        self.ended_at: float | None = None
+        self.log = JobLog(module_id, title)
+        self._thread_update.connect(self._apply_thread_update)
+
+    # ---------------------------------------------------------------- to implement
+    def _start(self) -> None:
+        raise NotImplementedError
+
+    def _cancel(self) -> None:
+        pass
+
+    def clone(self) -> "Job | None":
+        """Return a fresh copy with the same parameters (for 'retry'). None = not retryable."""
+        return None
+
+    # ---------------------------------------------------------------- lifecycle
+    def start(self) -> None:
+        self.state = JobState.RUNNING
+        self.started_at = time.time()
+        self.detail = "Startet …"
+        self.progress = None
+        self.changed.emit()
+        try:
+            self._start()
+        except Exception as e:  # noqa: BLE001
+            log.exception("job start failed")
+            self.fail(str(e))
+
+    def cancel(self) -> None:
+        if self.state.finished:
+            return
+        was_running = self.state == JobState.RUNNING
+        self.state = JobState.CANCELED
+        self.detail = "Abgebrochen"
+        self.log.write("Vom Benutzer abgebrochen.")
+        if was_running:
+            try:
+                self._cancel()
+            except Exception:  # noqa: BLE001
+                log.exception("cancel failed")
+        self._end()
+
+    def succeed(self, detail: str = "Fertig") -> None:
+        if self.state.finished:
+            return
+        self.state = JobState.DONE
+        self.progress = 100.0
+        self.detail = detail
+        self.log.write(f"ERFOLG: {detail}")
+        for o in self.outputs:
+            self.log.write(f"Ausgabe: {o}")
+        self._end()
+
+    def fail(self, message: str) -> None:
+        if self.state.finished:
+            return
+        self.state = JobState.FAILED
+        self.error = message
+        self.detail = message
+        self.log.write(f"FEHLER: {message}")
+        self._end()
+
+    def _end(self) -> None:
+        self.ended_at = time.time()
+        self.log.close()
+        self.changed.emit()
+        self.finished.emit()
+
+    # ---------------------------------------------------------------- helpers
+    def update(self, progress: float | None = ..., detail: str | None = None) -> None:  # type: ignore[assignment]
+        if self.state.finished:
+            return
+        if progress is not ...:
+            self.progress = progress
+        if detail is not None:
+            self.detail = detail
+        self.changed.emit()
+
+    def update_from_thread(self, progress: float | None, detail: str | None) -> None:
+        self._thread_update.emit(progress, detail)
+
+    def _apply_thread_update(self, progress, detail) -> None:
+        self.update(progress, detail)
+
+    @property
+    def main_output(self) -> Path | None:
+        existing = [o for o in self.outputs if o.exists()]
+        return existing[-1] if existing else (self.outputs[-1] if self.outputs else None)
+
+    @property
+    def duration(self) -> float:
+        if not self.started_at:
+            return 0.0
+        return (self.ended_at or time.time()) - self.started_at
+
+
+class ThreadJob(Job):
+    """A job that runs a blocking python function in a background thread.
+
+    The function receives the job and can call ``job.update_from_thread(...)``,
+    ``job.log.write(...)`` and check ``job.cancel_requested``.
+    It returns a short success text or raises an exception.
+    """
+
+    def __init__(self, module_id: str, title: str, fn: Callable[["ThreadJob"], str | None],
+                 subtitle: str = "", icon: str = "update") -> None:
+        super().__init__(module_id, title, subtitle)
+        self.fn = fn
+        self.kind_icon = icon
+        self.cancel_requested = False
+        self.retryable = True
+
+    def _start(self) -> None:
+        run_in_thread(lambda: self.fn(self),
+                      on_done=lambda msg: self.succeed(msg or "Fertig"),
+                      on_error=lambda e: self.fail(str(e) or e.__class__.__name__))
+
+    def _cancel(self) -> None:
+        self.cancel_requested = True
+
+    def clone(self) -> "Job | None":
+        return ThreadJob(self.module_id, self.title, self.fn, self.subtitle, self.kind_icon)
+
+
+class JobQueue(QObject):
+    job_added = Signal(object)
+    job_removed = Signal(object)
+    job_finished = Signal(object)
+    activity_changed = Signal(int)  # number of running + queued jobs
+
+    def __init__(self, module_id: str, max_parallel: Callable[[], int] = lambda: 1) -> None:
+        super().__init__()
+        self.module_id = module_id
+        self.max_parallel = max_parallel
+        self.jobs: list[Job] = []
+        self.actions: list[JobAction] = []  # extra context-menu actions for jobs of this queue
+        self._pump_timer = QTimer(self, singleShot=True, interval=0)
+        self._pump_timer.timeout.connect(self._pump)
+
+    def add(self, job: Job) -> Job:
+        self.jobs.append(job)
+        job.changed.connect(self._schedule_pump)
+        job.finished.connect(lambda j=job: self._on_finished(j))
+        self.job_added.emit(job)
+        self._schedule_pump()
+        return job
+
+    def retry(self, job: Job) -> Job | None:
+        new = job.clone()
+        if new is None:
+            return None
+        self.remove(job)
+        return self.add(new)
+
+    def remove(self, job: Job) -> None:
+        if job in self.jobs:
+            if not job.state.finished:
+                job.cancel()
+            self.jobs.remove(job)
+            self.job_removed.emit(job)
+            self._emit_activity()
+
+    def clear_finished(self) -> None:
+        for j in [j for j in self.jobs if j.state.finished]:
+            self.remove(j)
+
+    def cancel_all(self) -> None:
+        for j in list(self.jobs):
+            if not j.state.finished:
+                j.cancel()
+
+    @property
+    def active(self) -> list[Job]:
+        return [j for j in self.jobs if not j.state.finished]
+
+    @property
+    def running(self) -> list[Job]:
+        return [j for j in self.jobs if j.state == JobState.RUNNING]
+
+    def _schedule_pump(self) -> None:
+        self._pump_timer.start()
+
+    def _pump(self) -> None:
+        limit = max(1, int(self.max_parallel()))
+        running = len(self.running)
+        for j in self.jobs:
+            if running >= limit:
+                break
+            if j.state == JobState.QUEUED:
+                running += 1
+                j.start()
+        self._emit_activity()
+
+    def _on_finished(self, job: Job) -> None:
+        self.job_finished.emit(job)
+        self._schedule_pump()
+
+    def _emit_activity(self) -> None:
+        self.activity_changed.emit(len(self.active))

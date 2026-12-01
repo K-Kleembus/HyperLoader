@@ -1,0 +1,36 @@
+HyperLoader
+===========
+
+Start: Doppelklick auf HyperLoader.exe. Nichts installieren nötig.
+
+YouTube
+  Link einfügen (oder kopieren – HyperLoader schlägt ihn automatisch vor),
+  Video oder Audio wählen, "Herunterladen". Unter "Optionen": Qualität,
+  Playlists, nur einen Ausschnitt, Sponsor-Segmente entfernen usw.
+  Fertige Dateien landen in "Output\YouTube Video" bzw. "Output\YouTube Audio"
+  (änderbar unter Einstellungen).
+
+Instrumentler
+  Beim ersten Mal "KI-Engine installieren" klicken (einmalig, ca. 1,5 GB ohne /
+  ca. 4–5 GB mit NVIDIA-Grafikkarte). Danach Songs ins Feld ziehen.
+  Das KI-Modell wird beim ersten Song automatisch geladen (~600 MB).
+
+Wenn etwas nicht geht
+  - YouTube-Downloads schlagen plötzlich fehl: Einstellungen › Komponenten ›
+    yt-dlp "Aktualisieren" (passiert normalerweise automatisch beim Start).
+  - Altersbeschränkte Videos: Einstellungen › YouTube › Cookies.
+  - Jede Aufgabe hat ein Log (Symbol rechts in der Liste), alle Logs unter
+    Einstellungen › Logs.
+  - Windows-Warnung "Der Computer wurde geschützt": "Weitere Informationen" ›
+    "Trotzdem ausführen" (das Programm ist nicht signiert).
+
+Ordner
+  bin\      mitgelieferte Programme (yt-dlp, FFmpeg, Deno, uv)
+  data\     deine Einstellungen, Verlauf, Logs      (wird automatisch angelegt)
+  engines\  KI-Engine                               (nach der Installation)
+  models\   KI-Modelle                              (nach dem ersten Benutzen)
+  Output\   deine Downloads und Instrumentals
+
+Weitergeben: den ganzen Ordner zippen. Am besten ohne data\, engines\,
+models\ und Output\ – die sind persönlich bzw. groß und werden beim
+Freund automatisch neu angelegt/heruntergeladen.

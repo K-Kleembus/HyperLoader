@@ -1,0 +1,83 @@
+"""Tiny HTTP helpers (stdlib only) for update checks and downloads."""
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Callable
+
+from ..version import APP_NAME, VERSION
+
+UA = f"{APP_NAME}/{VERSION}"
+
+
+def _headers(token: str | None, accept: str) -> dict[str, str]:
+    h = {"User-Agent": UA, "Accept": accept}
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    return h
+
+
+def http_json(url: str, timeout: float = 15, token: str | None = None) -> dict:
+    req = urllib.request.Request(url, headers=_headers(token, "application/vnd.github+json"))
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def github_latest(repo: str, token: str | None = None) -> dict:
+    """Latest release of a GitHub repo. A token is needed for private repos."""
+    try:
+        return http_json(f"https://api.github.com/repos/{repo}/releases/latest", token=token)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise RuntimeError("Kein Zugriff auf den Update-Kanal (privat oder noch kein Release)") from None
+        raise
+
+
+class _DropAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+    """GitHub redirects asset downloads to a pre-signed storage URL, which rejects a second auth header."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlsplit(newurl).hostname != urllib.parse.urlsplit(req.full_url).hostname:
+            new.remove_header("Authorization")
+        return new
+
+
+def download(url: str, dest: Path, progress: Callable[[float | None, str], None] | None = None,
+             cancelled: Callable[[], bool] | None = None, token: str | None = None,
+             accept: str = "application/octet-stream") -> Path:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(url, headers=_headers(token, accept))
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    opener = urllib.request.build_opener(_DropAuthOnRedirect())
+    with opener.open(req, timeout=30) as r, open(tmp, "wb") as fh:
+        total = int(r.headers.get("Content-Length") or 0)
+        done = 0
+        while True:
+            if cancelled and cancelled():
+                raise RuntimeError("Abgebrochen")
+            chunk = r.read(1 << 16)
+            if not chunk:
+                break
+            fh.write(chunk)
+            done += len(chunk)
+            if progress:
+                pct = done * 100 / total if total else None
+                progress(pct, f"{done / 1e6:.1f} / {total / 1e6:.1f} MB" if total else f"{done / 1e6:.1f} MB")
+    tmp.replace(dest)
+    return dest
+
+
+def version_tuple(v: str | None) -> tuple[int, ...]:
+    if not v:
+        return ()
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:4])
+
+
+def is_newer(latest: str | None, current: str | None) -> bool:
+    lt, ct = version_tuple(latest), version_tuple(current)
+    return bool(lt) and bool(ct) and lt > ct

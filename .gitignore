@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+build/
+release/
+data/
+engines/
+models/
+Output/
+bin/*.exe
+cookies.txt
+build-output.txt
