@@ -131,7 +131,7 @@ class JobCard(QFrame):
         self.btn_retry.setVisible(j.state in (JobState.FAILED, JobState.CANCELED) and j.retryable)
         self.btn_cancel.setVisible(not j.state.finished)
         self.btn_remove.setVisible(j.state.finished)
-        self.btn_more.setVisible(bool(self.queue.actions) and j.state == JobState.DONE)
+        self.btn_more.setVisible(j.state.finished and any(a.visible(j) for a in self.queue.actions))
         if j.state.finished:
             self._timer.stop()
 
@@ -192,10 +192,27 @@ class JobList(QWidget):
             self._add(j)
         self._update_empty()
 
+    def _order(self) -> dict[int, tuple[int, int]]:
+        """Visual order: newest first, but jobs of one group (a playlist) in their own order."""
+        first: dict[int, int] = {}
+        keys = {}
+        for i, j in enumerate(self.queue.jobs):
+            g = id(j.group) if j.group is not None else None
+            start = first.setdefault(g, i) if g is not None else i
+            keys[id(j)] = (-start, i)
+        return keys
+
     def _add(self, job: Job) -> None:
         card = JobCard(job, self.queue)
         self.cards[id(job)] = card
-        self.list_lay.insertWidget(0, card)
+        keys = self._order()
+        mine = keys.get(id(job), (1, 0))
+        pos = 0
+        for k in range(self.list_lay.count() - 1):  # last item is the stretch
+            w = self.list_lay.itemAt(k).widget()
+            if isinstance(w, JobCard) and keys.get(id(w.job), (1, 0)) < mine:
+                pos = k + 1
+        self.list_lay.insertWidget(pos, card)
         self._update_empty()
 
     def _remove(self, job: Job) -> None:

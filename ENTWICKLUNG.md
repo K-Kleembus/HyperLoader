@@ -69,6 +69,28 @@ class SoundCloudModule(YtDlpModule):
 ```
 UI, Optionen, Cookies, Fehlertexte, Logs – alles geerbt aus `ytdlp_base.py`.
 
+## Musik-Pipeline (Spotify & künftige Streaming-Links)
+
+`hyperloader/music/` ist unabhängig von der Oberfläche:
+
+- `spotify.py` liest einen Link in eine `Collection` (Liste von `TrackMeta`).
+  Ohne Login über die öffentliche Embed-Seite (max. 100 Songs), mit eigener
+  Spotify-Developer-App (Client-ID/Secret in den Einstellungen) über die offizielle API.
+- `sources.py` sucht jeden Song auf DRM-freien Quellen (YouTube Music über die
+  öffentliche Web-Suche, YouTube-Videos, SoundCloud über yt-dlp), bewertet
+  Titel/Künstler/Länge/Versionen (live, remix, sped up …) und wählt unter den guten
+  Treffern die beste Qualität. Kopiergeschützte Quellen werden nie angefasst.
+- `enrich.py` ergänzt Album, Tracknummer, ISRC, Genre über die öffentliche Deezer-API
+  (Sampler werden vermieden).
+- `tagging.py` schreibt Tags + Cover (mp3/m4a/opus/ogg/flac, via mutagen).
+
+Ein neuer Importer (z.B. Deezer- oder Apple-Music-Playlists) braucht nur einen Leser,
+der eine `Collection` liefert – Suche, Download, Tags, .m3u8 und die Versionswahl im
+Tab (`modules/spotify.py`) sind gemeinsam.
+
+Jobs können eine `group` haben (Songs einer Playlist bleiben in der Liste zusammen und
+in Reihenfolge), `quiet` (kein Toast) und `no_history` (eigener Verlaufseintrag pro Playlist).
+
 ## Jobs
 - Eigener Job: von `Job` erben, `_start()` (nicht blockierend) und `_cancel()` implementieren,
   `self.update(prozent, text)`, `self.outputs.append(pfad)`, am Ende `self.succeed()` / `self.fail(text)`.

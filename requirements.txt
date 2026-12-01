@@ -1,3 +1,4 @@
 # Runtime dependencies of HyperLoader itself (bundled into runtime\ by build.ps1).
-# Only the Qt essentials are needed (Core, Gui, Widgets, Network).
+# Only the Qt essentials are needed (Core, Gui, Widgets, Network); mutagen writes music tags.
 PySide6-Essentials>=6.8
+mutagen>=1.47

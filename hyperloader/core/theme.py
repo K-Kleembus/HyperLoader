@@ -80,6 +80,7 @@ class Accent:
 ACCENT_BLUE = Accent("#5555AA", "#6A6AC8")
 ACCENT_RED = Accent("#D93636", "#F05A4A")
 ACCENT_PINK_YELLOW = Accent("#EE5A9C", "#F5C24F", on_accent="#1C1C1C")
+ACCENT_GREEN = Accent("#1DB954", "#7AD66B", on_accent="#121212")
 
 
 def with_alpha(color: str, alpha: int) -> str:
@@ -193,6 +194,14 @@ QListWidget {{ background: transparent; border: none; }}
 QListWidget::item {{ padding: 0px 12px; min-height: {CONTROL_H + 4}px; border-radius: {RADIUS}px; margin: 1px 0px; }}
 QListWidget::item:hover {{ background: {SURFACE_2}; }}
 QListWidget::item:selected {{ background: {soft}; color: {TEXT}; }}
+QTreeWidget {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: {RADIUS_CARD}px; padding: 4px;
+              outline: none; }}
+QTreeWidget::item {{ min-height: {CONTROL_H}px; padding: 0px 6px; border: none; }}
+QTreeWidget::item:hover {{ background: {SURFACE_2}; }}
+QTreeWidget::item:selected {{ background: {soft}; color: {TEXT}; }}
+QHeaderView {{ background: transparent; border: none; }}
+QHeaderView::section {{ background: transparent; color: {TEXT_MUTED}; border: none; border-bottom: 1px solid {BORDER};
+                        padding: 6px 6px; font-weight: 600; }}
 
 /* ---------- scrollbars ---------- */
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}

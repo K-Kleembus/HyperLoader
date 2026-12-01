@@ -19,7 +19,7 @@ GLYPHS = {
     "file": "", "play": "", "send": "", "warning": "",
     "chevron_down": "", "chevron_right": "", "package": "",
     "puzzle": "", "bolt": "", "history": "", "globe": "",
-    "cut": "", "list": "", "sliders": "",
+    "album": "", "cut": "", "list": "", "sliders": "",
 }
 
 

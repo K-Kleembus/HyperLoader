@@ -10,6 +10,17 @@ YouTube
   Fertige Dateien landen in "Output\YouTube Video" bzw. "Output\YouTube Audio"
   (änderbar unter Einstellungen).
 
+Spotify
+  Spotify-Link einfügen (Song, Album, Playlist oder Künstler) und
+  "Herunterladen". Spotify selbst ist kopiergeschützt – HyperLoader holt
+  sich deshalb nur die Song-Liste und Infos von Spotify und lädt jeden Song
+  aus der besten passenden Quelle (YouTube Music, YouTube, SoundCloud).
+  Cover, Album, Tracknummer usw. werden in die Datei geschrieben.
+  Falsche Version erwischt? Rechts beim Song "Mehr" › "Andere Version
+  wählen …" – dort auch eigene Links (z.B. Bandcamp) möglich.
+  Playlists über 100 Songs: Einstellungen › Spotify › Spotify-Zugang.
+  Fertige Dateien landen in "Output\Spotify".
+
 Instrumentler
   Beim ersten Mal "KI-Engine installieren" klicken (einmalig, ca. 1,5 GB ohne /
   ca. 4–5 GB mit NVIDIA-Grafikkarte). Danach Songs ins Feld ziehen.
@@ -20,7 +31,7 @@ Wenn etwas nicht geht
     yt-dlp "Aktualisieren" (passiert normalerweise automatisch beim Start).
   - Altersbeschränkte Videos: Einstellungen › YouTube › Cookies.
   - Jede Aufgabe hat ein Log (Symbol rechts in der Liste), alle Logs unter
-    Einstellungen › Logs.
+    Einstellungen › Allgemein › Ordner › Logs.
   - Windows-Warnung "Der Computer wurde geschützt": "Weitere Informationen" ›
     "Trotzdem ausführen" (das Programm ist nicht signiert).
 

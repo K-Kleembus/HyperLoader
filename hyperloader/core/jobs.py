@@ -53,6 +53,9 @@ class Job(QObject):
 
     kind_icon = "file"  # icon shown in the list
     retryable = False   # set True when clone() is implemented
+    group = None        # jobs sharing a group (e.g. one playlist) stay together, in order, in the list
+    quiet = False       # no toast when finished (e.g. a summary is shown instead)
+    no_history = False  # don't record in the history (e.g. one entry per playlist instead)
 
     def __init__(self, module_id: str, title: str, subtitle: str = "") -> None:
         super().__init__()
@@ -205,8 +208,11 @@ class JobQueue(QObject):
         self._pump_timer = QTimer(self, singleShot=True, interval=0)
         self._pump_timer.timeout.connect(self._pump)
 
-    def add(self, job: Job) -> Job:
-        self.jobs.append(job)
+    def add(self, job: Job, index: int | None = None) -> Job:
+        if index is None:
+            self.jobs.append(job)
+        else:
+            self.jobs.insert(index, job)
         job.changed.connect(self._schedule_pump)
         job.finished.connect(lambda j=job: self._on_finished(j))
         self.job_added.emit(job)
@@ -217,8 +223,13 @@ class JobQueue(QObject):
         new = job.clone()
         if new is None:
             return None
-        self.remove(job)
-        return self.add(new)
+        return self.replace(job, new)
+
+    def replace(self, old: Job, new: Job) -> Job:
+        """Swap a job for a new one at the same place in the list."""
+        idx = self.jobs.index(old) if old in self.jobs else None
+        self.remove(old)
+        return self.add(new, idx)
 
     def remove(self, job: Job) -> None:
         if job in self.jobs:

@@ -71,8 +71,10 @@ class AppContext(QObject):
     # ---------------------------------------------------------------- jobs
     def on_job_finished(self, job: Job) -> None:
         if (job.state in (JobState.DONE, JobState.FAILED) and job.module_id != "system"
-                and not getattr(job, "is_maintenance", False)):
+                and not getattr(job, "is_maintenance", False) and not job.no_history):
             history.record_job(job)
+        if job.quiet:
+            return
         if job.state == JobState.DONE:
             self.notify.emit(job.title, job.detail, "success")
         elif job.state == JobState.FAILED:

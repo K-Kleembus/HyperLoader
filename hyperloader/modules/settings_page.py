@@ -73,6 +73,8 @@ class FieldEditor(QWidget):
         else:
             w = QLineEdit(str(v or ""))
             w.setPlaceholderText(str(f.default or ""))
+            if f.kind == "secret":
+                w.setEchoMode(QLineEdit.PasswordEchoOnEdit)
             w.editingFinished.connect(lambda: s.set(f.key, w.text().strip()))
         self.editor = w
         expand = not isinstance(w, (QSpinBox, QCheckBox, QComboBox))

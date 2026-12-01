@@ -24,7 +24,7 @@ log = logging.getLogger("hyperloader.settings")
 class Field:
     key: str
     label: str
-    kind: str  # "bool" | "text" | "int" | "choice" | "folder" | "file" | "exe"
+    kind: str  # "bool" | "text" | "secret" | "int" | "choice" | "folder" | "file" | "exe"
     default: Any = None
     help: str = ""
     choices: list[tuple[str, Any]] = field(default_factory=list)  # (label, value)
