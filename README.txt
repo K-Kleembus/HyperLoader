@@ -28,7 +28,7 @@ Instrumentler
   The AI model is downloaded automatically with the first song (~600 MB).
 
 If something doesn't work
-  - YouTube downloads suddenly fail: Settings › Components › yt-dlp
+  - YouTube downloads suddenly fail: Settings › Updates › yt-dlp
     "Update" (normally happens automatically on start).
   - Age-restricted videos: Settings › YouTube › Cookies.
   - Every task has a log (icon on the right of the list), all logs are under

@@ -27,6 +27,12 @@ def http_json(url: str, timeout: float = 15, token: str | None = None) -> dict:
         return json.loads(r.read().decode("utf-8"))
 
 
+def http_text(url: str, timeout: float = 30) -> str:
+    req = urllib.request.Request(url, headers=_headers(None, "text/html"))
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
 def github_latest(repo: str, token: str | None = None) -> dict:
     """Latest release of a GitHub repo. A token is needed for private repos."""
     try:

@@ -281,6 +281,7 @@ class DropZone(QFrame):
         g = AccentGlyph(icon_name, 30)
         t = label(title, "h3")
         s = label(subtitle, "muted")
+        s.setVisible(bool(subtitle))
         for w in (t, s):
             w.setAlignment(Qt.AlignCenter)
         lay = vbox("stretch", g, t, s, "stretch", spacing=6)
@@ -385,6 +386,7 @@ class EmptyState(QWidget):
         g = GlyphLabel(icon_name, 34, T.TEXT_FAINT)
         t = label(title, "h3")
         s = label(text, "muted", wrap=True)
+        s.setVisible(bool(text))
         for w in (t, s):
             w.setAlignment(Qt.AlignCenter)
         lay = vbox("stretch", g, t, s, "stretch", spacing=6, margins=(20, 30, 20, 30))
@@ -455,6 +457,7 @@ class Toast(QFrame):
         t.setFixedWidth(text_w)
         m.setFixedWidth(text_w)
         t.setText(t.fontMetrics().elidedText(title, Qt.ElideRight, text_w))
+        m.setVisible(bool(text))
         lay = hbox(g, vbox(t, m, spacing=2), spacing=12, margins=(14, 12, 16, 12))
         lay.setAlignment(g, Qt.AlignTop)
         self.setLayout(lay)
@@ -466,7 +469,7 @@ class Toast(QFrame):
         self._fade.setStartValue(0.0)
         self._fade.setEndValue(1.0)
         self._fade.start()
-        QTimer.singleShot(4500 if level != "error" else 8000, self.dismiss)
+        QTimer.singleShot(8000 if level in ("error", "warning") and text else 4500, self.dismiss)
 
     def mousePressEvent(self, _e) -> None:  # noqa: N802
         self.dismiss()

@@ -7,7 +7,10 @@ declaring other packages.
 """
 from __future__ import annotations
 
+import hashlib
+import re
 import shutil
+import urllib.parse
 from pathlib import Path
 
 from . import net
@@ -21,6 +24,26 @@ PYTHON_VERSION = "3.12"
 
 def has_nvidia_gpu() -> bool:
     return shutil.which("nvidia-smi") is not None
+
+
+def torch_wheel(index: str, py_tag: str = "cp312") -> tuple[str, str, str] | None:
+    """Newest stable Windows x64 torch wheel on a PyTorch index: (url, file name, sha256 or "")."""
+    page = index.rstrip("/") + "/torch/"
+    best = None
+    for m in re.finditer(r'href="([^"#]*?(torch-(\d+(?:\.\d+)*)(?:%2B|\+)[a-z0-9]+-' + py_tag + "-" + py_tag
+                         + r'-win_amd64\.whl))(?:#sha256=([0-9a-f]{64}))?"', net.http_text(page)):
+        ver = net.version_tuple(m.group(3))
+        if best is None or ver > best[0]:
+            best = (ver, urllib.parse.urljoin(page, m.group(1)), urllib.parse.unquote(m.group(2)), m.group(4) or "")
+    return best[1:] if best else None
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 class PythonEngine(Component):
@@ -72,13 +95,13 @@ class PythonEngine(Component):
         return True
 
     def install_size_hint(self) -> str:
-        return "approx. 4–5 GB (NVIDIA GPU)" if has_nvidia_gpu() else "approx. 1.5 GB (CPU)"
+        return "approx. 4–5 GB" if has_nvidia_gpu() else "approx. 1.5 GB"
 
     # ---------------------------------------------------------------- install / update
     def _uv(self) -> Path:
         uv = components.get("uv").locate()
         if not uv:
-            raise RuntimeError("uv.exe is missing from the bin folder – can't install the engine.")
+            raise RuntimeError("uv.exe is missing from the bin folder. Can't install the engine.")
         return uv
 
     def _env(self) -> dict[str, str]:
@@ -97,7 +120,7 @@ class PythonEngine(Component):
         def on_line(line: str) -> None:
             job.log.write(line)
             if line.strip():
-                job.update_from_thread(None, f"{what} · {line.strip()[:90]}")
+                job.update_from_thread(..., f"{what} · {line.strip()[:90]}")  # ... = keep the progress
 
         code = run_streaming([self._uv(), *args], on_line, env=self._env(),
                              should_cancel=lambda: job.cancel_requested)
@@ -122,9 +145,9 @@ class PythonEngine(Component):
         job.log.write(f"NVIDIA GPU detected: {'yes' if gpu else 'no'}")
         steps = 3 if self.torch else 2
 
-        job.update_from_thread(0, f"Step1/{steps}: downloading Python {PYTHON_VERSION} …")
+        job.update_from_thread(0, f"1/{steps}: Downloading Python {PYTHON_VERSION} …")
         try:
-            self._run(job, ["python", "install", PYTHON_VERSION], f"Step1/{steps}: Python")
+            self._run(job, ["python", "install", PYTHON_VERSION], f"1/{steps}: Python")
         except RuntimeError:
             # On FAT32/exFAT drives (USB sticks) uv can't create a junction and reports an error
             # although python was installed fine - only give up if python.exe is really missing.
@@ -138,17 +161,51 @@ class PythonEngine(Component):
 
         step = 2
         if self.torch:
-            job.update_from_thread(100 / steps, f"Step2/{steps}: PyTorch ({'CUDA' if gpu else 'CPU'}) – this takes a while …")
-            index = "https://download.pytorch.org/whl/" + ("cu128" if gpu else "cpu")
-            self._pip(job, py, ["torch"], f"Step2/{steps}: PyTorch", ["--index-url", index])
+            self._install_torch(job, py, gpu, f"2/{steps}", 100 / steps, 100 / steps)
             step = 3
-        job.update_from_thread((step - 1) * 100 / steps, f"Step{step}/{steps}: packages …")
-        self._pip(job, py, self.packages_gpu if gpu else self.packages_cpu, f"Step{step}/{steps}: packages")
+        job.update_from_thread((step - 1) * 100 / steps, f"{step}/{steps}: Installing packages …")
+        self._pip(job, py, self.packages_gpu if gpu else self.packages_cpu, f"{step}/{steps}: Packages")
 
         job.update_from_thread(None, "Cleaning up …")
         run_streaming([self._uv(), "cache", "clean"], job.log.write, env=self._env())
         self.ready_marker.write_text("ok", encoding="utf-8")
         return f"Installed ({'GPU' if gpu else 'CPU'})"
+
+    def _install_torch(self, job, py: Path, gpu: bool, step: str, start: float, span: float) -> None:
+        """PyTorch is by far the biggest download (up to ~3 GB). uv shows no progress when it isn't
+        running in a terminal, so the wheel is downloaded here (with percent) and then installed from disk."""
+        kind = "CUDA" if gpu else "CPU"
+        index = "https://download.pytorch.org/whl/" + ("cu128" if gpu else "cpu")
+        job.log.section(f"{step}: PyTorch ({kind})")
+        job.update_from_thread(start, f"{step}: Downloading PyTorch ({kind}) …")
+        try:
+            wheel = torch_wheel(index)
+        except Exception as e:  # noqa: BLE001
+            job.log.write(f"Couldn't read the PyTorch index ({e}) - letting uv download it")
+            wheel = None
+        if not wheel:
+            self._pip(job, py, ["torch"], f"{step}: PyTorch ({kind})", ["--index-url", index])
+            return
+        url, name, sha = wheel
+        job.log.write(f"Wheel: {url}")
+        dest = CACHE_DIR / "downloads" / name
+
+        shown = [-1]
+
+        def progress(pct: float | None, text: str) -> None:
+            if pct is not None and int(pct) != shown[0]:  # one UI update per percent is plenty
+                shown[0] = int(pct)
+                job.update_from_thread(start + span * 0.85 * pct / 100,
+                                       f"{step}: Downloading PyTorch ({kind}) · {pct:.0f}% · {text}")
+        try:
+            net.download(url, dest, progress, lambda: job.cancel_requested, accept="*/*")
+            if sha and sha256_of(dest) != sha:
+                raise RuntimeError("The PyTorch download is damaged. Please try again.")
+            job.update_from_thread(start + span * 0.85, f"{step}: Installing PyTorch ({kind}) …")
+            self._pip(job, py, [str(dest)], f"{step}: Installing PyTorch ({kind})", ["--index-url", index])
+        finally:
+            dest.unlink(missing_ok=True)
+            dest.with_suffix(dest.suffix + ".part").unlink(missing_ok=True)
 
     def do_update(self, job) -> str:
         py = self.managed_python()

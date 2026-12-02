@@ -9,6 +9,6 @@ class YouTubeModule(YtDlpModule):
     accent = ACCENT_RED
     description = "Download videos and music from YouTube as MP4 or MP3."
     url_regex = r"(youtube\.com/|youtu\.be/|music\.youtube\.com/)"
-    url_placeholder = "Paste a YouTube link"
+    url_placeholder = "www.youtube.com/watch?v=…"
     page_title = "YouTube Downloader"
-    page_subtitle = "Download videos & music – Shorts, playlists, clips"
+    page_subtitle = "Download videos or playlists"

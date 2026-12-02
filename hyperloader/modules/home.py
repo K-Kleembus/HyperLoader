@@ -66,7 +66,7 @@ class HomeModule(ToolModule):
     def build_page(self) -> QWidget:
         inner, lay = page_container(spacing=18)
         lay.addWidget(GradientTitle("HyperLoader"))
-        lay.addWidget(label("Your toolbox for downloads and audio. Pick a tool above or start here.",
+        lay.addWidget(label("Your download toolbox.",
                             "muted", wrap=True))
 
         self.update_banner = Banner("", "info")
@@ -138,7 +138,7 @@ class HomeModule(ToolModule):
                    button("Clear history", kind="ghost", on_click=self.ctx.history.clear)))
         entries = self.ctx.history.entries[:8]
         if not entries:
-            c.add(label("No activity yet. Finished downloads and instrumentals show up here.", "muted", wrap=True))
+            c.add(label("No recent activity.", "muted", wrap=True))
             return
         for e in entries:
             m = self.ctx.module(e.module_id)

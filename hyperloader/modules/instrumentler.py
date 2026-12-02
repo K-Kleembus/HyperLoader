@@ -31,13 +31,13 @@ MODELS = [
     ("Karaoke – keeps backing vocals (becruily)", "mel_band_roformer_karaoke_becruily.ckpt"),
     ("MDX-Net Inst HQ5 – fast, good without a GPU", "UVR-MDX-NET-Inst_HQ_5.onnx"),
 ]
-FORMATS = [("WAV (lossless)", "WAV"), ("FLAC (lossless, smaller)", "FLAC"), ("MP3 320k", "MP3")]
+FORMATS = [("WAV (lossless)", "WAV"), ("FLAC (lossless, smaller than WAV)", "FLAC"), ("MP3 320k", "MP3")]
 
 
 class AudioSeparatorEngine(PythonEngine):
     id = "ai-audio"
     name = "AI engine (audio)"
-    description = "Python + PyTorch + audio-separator for the Instrumentler."
+    description = "Python, PyTorch & audio-separator for Instrumentler."
     main_package = "audio-separator"
     # audioread: needed by audio-separator but not declared as dependency
     packages_gpu = ["audio-separator[gpu]", "audioread"]
@@ -121,7 +121,7 @@ class EngineWorker(QObject):
         if self.current:
             self.current.log.write(line)
             if "Downloading" in line or "download" in line.lower() and "model" in line.lower():
-                self.current.update(None, "Downloading AI model (first time only) …")
+                self.current.update(None, "Downloading AI model …")
 
     def _on_exit(self, code: int) -> None:
         self.proc = None
@@ -200,7 +200,7 @@ class InstrumentlerModule(ToolModule):
     title = "Instrumentler"
     icon = "music"
     accent = ACCENT_PINK_YELLOW
-    description = "Removes the vocals from songs with AI – or extracts only the vocals."
+    description = "Isolate or remove the vocals of songs with AI."
 
     def __init__(self, ctx) -> None:
         super().__init__(ctx)
@@ -215,26 +215,25 @@ class InstrumentlerModule(ToolModule):
 
     def settings_fields(self) -> list[Field]:
         return [
-            Field("instrumentler.output_dir", "Output folder", "folder", section="Locations",
+            Field("instrumentler.output_dir", "Output folder", "folder", section="Save locations",
                   default_factory=lambda: str(OUTPUT_DIR / "Instrumentals")),
-            Field("instrumentler.model_dir", "Model folder", "folder", section="Locations",
+            Field("instrumentler.model_dir", "AI model folder", "folder", section="Save locations",
                   default_factory=lambda: str(MODELS_DIR),
                   help="AI models are downloaded here automatically on first use (0.2–1 GB each)."),
             Field("instrumentler.device", "Compute on", "choice", "auto", section="AI engine",
                   choices=[("Automatic (GPU if available)", "auto"), ("CPU only", "cpu")]),
             Field("instrumentler.keep_loaded", "Keep model loaded between jobs", "bool", True,
-                  section="AI engine", help="Faster for several songs, but uses graphics memory."),
+                  section="AI engine", help="Faster for several songs, but uses more graphics memory."),
             Field("instrumentler.python", "Use your own Python", "exe", "", section="AI engine",
                   file_filter="Python (python.exe)",
                   help="Optional: python.exe of an environment with audio-separator, instead of HyperLoader's AI engine."),
-            Field("instrumentler.custom_model", "Custom model (file name)", "text", "", section="AI engine",
-                  help="Any model name from audio-separator --list_models. It then shows up in the list."),
+            Field("instrumentler.custom_model", "Custom model (file name)", "text", "", section="AI engine"),
         ]
 
     def receive_files(self, paths: list[Path]) -> None:
         self.page()
         if not self.engine.installed:
-            self.ctx.notify.emit("AI engine missing", "Please install the AI engine first.", "warning")
+            self.ctx.notify.emit("Install the AI engine first", "", "warning")
             return
         opts = self.current_options()
         for p in paths:
@@ -246,7 +245,7 @@ class InstrumentlerModule(ToolModule):
         q = self.make_queue(lambda: 1)
         q.activity_changed.connect(self._maybe_unload)
         page, lay = page_container()
-        lay.addLayout(page_header(self.icon, "Instrumentler", "Remove vocals with AI – in studio quality"))
+        lay.addLayout(page_header(self.icon, "Instrumentler", "Remove vocals with AI"))
 
         self.engine_banner = Banner("", "warning")
         lay.addWidget(self.engine_banner)
@@ -262,7 +261,7 @@ class InstrumentlerModule(ToolModule):
                              on_click=lambda: open_in_explorer(
                                  self.ctx.settings.get_path("instrumentler.output_dir") or OUTPUT_DIR))
         card.add(hbox(self.stems, self.model, self.fmt, "stretch", self.target))
-        self.drop = DropZone("Drop songs here", "or click to choose · whole folders work too · MP3, WAV, FLAC, M4A …",
+        self.drop = DropZone("Drop songs here", "",
                              AUDIO_EXT, "music")
         self.drop.files_dropped.connect(self.receive_files)
         card.add(self.drop)
@@ -271,8 +270,7 @@ class InstrumentlerModule(ToolModule):
         lay.addLayout(hbox(label("Queue", "h2"), "stretch",
                            button("Clear finished", "clear", on_click=q.clear_finished),
                            button("Cancel all", "cancel", on_click=self._cancel_all)))
-        lay.addWidget(JobList(q, "music", "No songs yet",
-                              "Drop audio files on the area above. The results go to the output folder."), 1)
+        lay.addWidget(JobList(q, "music", "No songs yet", ""), 1)
 
         self._fill_models()
         self._load_options()
@@ -334,10 +332,9 @@ class InstrumentlerModule(ToolModule):
             b.setVisible(False)
             self.drop.setEnabled(True)
             return
-        b.set("The AI engine isn't installed yet. It's downloaded once "
-              f"({self.engine.install_size_hint()}) and then lives in the HyperLoader folder.", "warning")
+        b.set(f"AI engine isn't installed. Download size: {self.engine.install_size_hint()}.", "warning")
         b.add_action("Install now", self._install_engine, kind="primary")
-        b.add_action("Own Python …", lambda: self.ctx.navigate.emit("settings:instrumentler"))
+        b.add_action("Use own Python …", lambda: self.ctx.navigate.emit("settings:instrumentler"))
         b.setVisible(True)
 
     def _install_engine(self) -> None:
@@ -345,8 +342,7 @@ class InstrumentlerModule(ToolModule):
             return
         self.ctx.run_component_job(self.engine, install=True, queue=self.queue,
                                    on_done=lambda j: self._update_engine_banner())
-        self.engine_banner.set("Installing the AI engine – you can see the progress below. "
-                               "You can keep using HyperLoader in the meantime.", "info")
+        self.engine_banner.set("Installing the AI engine.", "info")
         self.engine_banner.clear_actions()
 
     def _cancel_all(self) -> None:

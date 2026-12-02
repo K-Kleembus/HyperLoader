@@ -193,7 +193,7 @@ def _startup_checks(ctx: AppContext) -> None:
         app_c = ctx.components.get("app")
         if app_c and app_c.update_available:
             ctx.notify.emit("HyperLoader update available",
-                            f"Version {app_c.latest_version} – install it under Settings › Components.", "info")
+                            f"Version {app_c.latest_version} – install it under Settings › Updates.", "info")
 
     ctx.components.refresh_all(online, after_check)
 
@@ -232,7 +232,9 @@ def run() -> int:
 
     win = MainWindow(ctx)
     _server = _start_server(win, ctx)  # noqa: F841
-    start = settings.get("general.last_tab") if settings.get("general.start_tab") == "last" else "home"
+    start = settings.get("general.start_tab") or "home"
+    if start == "last":
+        start = settings.get("general.last_tab") or "home"
     win.show_module(start if ctx.module(start) and start != "settings" else "home")
     win.show()
     if args:

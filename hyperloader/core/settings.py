@@ -34,6 +34,7 @@ class Field:
     # Optional callable that computes the default lazily (e.g. auto-detected paths)
     default_factory: Callable[[], Any] | None = None
     section: str = ""  # sub-heading inside the module's settings page
+    unit: str = ""  # int fields: shown after the number ("day" -> "1 day" / "30 days")
 
     def resolve_default(self) -> Any:
         if self.default_factory is not None:

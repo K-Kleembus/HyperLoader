@@ -60,7 +60,7 @@ def _embed_entity(kind: str, sid: str) -> dict:
         _, html = _get(f"https://open.spotify.com/embed/{kind}/{sid}")
     except urllib.error.HTTPError as e:
         if e.code in (400, 404):
-            raise SpotifyError("Not found – is the playlist private or the link wrong?") from None
+            raise SpotifyError("Nothing found at this link.") from None
         raise SpotifyError(f"Spotify isn't responding (HTTP {e.code})") from None
     except (urllib.error.URLError, OSError) as e:
         raise SpotifyError(f"Can't reach Spotify: {getattr(e, 'reason', e)}") from None
@@ -70,7 +70,7 @@ def _embed_entity(kind: str, sid: str) -> dict:
     try:
         ent = json.loads(m.group(1))["props"]["pageProps"]["state"]["data"]["entity"]
     except (KeyError, TypeError, ValueError):
-        raise SpotifyError("Not found – is the playlist private or the link wrong?") from None
+        raise SpotifyError("Nothing found at this link.") from None
     return ent
 
 
@@ -149,7 +149,7 @@ class SpotifyApi:
             _, body = _get("https://accounts.spotify.com/api/token", {"Authorization": f"Basic {basic}",
                            "Content-Type": "application/x-www-form-urlencoded"}, b"grant_type=client_credentials")
         except urllib.error.HTTPError as e:
-            raise SpotifyError("Spotify access (client ID/secret) was rejected – check the settings.") from None
+            raise SpotifyError("Spotify access (client ID/secret) was rejected.") from None
         d = json.loads(body)
         self._token, self._exp = d["access_token"], time.time() + d.get("expires_in", 3600)
         return self._token

@@ -37,8 +37,7 @@ static class Launcher
         string main = Path.Combine(root, @"app\main.py");
         if (!File.Exists(py) || !File.Exists(main))
         {
-            MessageBox.Show("HyperLoader is incomplete.\n\nPlease extract the whole ZIP file " +
-                            "(don't start it directly from inside the ZIP).", "HyperLoader",
+            MessageBox.Show("HyperLoader is incomplete.\n\nPlease extract the whole ZIP file.", "HyperLoader",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }

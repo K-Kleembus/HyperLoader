@@ -8,7 +8,7 @@ from ..core import theme as T
 from ..core.icons import icon
 from ..core.jobs import Job, JobQueue, JobState
 from ..core.paths import open_file, open_in_explorer
-from .widgets import EmptyState, GlyphLabel, icon_button, label, retain_size, scroll
+from .widgets import EmptyState, GlyphLabel, button, icon_button, label, retain_size, scroll
 
 STATE_STYLE = {
     JobState.QUEUED: ("clock", T.TEXT_FAINT),
@@ -58,6 +58,9 @@ class JobCard(QFrame):
         self.btn_cancel = icon_button("cancel", "Cancel", self.job.cancel)
         self.btn_remove = icon_button("clear", "Remove from list", lambda: self.queue.remove(self.job))
         self.btn_more = icon_button("more", "More", lambda: self._menu(self.btn_more.geometry().center()))
+        # queue actions that can show up as a labeled button on the card (e.g. "Choose version")
+        self.inline_btns = [(a, button(a.inline_label, a.icon, on_click=lambda a=a: a.callback(self.job)))
+                            for a in queue.actions]
 
         top = QHBoxLayout()
         top.setSpacing(T.GAP)
@@ -75,6 +78,8 @@ class JobCard(QFrame):
         # so titles/subtitles/buttons line up across all cards. Cancel and remove share one slot.
         btns = QHBoxLayout()
         btns.setSpacing(4)
+        for _a, b in self.inline_btns:  # not size-retaining: they only take space when shown
+            btns.addWidget(b)
         for b in (self.btn_open, self.btn_folder, self.btn_retry, self.btn_log, self.btn_more):
             btns.addWidget(retain_size(b))
         self.end_slot = QWidget()
@@ -132,6 +137,8 @@ class JobCard(QFrame):
         self.btn_cancel.setVisible(not j.state.finished)
         self.btn_remove.setVisible(j.state.finished)
         self.btn_more.setVisible(j.state.finished and any(a.visible(j) for a in self.queue.actions))
+        for a, b in self.inline_btns:
+            b.setVisible(j.state.finished and a.visible(j) and a.inline(j))
         if j.state.finished:
             self._timer.stop()
 

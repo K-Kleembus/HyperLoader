@@ -110,7 +110,7 @@ Publishing a new version:
    → builds, pushes and creates the GitHub release `v<version>` with the zip.
 
 Installed copies find the update on start and install it on request
-(Settings › Components). `data\`, `engines\`, `models\` and `Output\` are never touched.
+(Settings › Updates). `data\`, `engines\`, `models\` and `Output\` are never touched.
 
 Because the repo is private, the update check needs access: either a signed-in GitHub CLI
 (`gh auth login`) on the PC or a token under Settings › General › Updates.

@@ -39,11 +39,17 @@ class JobState(str, Enum):
 
 
 class JobAction:
-    """An extra action shown in a job's context menu (e.g. 'Send to Instrumentler')."""
+    """An extra action shown in a job's context menu (e.g. 'Send to Instrumentler').
+
+    When ``inline`` returns True for a job, the action is also shown as a button right on the job card
+    (``inline_label``), for cases where the user most likely wants it next.
+    """
 
     def __init__(self, label: str, icon: str, callback: Callable[["Job"], None],
-                 visible: Callable[["Job"], bool] = lambda j: True) -> None:
+                 visible: Callable[["Job"], bool] = lambda j: True,
+                 inline: Callable[["Job"], bool] = lambda j: False, inline_label: str = "") -> None:
         self.label, self.icon, self.callback, self.visible = label, icon, callback, visible
+        self.inline, self.inline_label = inline, inline_label or label
 
 
 class Job(QObject):

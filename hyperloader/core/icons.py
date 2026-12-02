@@ -20,6 +20,7 @@ GLYPHS = {
     "chevron_down": "", "chevron_right": "", "package": "",
     "puzzle": "", "bolt": "", "history": "", "globe": "",
     "album": "", "cut": "", "list": "", "sliders": "",
+    "eye": "\ue890", "eye_off": "\ued1a",
 }
 
 

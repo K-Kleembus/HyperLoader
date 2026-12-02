@@ -206,13 +206,13 @@ class FfmpegTool(BinaryTool):
 
 class UvTool(BinaryTool):
     id, name, exe = "uv", "uv", "uv.exe"
-    description = "Installs Python runtimes for AI features (e.g. Instrumentler)."
+    description = "Installs Python runtimes for AI features."
 
 
 # ====================================================================== the app itself
 class AppComponent(Component):
     id, name = "app", APP_NAME
-    description = "The app itself."
+    description = ""
 
     @property
     def repo(self) -> str:
@@ -268,7 +268,7 @@ class AppComponent(Component):
             if (BIN_DIR / tool.name).exists():
                 tool.unlink()
         prepare_restart_update(root)
-        return f"Update to {self.latest_version} ready – installs on restart"
+        return "Restart required"
 
 
 _pending_update: Path | None = None

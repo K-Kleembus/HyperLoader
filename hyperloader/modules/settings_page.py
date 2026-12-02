@@ -3,14 +3,13 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
+    QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
     QSpinBox, QStackedWidget, QWidget,
 )
 
 from ..core import theme as T
 from ..core.components import AppComponent
 from ..core.icons import icon
-from ..core.logs import cleanup_old_logs
 from ..core.module import ToolModule
 from ..core.paths import APP_DIR, DATA_DIR, LOG_DIR, open_in_explorer
 from ..core.settings import Field
@@ -21,19 +20,39 @@ from ..version import APP_NAME, VERSION
 
 GENERAL_FIELDS = [
     Field("general.start_tab", "Open on start", "choice", "home", section="App",
-          choices=[("Home", "home"), ("Last used tab", "last")]),
+          choices=[("Home", "home"), ("YouTube", "youtube"), ("Spotify", "spotify"),
+                   ("Instrumentler", "instrumentler"), ("Last used tab", "last")]),
     Field("general.confirm_close", "Warn on close", "bool", True, section="App",
-          help="Ask before quitting while downloads or other tasks are still running."),
+          help="Ask before quitting while downloads are still running."),
     Field("general.notifications", "Notifications", "choice", "smart", section="App",
           choices=[("In the app + Windows when in background", "smart"), ("In the app only", "app"), ("Off", "off")]),
-    Field("updates.check_on_start", "Check for updates on start", "bool", True, section="Updates"),
-    Field("updates.repo", "Update channel", "text", "", section="Updates",
-          help="GitHub »owner/repo« that HyperLoader gets its own updates from. Empty = default."),
-    Field("updates.token", "GitHub token", "text", "", section="Updates",
-          help="Only needed for private update channels. Empty = taken from the signed-in GitHub CLI (gh)."),
-    Field("general.log_days", "Keep logs (days)", "int", 30, minimum=1, maximum=365, section="Logs",
-          help="Older log files are deleted automatically on start."),
+    Field("general.log_days", "Keep logs for", "int", 30, minimum=1, maximum=365, section="Logs", unit="day"),
 ]
+
+# shown on the "Updates" page under the component cards
+UPDATE_FIELDS = [
+    Field("updates.check_on_start", "Check for updates on start", "bool", True, section="Update settings"),
+    Field("updates.repo", "Update channel", "text", "", section="Update settings",
+          help="GitHub »owner/repo« that HyperLoader gets its own updates from. Empty = default."),
+    Field("updates.token", "GitHub token", "secret", "", section="Update settings",
+          help="Only needed for private update channels. Empty = taken from the signed-in GitHub CLI (gh)."),
+]
+
+
+def secret_edit(text: str = "") -> QLineEdit:
+    """Line edit for confidential values: hidden, with an eye button to show/hide them."""
+    w = QLineEdit(text)
+    w.setEchoMode(QLineEdit.Password)
+    act = w.addAction(icon("eye", T.TEXT_MUTED), QLineEdit.TrailingPosition)
+    act.setToolTip("Show")
+
+    def toggle() -> None:
+        hidden = w.echoMode() == QLineEdit.Password
+        w.setEchoMode(QLineEdit.Normal if hidden else QLineEdit.Password)
+        act.setIcon(icon("eye_off" if hidden else "eye", T.TEXT_MUTED))
+        act.setToolTip("Hide" if hidden else "Show")
+    act.triggered.connect(toggle)
+    return w
 
 
 class FieldEditor(QWidget):
@@ -57,6 +76,11 @@ class FieldEditor(QWidget):
             w.setValue(int(v or 0))
             w.setFixedWidth(110)
             w.valueChanged.connect(lambda x: s.set(f.key, x))
+            if f.unit:  # "30 days" / "1 day"
+                def set_suffix(x: int, w=w, unit=f.unit) -> None:
+                    w.setSuffix(f" {unit}" + ("" if x == 1 else "s"))
+                set_suffix(w.value())
+                w.valueChanged.connect(set_suffix)
         elif f.kind == "choice":
             w = QComboBox()
             for t, val in f.choices:
@@ -71,10 +95,8 @@ class FieldEditor(QWidget):
             w.set_text(str(p) if p else "")
             w.changed.connect(lambda t: s.set(f.key, t) if t else s.reset(f.key))
         else:
-            w = QLineEdit(str(v or ""))
+            w = secret_edit(str(v or "")) if f.kind == "secret" else QLineEdit(str(v or ""))
             w.setPlaceholderText(str(f.default or ""))
-            if f.kind == "secret":
-                w.setEchoMode(QLineEdit.PasswordEchoOnEdit)
             w.editingFinished.connect(lambda: s.set(f.key, w.text().strip()))
         self.editor = w
         expand = not isinstance(w, (QSpinBox, QCheckBox, QComboBox))
@@ -160,7 +182,7 @@ class SettingsModule(ToolModule):
     show_in_tabs = False
 
     def settings_fields(self) -> list[Field]:
-        return GENERAL_FIELDS
+        return GENERAL_FIELDS + UPDATE_FIELDS
 
     def build_page(self) -> QWidget:
         page, lay = page_container(margins=(0, 0, 0, 0), spacing=0)
@@ -182,7 +204,7 @@ class SettingsModule(ToolModule):
         for m in self.ctx.modules:
             if m is not self and m.settings_fields():
                 self._add(m.id, m.title, m.icon, self._wrap(m.title, build_form(self.ctx, m.settings_fields())))
-        self._add("components", "Components & updates", "package", self._components_page())
+        self._add("components", "Updates", "package", self._components_page())
         self._add("about", "About", "info", self._about_page())
         self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav.setCurrentRow(0)
@@ -213,19 +235,11 @@ class SettingsModule(ToolModule):
             ("App folder", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(APP_DIR))), ""),
             ("Settings & history", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(DATA_DIR))),
              "Personal data. Leave it out when you share the app."),
-            ("Logs", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(LOG_DIR)),
-                                 button("Delete old ones now", "delete", on_click=self._cleanup_logs)),
+            ("Logs", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(LOG_DIR))),
              "Every task writes its own log file, plus the app log hyperloader.log."),
         ])
         body.layout().insertWidget(body.layout().count() - 1, folders)
         return self._wrap("General", body)
-
-    def _cleanup_logs(self) -> None:
-        days = int(self.ctx.settings.get("general.log_days") or 30)
-        if QMessageBox.question(self._page, "Delete logs", f"Delete all logs older than {days} days?") \
-                == QMessageBox.Yes:
-            n = cleanup_old_logs(days)
-            self.ctx.notify.emit("Logs cleaned up", f"Deleted {n} old log file{'' if n == 1 else 's'}.", "success")
 
     # ---------------------------------------------------------------- components
     def _components_page(self) -> QWidget:
@@ -238,6 +252,9 @@ class SettingsModule(ToolModule):
         self.comp_cards_lay = vbox(spacing=T.GAP)
         self.comp_cards.setLayout(self.comp_cards_lay)
         lay.addWidget(self.comp_cards)
+        form = build_form(self.ctx, UPDATE_FIELDS)
+        form.layout().takeAt(form.layout().count() - 1)  # drop the trailing stretch
+        lay.addWidget(form)
         lay.addSpacing(8)
         lay.addWidget(label("Tasks", "h2"))
         jl = JobList(self.ctx.system_queue, "update", "No updates running", "Updates and installs show up here.")
@@ -246,7 +263,7 @@ class SettingsModule(ToolModule):
         self.ctx.components.changed.connect(self._fill_components)
         self._fill_components()
         check = button("Check for updates", "retry", on_click=lambda: self.ctx.components.refresh_all(True))
-        return self._wrap("Components & updates", host, check)
+        return self._wrap("Updates", host, check)
 
     def _fill_components(self) -> None:
         lay = self.comp_cards_lay
@@ -271,7 +288,7 @@ class SettingsModule(ToolModule):
             actions.setLayout(a_lay)
             if c.can_update() and not isinstance(c, AppComponent):
                 auto = QCheckBox("Automatic")
-                auto.setToolTip("Update automatically on start when a new version is out")
+                auto.setToolTip("Update automatically when a new version is released")
                 auto.setChecked(c.auto_update)
                 auto.toggled.connect(lambda x, c=c: self.ctx.settings.set(f"components.{c.id}.auto_update", x))
                 a_lay.addWidget(auto)
@@ -288,12 +305,10 @@ class SettingsModule(ToolModule):
             head = hbox(label(c.name, "h3"), label(status, role), "stretch", actions, spacing=12)
             head.setAlignment(Qt.AlignVCenter)
             card.add(head)
-            card.add(label(c.description, "muted", wrap=True))
+            if c.description:
+                card.add(label(c.description, "muted", wrap=True))
             path = c.locate()
-            if isinstance(c, AppComponent) and not c.can_update():
-                card.add(label("App updates only work in the shared package with an update channel set.",
-                               "faint", wrap=True))
-            elif path and not isinstance(c, AppComponent):
+            if path and not isinstance(c, AppComponent):
                 card.add(label(str(path), "faint", selectable=True))
             if c.error:
                 card.add(label(c.error, "faint" if isinstance(c, AppComponent) else "danger", wrap=True))
@@ -303,10 +318,8 @@ class SettingsModule(ToolModule):
     def _about_page(self) -> QWidget:
         body = Card(padding=20, spacing=10).add(
             label(f"{APP_NAME} {VERSION}", "h2"),
-            label("An app for YouTube and Spotify downloads, AI instrumentals and more. "
-                  "Everything lives in the app folder – to share it, just zip the folder.", "muted", wrap=True),
+            label("An app for YouTube and Spotify downloads, AI instrumentals and more.", "muted", wrap=True),
             label("Uses: yt-dlp · FFmpeg · Deno · uv · audio-separator · PyTorch · Qt (PySide6)", "faint", wrap=True),
-            label(f"App folder: {APP_DIR}", "faint", selectable=True),
         )
         host = QWidget()
         host.setObjectName("Transparent")
