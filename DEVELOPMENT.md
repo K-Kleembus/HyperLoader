@@ -102,7 +102,7 @@ list), `quiet` (no toast) and `no_history` (one history entry per playlist inste
 All code, comments, UI text, docs and file names are in English.
 
 ## App updates
-The update channel is the private repo `K-Kleembus/HyperLoader` (`UPDATE_REPO` in `version.py`).
+The update channel is the public repo `K-Kleembus/HyperLoader` (`UPDATE_REPO` in `version.py`).
 Publishing a new version:
 1. raise `VERSION` in `hyperloader/version.py`
 2. commit
@@ -112,6 +112,5 @@ Publishing a new version:
 Installed copies find the update on start and install it on request
 (Settings › Updates). `data\`, `engines\`, `models\` and `Output\` are never touched.
 
-Because the repo is private, the update check needs access: either a signed-in GitHub CLI
-(`gh auth login`) on the PC or a token under Settings › General › Updates.
-Without access (e.g. on friends' PCs) HyperLoader only shows a hint – then send the new zip directly.
+The repo is public, so every installed copy can check and update without a login.
+A token (Settings › Updates) is only needed if the update channel is ever switched to a private repo.
