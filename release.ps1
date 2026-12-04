@@ -32,6 +32,7 @@ gh release create $tag $legacy --repo $repo --title "HyperLoader $ver" --notes $
 if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
 gh release upload $tag $zip --repo $repo
 if ($LASTEXITCODE -ne 0) { throw 'Upload of the zip failed' }
-$first = gh api "repos/$repo/releases/tags/$tag" --jq '[.assets[] | select(.name | endswith(".zip"))][0].name'
+# (no double quotes inside --jq: Windows PowerShell strips them from native arguments)
+$first = gh api "repos/$repo/releases/tags/$tag" --jq '.assets[].name' | Where-Object { $_ -like '*.zip' } | Select-Object -First 1
 if ($first -notlike '*legacy*') { Write-Host "WARNING: first zip asset is $first - 1.1.x updaters would pick it" -ForegroundColor Yellow }
 Write-Host "Published: $tag" -ForegroundColor Green
