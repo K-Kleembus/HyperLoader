@@ -1,5 +1,5 @@
 // HyperLoader.exe - tiny launcher compiled with the C# compiler that ships with Windows.
-// Starts the portable python (runtime\pythonw.exe) with app\main.py and passes all arguments
+// Starts the portable python (System\runtime\pythonw.exe) with System\app\main.py and passes all arguments
 // (URLs, dropped files) through. No console window.
 using System;
 using System.Diagnostics;
@@ -10,7 +10,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("HyperLoader")]
 [assembly: System.Reflection.AssemblyProduct("HyperLoader")]
 [assembly: System.Reflection.AssemblyDescription("HyperLoader launcher")]
-[assembly: System.Reflection.AssemblyVersion("1.1.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
 
 static class Launcher
 {
@@ -33,8 +33,8 @@ static class Launcher
     static int Main(string[] args)
     {
         string root = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-        string py = Path.Combine(root, @"runtime\pythonw.exe");
-        string main = Path.Combine(root, @"app\main.py");
+        string py = Path.Combine(root, @"System\runtime\pythonw.exe");
+        string main = Path.Combine(root, @"System\app\main.py");
         if (!File.Exists(py) || !File.Exists(main))
         {
             MessageBox.Show("HyperLoader is incomplete.\n\nPlease extract the whole ZIP file.", "HyperLoader",

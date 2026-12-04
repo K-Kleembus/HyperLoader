@@ -37,12 +37,12 @@ If something doesn't work
     "Run anyway" (the app is not signed).
 
 Folders
-  bin\      bundled programs (yt-dlp, FFmpeg, Deno, uv)
-  data\     your settings, history, logs      (created automatically)
-  engines\  AI engine                         (after installing it)
-  models\   AI models                         (after first use)
   Output\   your downloads and instrumentals
+  System\   the app itself – nothing in here needs to be touched
+    data\      your settings, history, logs   (created automatically)
+    engines\   AI engine                      (after installing it)
+    models\    AI models                      (after first use)
 
-Sharing: zip the whole folder. Best without data\, engines\, models\ and
-Output\ – they are personal or big and get created/downloaded again
-automatically on your friend's PC.
+Sharing: zip the whole folder. Best without System\data\, System\engines\,
+System\models\ and the contents of Output\ – they are personal or big and
+get created/downloaded again automatically on your friend's PC.

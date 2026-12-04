@@ -20,11 +20,18 @@ if ($exists) { throw "Release $tag already exists - raise VERSION in hyperloader
 
 & "$root\build.ps1"
 $zip = Join-Path $root "release\HyperLoader-$ver.zip"
+$legacy = Join-Path $root "release\HyperLoader-$ver-legacy-update.zip"
 
 $ErrorActionPreference = 'Continue'   # git writes progress to stderr
 git push 2>&1 | Write-Host
 $ErrorActionPreference = 'Stop'
 if (-not $Notes) { $Notes = "HyperLoader $ver" }
-gh release create $tag $zip --repo $repo --title "HyperLoader $ver" --notes $Notes --target (git rev-parse HEAD)
+$Notes += "`n`nDownload **HyperLoader-$ver.zip**. The *legacy-update* zip is only used by the automatic update of version 1.1.x."
+# The 1.1.x updater takes the FIRST zip of a release, so the legacy zip is uploaded first, then the normal one.
+gh release create $tag $legacy --repo $repo --title "HyperLoader $ver" --notes $Notes --target (git rev-parse HEAD)
 if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
+gh release upload $tag $zip --repo $repo
+if ($LASTEXITCODE -ne 0) { throw 'Upload of the zip failed' }
+$first = gh api "repos/$repo/releases/tags/$tag" --jq '[.assets[] | select(.name | endswith(".zip"))][0].name'
+if ($first -notlike '*legacy*') { Write-Host "WARNING: first zip asset is $first - 1.1.x updaters would pick it" -ForegroundColor Yellow }
 Write-Host "Published: $tag" -ForegroundColor Green

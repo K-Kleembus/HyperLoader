@@ -6,37 +6,92 @@ moved or shared and keeps working (portable app).
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-# Release layout (built by build.ps1):
+# Release layout (built by build.ps1) - the user only sees 4 entries:
 #   HyperLoader/HyperLoader.exe   tiny launcher, sets HYPERLOADER_HOME
-#   HyperLoader/runtime/          portable python + PySide6
-#   HyperLoader/app/              this source code
-# In development the repo root is the app folder.
+#   HyperLoader/README.txt
+#   HyperLoader/Output/           everything produced
+#   HyperLoader/System/           runtime/ (python + PySide6), app/ (this code), bin/, data/, engines/, models/
+# In development the repo root is both the app folder and the system folder (no System/ subfolder).
 _home = os.environ.get("HYPERLOADER_HOME")
 PORTABLE = bool(_home) and Path(_home, "HyperLoader.exe").exists()  # running from a release build
 FROZEN = PORTABLE  # kept for compatibility: "is this an installed release?"
 
 if PORTABLE:
     APP_DIR = Path(_home).resolve()
+    SYSTEM_DIR = APP_DIR / "System"
 else:
     APP_DIR = Path(__file__).resolve().parents[2]
+    SYSTEM_DIR = APP_DIR
 
-PACKAGE_DIR = Path(__file__).resolve().parents[1]  # .../hyperloader (inside _internal when frozen)
+PACKAGE_DIR = Path(__file__).resolve().parents[1]  # .../hyperloader
 WORKERS_DIR = PACKAGE_DIR / "workers"
 ASSETS_DIR = PACKAGE_DIR / "assets"
 
-DATA_DIR = APP_DIR / "data"          # personal: settings, logs, history  (never shared)
+PERSONAL = ("data", "engines", "models")     # moved, never replaced
+CODE = ("runtime", "app", "bin")             # shipped with every release
+OBSOLETE = ("LIESMICH.txt",)                 # files older versions shipped
+MIGRATION_LOG: list[str] = []                # written to the app log once logging runs
+
+
+def migrate_old_layout() -> None:
+    """Versions up to 1.1.x kept everything directly in the app folder. After updating (or extracting
+    the new zip over such a folder) the app runs from System/: move the personal folders in there and
+    delete the old code folders, which are no longer in use."""
+    if not PORTABLE or not (SYSTEM_DIR / "runtime").is_dir():
+        return
+    for name in PERSONAL:
+        old, new = APP_DIR / name, SYSTEM_DIR / name
+        if not old.is_dir() or new.exists():
+            continue
+        for attempt in range(30):  # right after an update the updater may still be exiting (it runs from data/)
+            try:
+                os.replace(old, new)
+                MIGRATION_LOG.append(f"moved {name} to System/{name}")
+                break
+            except OSError as e:
+                if attempt == 29:
+                    MIGRATION_LOG.append(f"could not move {name} (stays where it is for now): {e}")
+                time.sleep(0.5)
+    for name in CODE:
+        old = APP_DIR / name
+        if old.is_dir():
+            shutil.rmtree(old, ignore_errors=True)
+            MIGRATION_LOG.append(f"removed old {name}")
+    for name in OBSOLETE:
+        old = APP_DIR / name
+        if old.is_file():
+            try:
+                old.unlink()
+                MIGRATION_LOG.append(f"removed old {name}")
+            except OSError:
+                pass
+
+
+def _personal(name: str) -> Path:
+    """System/<name>, unless an old top-level folder couldn't be moved yet - then keep using that one."""
+    old = APP_DIR / name
+    if PORTABLE and old.is_dir() and not (SYSTEM_DIR / name).exists():
+        return old
+    return SYSTEM_DIR / name
+
+
+migrate_old_layout()
+
+DATA_DIR = _personal("data")            # personal: settings, logs, history  (never shared)
 LOG_DIR = DATA_DIR / "logs"
 CACHE_DIR = DATA_DIR / "cache"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 HISTORY_FILE = DATA_DIR / "history.json"
-BIN_DIR = APP_DIR / "bin"            # yt-dlp, ffmpeg, deno, uv
-ENGINES_DIR = APP_DIR / "engines"    # big optional runtimes (AI python)
-MODELS_DIR = APP_DIR / "models"      # AI model files
-OUTPUT_DIR = APP_DIR / "Output"      # default target for everything produced
+BIN_DIR = SYSTEM_DIR / "bin"            # yt-dlp, ffmpeg, deno, uv
+ENGINES_DIR = _personal("engines")      # big optional runtimes (AI python)
+MODELS_DIR = _personal("models")        # AI model files
+OUTPUT_DIR = APP_DIR / "Output"         # default target for everything produced
 
 for _d in (DATA_DIR, LOG_DIR, CACHE_DIR, BIN_DIR):
     _d.mkdir(parents=True, exist_ok=True)
@@ -60,7 +115,13 @@ def from_portable(path: str | os.PathLike | None) -> Path | None:
     if not path:
         return None
     p = Path(path)
-    return p if p.is_absolute() else (APP_DIR / p)
+    if p.is_absolute():
+        return p
+    full = APP_DIR / p
+    # stored by an older version as "data/..." / "models/...": that now lives in System/
+    if not full.exists() and p.parts and p.parts[0] in PERSONAL and (SYSTEM_DIR / p).exists():
+        return SYSTEM_DIR / p
+    return full
 
 
 def open_in_explorer(path: str | os.PathLike, select: bool = False) -> None:

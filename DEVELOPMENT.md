@@ -110,7 +110,16 @@ Publishing a new version:
    → builds, pushes and creates the GitHub release `v<version>` with the zip.
 
 Installed copies find the update on start and install it on request
-(Settings › Updates). `data\`, `engines\`, `models\` and `Output\` are never touched.
+(Settings › Updates). `System\data\`, `System\engines\`, `System\models\` and `Output\` are never touched.
+
+Release layout (since 1.2.0): `HyperLoader.exe`, `README.txt`, `Output\` and `System\`
+(`runtime\`, `app\`, `bin\`, `data\`, `engines\`, `models\`). In development there is no `System\`:
+the repo root plays both roles (`SYSTEM_DIR == APP_DIR` in `core/paths.py`).
+Versions up to 1.1.x had everything at the top level. Their updater expects `runtime\` and `app\` at the
+top of the update and takes the first zip of a release, so every release also carries
+`HyperLoader-<version>-legacy-update.zip` (same files, old layout), uploaded first. The new
+`workers/apply_update.py` installs either layout into `System\`, and on start `paths.migrate_old_layout()`
+moves an old `data\`, `engines\`, `models\` into `System\` and deletes the old code folders.
 
 The repo is public, so every installed copy can check and update without a login.
 A token (Settings › Updates) is only needed if the update channel is ever switched to a private repo.

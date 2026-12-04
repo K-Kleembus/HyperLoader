@@ -1,13 +1,17 @@
 ﻿# Builds the shareable HyperLoader folder + zip.
 #   Result:  build\dist\HyperLoader\            (the finished program)
 #            release\HyperLoader-<version>.zip  (send this to friends / upload as GitHub release)
+#            release\HyperLoader-<version>-legacy-update.zip  (same files in the old layout, only for the
+#                     updater of 1.1.x, which expects runtime\ and app\ at the top of the update)
 #
 # Layout (no PyInstaller - its exe gets falsely flagged by antivirus):
 #   HyperLoader.exe   tiny C# launcher (compiled with the csc.exe that ships with Windows)
-#   runtime\          portable Python 3.12 + PySide6
-#   app\              the source code
-#   bin\              yt-dlp, ffmpeg, deno, uv
-# Personal stuff (data\, engines\, models\, Output\) is NOT included.
+#   README.txt
+#   Output\           everything the user produces
+#   System\runtime\   portable Python 3.12 + PySide6
+#   System\app\       the source code
+#   System\bin\       yt-dlp, ffmpeg, deno, uv
+# Personal stuff (System\data\, System\engines\, System\models\, contents of Output\) is NOT included.
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 Set-Location $root
@@ -19,8 +23,9 @@ $ver = (& $py -c "from hyperloader.version import VERSION; print(VERSION)").Trim
 Write-Host "Building HyperLoader $ver ..." -ForegroundColor Cyan
 
 $dist = Join-Path $root 'build\dist\HyperLoader'
+$sys = Join-Path $dist 'System'
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
-New-Item -ItemType Directory -Force $dist, "$dist\bin", "$dist\Output" | Out-Null
+New-Item -ItemType Directory -Force $dist, $sys, "$sys\bin", "$dist\Output" | Out-Null
 
 # ---- 1. portable python runtime -------------------------------------------------------------
 $pyStore = Join-Path $root 'build\python'
@@ -37,18 +42,18 @@ $src = Get-ChildItem $pyStore -Directory | Where-Object { $_.Name -like 'cpython
     Sort-Object Name | Select-Object -Last 1
 if (-not $src) { throw 'Python download failed' }
 Write-Host "Runtime: $($src.Name)"
-Copy-Item $src.FullName "$dist\runtime" -Recurse
-Get-ChildItem "$dist\runtime" -Filter 'EXTERNALLY-MANAGED' -Recurse | Remove-Item -Force
+Copy-Item $src.FullName "$sys\runtime" -Recurse
+Get-ChildItem "$sys\runtime" -Filter 'EXTERNALLY-MANAGED' -Recurse | Remove-Item -Force
 
 # ---- 2. dependencies (only the Qt parts we use) --------------------------------------------
 $ErrorActionPreference = 'Continue'
-& $uv pip install --python "$dist\runtime\python.exe" --break-system-packages -r "$root\requirements.txt" 2>&1 | Write-Host
+& $uv pip install --python "$sys\runtime\python.exe" --break-system-packages -r "$root\requirements.txt" 2>&1 | Write-Host
 $code = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 if ($code -ne 0) { throw 'Package install failed' }
 
 # ---- 3. slim down ------------------------------------------------------------------------------
-$lib = "$dist\runtime\Lib"
+$lib = "$sys\runtime\Lib"
 foreach ($d in 'test', 'idlelib', 'tkinter', 'turtledemo', 'ensurepip', 'lib2to3') {
     if (Test-Path "$lib\$d") { Remove-Item -Recurse -Force "$lib\$d" }
 }
@@ -68,13 +73,13 @@ foreach ($pattern in 'Qt6Quick*', 'Qt6Qml*', 'Qt6Pdf*', 'Qt6Designer*', 'Qt6Char
                      'linguist.exe', 'lupdate.exe', 'lrelease.exe', 'qmlls.exe', 'balsam*.exe', 'qsb.exe') {
     Get-ChildItem $qt -Filter $pattern -Recurse -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
-Get-ChildItem "$dist\runtime" -Include '__pycache__' -Recurse -Directory | Remove-Item -Recurse -Force
+Get-ChildItem "$sys\runtime" -Include '__pycache__' -Recurse -Directory | Remove-Item -Recurse -Force
 
 # ---- 4. app source -------------------------------------------------------------------------------
-New-Item -ItemType Directory -Force "$dist\app" | Out-Null
-Copy-Item "$root\main.py" "$dist\app\main.py"
-Copy-Item "$root\hyperloader" "$dist\app\hyperloader" -Recurse
-Get-ChildItem "$dist\app" -Include '__pycache__' -Recurse -Directory | Remove-Item -Recurse -Force
+New-Item -ItemType Directory -Force "$sys\app" | Out-Null
+Copy-Item "$root\main.py" "$sys\app\main.py"
+Copy-Item "$root\hyperloader" "$sys\app\hyperloader" -Recurse
+Get-ChildItem "$sys\app" -Include '__pycache__' -Recurse -Directory | Remove-Item -Recurse -Force
 
 # ---- 5. launcher exe -----------------------------------------------------------------------------
 & $py tools\make_icon.py
@@ -88,17 +93,21 @@ if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed' }
 foreach ($t in 'yt-dlp.exe', 'ffmpeg.exe', 'deno.exe', 'uv.exe') {
     $s = Join-Path $root "bin\$t"
     if (-not (Test-Path $s)) { throw "bin\$t is missing" }
-    Copy-Item $s "$dist\bin\$t" -Force
+    Copy-Item $s "$sys\bin\$t" -Force
 }
 Copy-Item "$root\README.txt" "$dist\README.txt" -Force
 
 # ---- 7. zip --------------------------------------------------------------------------------------
 New-Item -ItemType Directory -Force "$root\release" | Out-Null
 $zip = Join-Path $root "release\HyperLoader-$ver.zip"
-if (Test-Path $zip) { Remove-Item $zip }
+$legacy = Join-Path $root "release\HyperLoader-$ver-legacy-update.zip"
+foreach ($z in $zip, $legacy) { if (Test-Path $z) { Remove-Item $z } }
 Write-Host 'Packing zip ...'
 & tar.exe -a -c -f $zip -C "$root\build\dist" HyperLoader
 if ($LASTEXITCODE -ne 0) { throw 'Zip failed' }
+Write-Host 'Packing legacy update zip ...'
+& tar.exe -a -c -f $legacy -C $sys runtime app bin -C $dist HyperLoader.exe README.txt Output
+if ($LASTEXITCODE -ne 0) { throw 'Legacy zip failed' }
 $mb = [math]::Round((Get-Item $zip).Length / 1MB)
 $size = [math]::Round(((Get-ChildItem $dist -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB)
 Write-Host "Done: $zip ($mb MB, $size MB unpacked)" -ForegroundColor Green

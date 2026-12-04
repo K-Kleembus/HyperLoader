@@ -247,7 +247,9 @@ class AppComponent(Component):
     def do_update(self, job) -> str:
         token = self.token()
         data = getattr(self, "_release", None) or net.github_latest(self.repo, token)
-        asset = next((a for a in data.get("assets", []) if a["name"].lower().endswith(".zip")), None)
+        # a release has the normal zip and one in the old layout for 1.1.x updaters ("...-legacy-update.zip")
+        zips = [a for a in data.get("assets", []) if a["name"].lower().endswith(".zip")]
+        asset = next((a for a in zips if "legacy" not in a["name"].lower()), zips[0] if zips else None)
         if not asset:
             raise RuntimeError("Release contains no .zip file")
         zpath = CACHE_DIR / "update" / asset["name"]
@@ -264,7 +266,7 @@ class AppComponent(Component):
         if root is None:
             raise RuntimeError("HyperLoader.exe not found in the update")
         # never downgrade tools that updated themselves in the meantime
-        for tool in (root / "bin").glob("*.exe"):
+        for tool in [*(root / "System" / "bin").glob("*.exe"), *(root / "bin").glob("*.exe")]:
             if (BIN_DIR / tool.name).exists():
                 tool.unlink()
         prepare_restart_update(root)
@@ -290,8 +292,9 @@ def launch_pending_update() -> None:
     # Run the updater with the NEW version's python (the installed runtime must not be locked)
     # and the NEW version's updater script. No console tools involved - those hang without a console.
     new = _pending_update
-    pyw = new / "runtime" / "pythonw.exe"
-    script = new / "app" / "hyperloader" / "workers" / "apply_update.py"
+    sys_dir = new / "System" if (new / "System").is_dir() else new
+    pyw = sys_dir / "runtime" / "pythonw.exe"
+    script = sys_dir / "app" / "hyperloader" / "workers" / "apply_update.py"
     args = [str(pyw), "-E", "-s", str(script), str(os.getpid()), str(new), str(APP_DIR), str(LOG_DIR / "update.log")]
     DETACHED_PROCESS, NEW_GROUP, BREAKAWAY = 0x00000008, 0x00000200, 0x01000000
     try:  # break away from job objects so it survives the app exiting

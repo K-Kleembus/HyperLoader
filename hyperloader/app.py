@@ -16,7 +16,7 @@ from .core import components as comp_mod
 from .core.context import AppContext
 from .core.icons import app_icon
 from .core.logs import cleanup_old_logs, setup_logging
-from .core.paths import APP_DIR
+from .core.paths import APP_DIR, MIGRATION_LOG
 from .core.settings import settings
 from .core.theme import theme
 from .modules import MODULES
@@ -201,6 +201,8 @@ def _startup_checks(ctx: AppContext) -> None:
 def run() -> int:
     setup_logging()
     log.info("===== %s %s starting (%s) =====", APP_NAME, VERSION, APP_DIR)
+    for line in MIGRATION_LOG:
+        log.info("folder layout: %s", line)
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)

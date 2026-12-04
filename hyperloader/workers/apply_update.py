@@ -1,8 +1,14 @@
 """Applies a downloaded HyperLoader update.
 
 Started (detached, without console) by the app right before it quits. It runs
-with the python of the *new* version (inside data/cache/update/...), so the
-installed runtime is not locked and can be replaced.
+with the python of the *new* version (inside the data cache), so the installed
+runtime is not locked and can be replaced.
+
+Target layout (since 1.2.0): HyperLoader.exe, README.txt, Output/ and System/ with
+runtime/, app/, bin/ and the personal data/, engines/, models/.
+Installs of 1.1.x still have everything at the top level; they are moved into System/ here.
+The update itself comes either in the new layout (System/ inside) or - for 1.1.x updaters,
+which expect runtime/ and app/ at the top - in the old one.
 
 usage: pythonw apply_update.py <old_pid> <new_root> <app_dir> <log_file>
 """
@@ -13,9 +19,12 @@ import subprocess
 import sys
 import time
 
-KEEP = {"data", "engines", "models", "Output"}   # personal / big folders: never touched
-REPLACE = {"app", "runtime"}                       # replaced completely (no stale files)
-OBSOLETE = {"LIESMICH.txt"}                        # files older versions shipped, removed on update
+SYSTEM = "System"
+PERSONAL = ("data", "engines", "models")   # never touched here (the app moves them into System/)
+CODE = ("runtime", "app", "bin")           # shipped with every release
+REPLACE = ("runtime", "app")               # replaced completely (no stale files); bin/ is merged
+TOP_FILES = ("HyperLoader.exe", "README.txt")
+OBSOLETE = ("LIESMICH.txt",)               # files older versions shipped, removed on update
 
 
 def main() -> None:
@@ -25,6 +34,17 @@ def main() -> None:
         with open(log, "a", encoding="utf-8") as fh:
             fh.write(time.strftime("%Y-%m-%d %H:%M:%S  ") + msg + "\n")
 
+    def retry(what: str, fn) -> None:
+        for attempt in range(20):
+            try:
+                fn()
+                write(f"Update: {what}")
+                return
+            except OSError as e:
+                if attempt == 19:
+                    write(f"Update: ERROR ({what}): {e}")
+                time.sleep(0.5)
+
     write(f"Update: waiting for the app to exit (PID {pid})")
     k32 = ctypes.windll.kernel32
     handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
@@ -33,35 +53,49 @@ def main() -> None:
         k32.CloseHandle(handle)
     time.sleep(1.0)  # let Windows release file handles
 
-    for name in os.listdir(src):
-        if name in KEEP:
-            continue
-        s, d = os.path.join(src, name), os.path.join(dst, name)
-        for attempt in range(20):
-            try:
-                if os.path.isdir(s):
-                    if name in REPLACE and os.path.isdir(d):
-                        shutil.rmtree(d)
-                    shutil.copytree(s, d, dirs_exist_ok=True)
-                else:
-                    shutil.copy2(s, d)
-                write(f"Update: replaced {name}")
-                break
-            except OSError as e:
-                if attempt == 19:
-                    write(f"Update: ERROR on {name}: {e}")
-                time.sleep(0.5)
+    src_sys = os.path.join(src, SYSTEM) if os.path.isdir(os.path.join(src, SYSTEM)) else src  # new / old package
+    dst_sys = os.path.join(dst, SYSTEM)
+    os.makedirs(dst_sys, exist_ok=True)
 
+    # 1. an old (1.1.x) install: move bin/ (may hold self-updated tools) into System/.
+    #    data/, engines/ and models/ are moved by the new app on its first start (paths.migrate_old_layout):
+    #    this script runs from a python inside data/, so data/ can't be moved from here.
+    old, new = os.path.join(dst, "bin"), os.path.join(dst_sys, "bin")
+    if os.path.isdir(old) and not os.path.exists(new):
+        retry(f"moved bin to {SYSTEM}\\bin", lambda: os.replace(old, new))
+
+    # 2. the code
+    for name in CODE:
+        s, d = os.path.join(src_sys, name), os.path.join(dst_sys, name)
+        if not os.path.isdir(s):
+            continue
+
+        def copy(s=s, d=d, name=name):
+            if name in REPLACE and os.path.isdir(d):
+                shutil.rmtree(d)
+            shutil.copytree(s, d, dirs_exist_ok=True)
+        retry(f"replaced {SYSTEM}\\{name}", copy)
+
+    # 3. files at the top
+    for name in TOP_FILES:
+        s = os.path.join(src, name)
+        if os.path.isfile(s):
+            retry(f"replaced {name}", lambda s=s, d=os.path.join(dst, name): shutil.copy2(s, d))
+    if not os.path.isdir(os.path.join(dst, "Output")):
+        os.makedirs(os.path.join(dst, "Output"), exist_ok=True)
+
+    # 4. leftovers of the old layout
+    if os.path.isdir(os.path.join(dst_sys, "runtime")):
+        for name in CODE:
+            old = os.path.join(dst, name)
+            if os.path.isdir(old):
+                retry(f"removed old {name}", lambda o=old: shutil.rmtree(o))
     for name in OBSOLETE:
         p = os.path.join(dst, name)
-        if os.path.isfile(p) and not os.path.exists(os.path.join(src, name)):
-            try:
-                os.remove(p)
-                write(f"Update: removed obsolete {name}")
-            except OSError as e:
-                write(f"Update: could not remove {name}: {e}")
+        if os.path.isfile(p):
+            retry(f"removed obsolete {name}", lambda p=p: os.remove(p))
 
-    exe =os.path.join(dst, "HyperLoader.exe")
+    exe = os.path.join(dst, "HyperLoader.exe")
     write("Update: done, restarting HyperLoader")
     subprocess.Popen([exe], cwd=dst, close_fds=True, creationflags=0x00000008 | 0x00000200)
 
