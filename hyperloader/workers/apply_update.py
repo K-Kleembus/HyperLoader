@@ -10,7 +10,11 @@ Installs of 1.1.x still have everything at the top level; they are moved into Sy
 The update itself comes either in the new layout (System/ inside) or - for 1.1.x updaters,
 which expect runtime/ and app/ at the top - in the old one.
 
-usage: pythonw apply_update.py <old_pid> <new_root> <app_dir> <log_file>
+While it runs, System/updating.lock exists (written by the app before it quits);
+HyperLoader.exe waits for it to go away instead of starting a half-copied app.
+The app only opens again afterwards if it was closed with "Restart now" (--restart).
+
+usage: pythonw apply_update.py <old_pid> <new_root> <app_dir> <log_file> [--restart]
 """
 import ctypes
 import os
@@ -29,6 +33,7 @@ OBSOLETE = ("LIESMICH.txt",)               # files older versions shipped, remov
 
 def main() -> None:
     pid, src, dst, log = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+    restart = "--restart" in sys.argv[5:]
 
     def write(msg: str) -> None:
         with open(log, "a", encoding="utf-8") as fh:
@@ -77,10 +82,22 @@ def main() -> None:
         retry(f"replaced {SYSTEM}\\{name}", copy)
 
     # 3. files at the top
+    def put(s: str, d: str) -> None:
+        try:
+            shutil.copy2(s, d)
+        except PermissionError:
+            # HyperLoader.exe is running (someone opened it meanwhile and it waits for this update):
+            # a running exe can't be overwritten, but it can be renamed; the app deletes the .old later
+            old = d + ".old"
+            if os.path.exists(old):
+                os.remove(old)
+            os.replace(d, old)
+            shutil.copy2(s, d)
+
     for name in TOP_FILES:
         s = os.path.join(src, name)
         if os.path.isfile(s):
-            retry(f"replaced {name}", lambda s=s, d=os.path.join(dst, name): shutil.copy2(s, d))
+            retry(f"replaced {name}", lambda s=s, d=os.path.join(dst, name): put(s, d))
     if not os.path.isdir(os.path.join(dst, "Output")):
         os.makedirs(os.path.join(dst, "Output"), exist_ok=True)
 
@@ -95,9 +112,20 @@ def main() -> None:
         if os.path.isfile(p):
             retry(f"removed obsolete {name}", lambda p=p: os.remove(p))
 
-    exe = os.path.join(dst, "HyperLoader.exe")
-    write("Update: done, restarting HyperLoader")
-    subprocess.Popen([exe], cwd=dst, close_fds=True, creationflags=0x00000008 | 0x00000200)
+    unlock(dst)
+    if restart:
+        exe = os.path.join(dst, "HyperLoader.exe")
+        write("Update: done, restarting HyperLoader")
+        subprocess.Popen([exe], cwd=dst, close_fds=True, creationflags=0x00000008 | 0x00000200)
+    else:
+        write("Update: done")
+
+
+def unlock(dst: str) -> None:
+    try:
+        os.remove(os.path.join(dst, SYSTEM, "updating.lock"))
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":
@@ -109,3 +137,6 @@ if __name__ == "__main__":
                 fh.write(f"Update: aborted: {e!r}\n")
         except Exception:  # noqa: BLE001
             pass
+    finally:
+        if len(sys.argv) > 3:
+            unlock(sys.argv[3])  # never leave HyperLoader.exe waiting for an update that is over

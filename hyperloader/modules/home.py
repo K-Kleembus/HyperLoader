@@ -231,7 +231,14 @@ class HomeModule(ToolModule):
                 dot, color, txt = "check", T.SUCCESS, comp.installed_version or "ready"
             c.add(hbox(GlyphLabel(dot, 13, color), label(comp.name), "stretch", label(txt, "faint"), spacing=8))
         ups = [u for u in self.ctx.components.updates if u.id not in self.ctx.component_jobs]
-        if ups:
+        app = self.ctx.components.get("app")
+        if app is not None and app.has_pending:  # downloaded: one click to finish
+            name = f"HyperLoader {app.ready_version}" if app.ready_version else "The HyperLoader update"
+            self.update_banner.set(f"{name} is ready – restart to install it.", "info")
+            self.update_banner.clear_actions()
+            self.update_banner.add_action("Restart now", self.ctx.restart_for_update, kind="primary")
+            self.update_banner.setVisible(True)
+        elif ups:
             self.update_banner.set(f"Updates available: {', '.join(u.name for u in ups)}", "info")
             self.update_banner.clear_actions()
             self.update_banner.add_action("Update all", self._update_all, kind="primary")

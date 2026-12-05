@@ -19,7 +19,7 @@ from PySide6.QtCore import QObject, Signal
 
 from ..version import APP_NAME, UPDATE_REPO, VERSION
 from . import net
-from .paths import APP_DIR, BIN_DIR, CACHE_DIR, FROZEN, LOG_DIR
+from .paths import APP_DIR, BIN_DIR, CACHE_DIR, FROZEN, LOG_DIR, SYSTEM_DIR
 from .process import run_capture, run_streaming
 from .settings import Field, settings
 from .tasks import run_in_thread
@@ -227,6 +227,20 @@ class AppComponent(Component):
     def can_update(self) -> bool:
         return bool(self.repo) and FROZEN
 
+    @property
+    def update_available(self) -> bool:
+        # downloaded and waiting for a restart: nothing left to install
+        return not has_pending_update() and Component.update_available.fget(self)
+
+    @property
+    def has_pending(self) -> bool:
+        return has_pending_update()
+
+    @property
+    def ready_version(self) -> str | None:
+        """Version that is downloaded and gets installed on the next restart."""
+        return _pending_version if has_pending_update() else None
+
     def token(self) -> str | None:
         """Access token for a private update repo: from the settings, else from a logged-in GitHub CLI."""
         t = (settings.get("updates.token") or "").strip()
@@ -269,24 +283,37 @@ class AppComponent(Component):
         for tool in [*(root / "System" / "bin").glob("*.exe"), *(root / "bin").glob("*.exe")]:
             if (BIN_DIR / tool.name).exists():
                 tool.unlink()
-        prepare_restart_update(root)
-        return "Restart required"
+        prepare_restart_update(root, (data.get("tag_name") or "").lstrip("v"))
+        return "Ready - restart to finish"
 
 
 _pending_update: Path | None = None
+_pending_version: str | None = None
+_restart_after_update = False
+
+# exists while an update is being applied; HyperLoader.exe waits for it to go away
+# instead of starting a half-copied app (see tools/launcher.cs, workers/apply_update.py)
+UPDATE_LOCK = SYSTEM_DIR / "updating.lock"
 
 
-def prepare_restart_update(new_root: Path) -> None:
-    global _pending_update
-    _pending_update = new_root
+def prepare_restart_update(new_root: Path, version: str | None = None) -> None:
+    global _pending_update, _pending_version
+    _pending_update, _pending_version = new_root, version
 
 
 def has_pending_update() -> bool:
     return _pending_update is not None
 
 
+def set_restart_after_update(on: bool) -> None:
+    """True: the app opens again once the update is installed ("Restart now").
+    False (default): closing the app installs the update and it stays closed."""
+    global _restart_after_update
+    _restart_after_update = on
+
+
 def launch_pending_update() -> None:
-    """Called right before the app quits: copy the new files over and restart."""
+    """Called right before the app quits: copy the new files over (and restart if asked to)."""
     if _pending_update is None:
         return
     # Run the updater with the NEW version's python (the installed runtime must not be locked)
@@ -296,6 +323,12 @@ def launch_pending_update() -> None:
     pyw = sys_dir / "runtime" / "pythonw.exe"
     script = sys_dir / "app" / "hyperloader" / "workers" / "apply_update.py"
     args = [str(pyw), "-E", "-s", str(script), str(os.getpid()), str(new), str(APP_DIR), str(LOG_DIR / "update.log")]
+    if _restart_after_update:
+        args.append("--restart")
+    try:  # from now on until the files are in place, HyperLoader.exe waits instead of starting
+        UPDATE_LOCK.write_text(str(os.getpid()), encoding="utf-8")
+    except OSError:
+        log.warning("could not write %s", UPDATE_LOCK)
     DETACHED_PROCESS, NEW_GROUP, BREAKAWAY = 0x00000008, 0x00000200, 0x01000000
     try:  # break away from job objects so it survives the app exiting
         subprocess.Popen(args, cwd=str(new), close_fds=True, creationflags=DETACHED_PROCESS | NEW_GROUP | BREAKAWAY)
@@ -306,6 +339,11 @@ def launch_pending_update() -> None:
 def cleanup_old_update() -> None:
     """Remove leftovers of an applied update (called at startup)."""
     shutil.rmtree(CACHE_DIR / "update", ignore_errors=True)
+    for leftover in (APP_DIR / "HyperLoader.exe.old", UPDATE_LOCK):
+        try:
+            leftover.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 # ====================================================================== registry

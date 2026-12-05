@@ -280,8 +280,11 @@ class SettingsModule(ToolModule):
         for c in self.ctx.components.items:
             job = self.ctx.component_jobs.get(c.id)
             failed = self.ctx.component_failures.get(c.id)
+            ready = c.ready_version if isinstance(c, AppComponent) else None
             if job is not None:
                 status, role = job.title.split(" ")[0] + " …", "accent"
+            elif isinstance(c, AppComponent) and c.has_pending:
+                status, role = f"Version {ready or 'update'} downloaded – restart to install", "accent"
             elif c.checking:
                 status, role = "Checking …", "faint"
             elif not c.installed:
@@ -306,6 +309,8 @@ class SettingsModule(ToolModule):
                 a_lay.addWidget(auto)
             if job is not None:
                 pass
+            elif isinstance(c, AppComponent) and c.has_pending:
+                a_lay.addWidget(button("Restart now", "retry", "primary", on_click=self.ctx.restart_for_update))
             elif not c.installed and c.can_install():
                 hint = c.install_size_hint()
                 a_lay.addWidget(button(f"Install · {hint}" if hint else "Install", "download", "primary",

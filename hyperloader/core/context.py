@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Callable
 
 from PySide6.QtCore import QObject, Signal
 
-from .components import Component, components
+from .components import Component, components, set_restart_after_update
 from .history import history
 from .jobs import Job, JobQueue, JobState, ThreadJob
 from .settings import settings
@@ -84,6 +84,12 @@ class AppContext(QObject):
         elif job.state == JobState.FAILED:
             self.notify.emit(job.title, job.error or "Failed", "error")
 
+    def restart_for_update(self) -> None:
+        """Close the app, install the downloaded update and open the new version."""
+        set_restart_after_update(True)
+        if self.window is None or not self.window.close():  # e.g. "tasks still running" -> No
+            set_restart_after_update(False)
+
     def run_component_job(self, comp: Component, install: bool = False,
                           on_done: Callable[[Job], None] | None = None, queue: JobQueue | None = None) -> Job:
         """Install/update a component as a job (system queue unless another queue is given).
@@ -106,6 +112,8 @@ class AppContext(QObject):
             if job.state == JobState.FAILED:
                 self.component_failures[comp.id] = job
             comp.refresh(online=False)
+            if comp.id == "app" and job.state == JobState.DONE:
+                self.notify.emit("HyperLoader update ready", "Restart the app to install it.", "success")
             self.component_jobs_changed.emit()
             if on_done:
                 on_done(job)

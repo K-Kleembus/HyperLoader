@@ -81,6 +81,8 @@ class TabIndicator(QWidget):
     """The selected tab's pill and underline. Slides to the new tab (and shifts color with
     the theme) instead of jumping; it ignores the mouse, so tabs stay clickable meanwhile."""
 
+    SLIDE_MS = 150
+
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -88,7 +90,7 @@ class TabIndicator(QWidget):
         self.accent = T.theme.shown
         self._from: QRectF | None = None
         self._t = 1.0
-        self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=T.theme.SHIFT_MS)
+        self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=self.SLIDE_MS)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.valueChanged.connect(self._step)
         T.theme.accent_frame.connect(self._color)

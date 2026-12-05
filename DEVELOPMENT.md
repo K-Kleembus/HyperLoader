@@ -142,5 +142,11 @@ top of the update and takes the first zip of a release, so every release also ca
 `workers/apply_update.py` installs either layout into `System\`, and on start `paths.migrate_old_layout()`
 moves an old `data\`, `engines\`, `models\` into `System\` and deletes the old code folders.
 
+App update flow (since 1.4.2): the update is downloaded while the app runs, then the app shows
+"Restart now" instead of "Update". Closing the app installs it and the app stays closed;
+"Restart now" installs it and opens the new version (`apply_update.py ... --restart`).
+While files are copied, `System\updating.lock` exists and `HyperLoader.exe` waits with a small
+"Finishing the update" window instead of starting a half-copied app (locks older than 5 min are ignored).
+
 The repo is public, so every installed copy can check and update without a login.
 A token (Settings › Updates) is only needed if the update channel is ever switched to a private repo.
