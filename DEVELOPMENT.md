@@ -42,7 +42,7 @@ hyperloader/
 - Forms: `form_card()` in `modules/settings_page.py` (fixed label column, help text below the field).
 - Every page gets its own stylesheet with its accent color when it's created → switching tabs is instant.
   Everything around the pages (backdrop, top bar, logo, tab indicator, taskbar icon) listens to
-  `theme.accent_frame` and shifts color smoothly; `page_header()` swaps titles with a slash sweep.
+  `theme.accent_frame` and shifts color smoothly; page titles simply switch with the page.
   Animations never block input.
 - Never call `setVisible(True)` on a widget before it sits in a layout: for a moment it becomes its
   own tiny window. Use `if not x: w.hide()` instead.

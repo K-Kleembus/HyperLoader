@@ -1,12 +1,11 @@
 """Reusable UI building blocks. Modules should compose pages from these."""
 from __future__ import annotations
 
-import math
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, Signal, QTimer, QPropertyAnimation, QVariantAnimation
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QRectF, QSize, Qt, Signal, QTimer, QPropertyAnimation
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
@@ -438,19 +437,11 @@ class IconTile(QFrame):
 
 
 class PageHeader(QWidget):
-    """A page's icon, title and subtitle, painted as one block.
-
-    When its tab is opened, ``play_from`` swaps the previous page's header for this one:
-    a rounded, slanted bar ("/") in the accent colors sweeps in from the left; left of it
-    the new header is already there, right of it the old one is still visible.
-    """
+    """A page's icon, title and subtitle, painted as one block."""
 
     ICON = 52
     GAP = 14
     PAD = 6
-    TILT = 24       # degrees from vertical (like a "/", slightly more slanted than in most fonts)
-    BAR_W = 11      # horizontal thickness of the slash
-    SWEEP_MS = 520
 
     def __init__(self, icon_name: str, title: str, subtitle: str, accent: T.Accent | None = None) -> None:
         super().__init__()
@@ -458,51 +449,28 @@ class PageHeader(QWidget):
         self.f_title, self.f_sub = self._role_font("h1"), self._role_font("muted")
         block = QFontMetrics(self.f_title).height() + QFontMetrics(self.f_sub).height()
         self.setFixedHeight(max(self.ICON, block) + 2 * self.PAD)
-        self.setMinimumWidth(self._content_width(self.state))
+        self.setMinimumWidth(self._content_width())
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self._old = None
-        self._t = 1.0
-        self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=self.SWEEP_MS)
-        self._anim.setEasingCurve(QEasingCurve.OutCubic)  # starts right away, settles smoothly
-        self._anim.valueChanged.connect(self._step)
-        self._anim.finished.connect(self._done)
 
     @staticmethod
     def _role_font(role: str) -> QFont:
-        """The font a label with this role gets from the stylesheet (same look as before)."""
+        """The font a label with this role gets from the stylesheet."""
         lb = label("x", role)
         lb.ensurePolished()
         f = QFont(lb.font())
         lb.deleteLater()
         return f
 
-    # ---------------------------------------------------------------- animation
-    def play_from(self, old) -> None:
-        if old == self.state:
-            return
-        self._old = old
-        self._t = 0.0
-        self._anim.stop()
-        self._anim.start()
-        self.update()
-
-    def _step(self, t) -> None:
-        self._t = float(t)
-        self.update()
-
-    def _done(self) -> None:
-        self._old = None
-        self._t = 1.0
-        self.update()
-
-    # ---------------------------------------------------------------- painting
-    def _content_width(self, state) -> int:
-        _icon, title, sub, _a = state
+    def _content_width(self) -> int:
+        _icon, title, sub, _a = self.state
         w = max(QFontMetrics(self.f_title).horizontalAdvance(title), QFontMetrics(self.f_sub).horizontalAdvance(sub))
         return self.ICON + self.GAP + w + 8
 
-    def _paint_state(self, p: QPainter, state) -> None:
-        icon_name, title, sub, a = state
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        icon_name, title, sub, a = self.state
         h = self.height()
         box = QRectF(0, (h - self.ICON) / 2, self.ICON, self.ICON)
         if is_brand(icon_name):
@@ -524,69 +492,10 @@ class PageHeader(QWidget):
             p.setPen(QColor(T.TEXT_MUTED))
             p.drawText(QRectF(x, top + ft.height(), self.width() - x, fs.height()), Qt.AlignLeft | Qt.AlignVCenter, sub)
 
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
-        if self._t >= 1:
-            self._paint_state(p, self.state)
-            return
-        h = self.height()
-        slope = math.tan(math.radians(self.TILT))
-        reach = h / 2 * slope + self.BAR_W  # how far the slash sticks out left/right of its center
-        span = max(self._content_width(self.state), self._content_width(self._old) if self._old else 0)
-        cx = -reach + (span + 2 * reach) * self._t
-        # left of the slash: the new header, right of it: the old one
-        left = QPainterPath()
-        left.moveTo(-10, -1)
-        left.lineTo(cx + (h / 2 + 1) * slope, -1)
-        left.lineTo(cx - (h / 2 + 1) * slope, h + 1)
-        left.lineTo(-10, h + 1)
-        left.closeSubpath()
-        whole = QPainterPath()
-        whole.addRect(QRectF(-10, -1, self.width() + 20, h + 2))
-        p.save()
-        p.setClipPath(left)
-        self._paint_state(p, self.state)
-        p.restore()
-        if self._old is not None:
-            p.save()
-            p.setClipPath(whole.subtracted(left))
-            self._paint_state(p, self._old)
-            p.restore()
-        # the slash: a parallelogram like a "/" (flat top and bottom, slightly rounded corners)
-        a = self.state[3]
-        r = 2.0  # corner radius: the shape is drawn inset by r and stroked with a round join
-        y0, y1 = 3 + r, h - 3 - r
-        half = self.BAR_W / 2 - r
-
-        def x_at(y: float) -> float:
-            return cx + (h / 2 - y) * slope
-
-        shape = QPainterPath()
-        shape.moveTo(x_at(y0) - half, y0)
-        shape.lineTo(x_at(y0) + half, y0)
-        shape.lineTo(x_at(y1) + half, y1)
-        shape.lineTo(x_at(y1) - half, y1)
-        shape.closeSubpath()
-        glow = QColor(a.start)
-        glow.setAlpha(55)
-        p.setPen(QPen(glow, 2 * r + 6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.setBrush(glow)
-        p.drawPath(shape)
-        g = QLinearGradient(0, y1, 0, y0)
-        g.setColorAt(0, QColor(a.start))
-        if a.mid:
-            g.setColorAt(0.5, QColor(a.mid))
-        g.setColorAt(1, QColor(a.stop))
-        p.setPen(QPen(QBrush(g), 2 * r, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.setBrush(QBrush(g))
-        p.drawPath(shape)
-
 
 def page_header(icon_name: str, title: str, subtitle: str, extra: QWidget | None = None,
                 accent: T.Accent | None = None) -> QHBoxLayout:
-    """Icon + title/subtitle (animated on tab switches), optional widget on the right."""
+    """Icon + title/subtitle, optional widget on the right."""
     row = hbox(PageHeader(icon_name, title, subtitle, accent), extra, spacing=14)
     row.setAlignment(Qt.AlignVCenter)
     return row

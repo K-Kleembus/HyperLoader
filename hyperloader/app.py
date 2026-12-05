@@ -22,7 +22,7 @@ from .core.theme import theme
 from .modules import MODULES
 from .ui.backdrop import Backdrop
 from .ui.header import AccentLine, Header
-from .ui.widgets import PageHeader, ToastHost
+from .ui.widgets import ToastHost
 from .version import APP_NAME, VERSION
 
 log = logging.getLogger("hyperloader")
@@ -91,16 +91,11 @@ class MainWindow(QMainWindow):
         m = self.ctx.module(mid)
         if not m or mid == self.current:
             return
-        prev = self.ctx.module(self.current)
         self.current = mid
         animate = self.isVisible()
         theme.set_current(m.accent, animate)  # page carries its own stylesheet -> instant; the frame shifts
         self.header.set_current(mid, animate)
         self.stack.setCurrentIndex(self.pages[mid])
-        head = self.stack.widget(self.pages[mid]).findChild(PageHeader)
-        if head is not None and animate:  # title swaps with the slash sweep
-            old = self.stack.widget(self.pages[prev.id]).findChild(PageHeader) if prev else None
-            head.play_from(old.state if old is not None else None)
         settings.set("general.last_tab", mid)
         m.on_activated()
 
