@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QGridLayout, QLineEdit, QWidget,
 )
 
+from ..core import theme as T
 from ..core.jobs import Job, JobAction
 from ..core.module import ToolModule
 from ..core.paths import CACHE_DIR, OUTPUT_DIR, APP_DIR, open_in_explorer
@@ -217,7 +218,7 @@ class YtDlpJob(Job):
             return
         what = "Downloading"
         if self.stream_total > 1:
-            what = "Downloading video track" if self.stream_idx <= 1 else "Downloading audio track"
+            what = "Downloading video" if self.stream_idx <= 1 else "Downloading audio"
         parts = [f"{what} · {p:.0f}%"]
         if speed.strip() and "Unknown" not in speed and speed.strip() != "NA":
             parts.append(speed.strip())
@@ -383,7 +384,7 @@ class YtDlpModule(ToolModule):
         self._seen_clipboard: set[str] = set()
 
         page, lay = page_container()
-        lay.addLayout(page_header(self.icon, self.page_title, self.page_subtitle))
+        lay.addLayout(page_header(self.icon, self.page_title, self.page_subtitle, accent=self.accent))
 
         # ---- input card
         card = Card(padding=18, spacing=14)
@@ -398,7 +399,8 @@ class YtDlpModule(ToolModule):
 
         # mode / quality row
         self.mode = Segmented([("Video", "video", "video"), ("Audio", "audio", "audio")])
-        self.mode.setVisible(self.supports_video)
+        if not self.supports_video:  # never setVisible(True) before it sits in a layout: it would flash as its own window
+            self.mode.hide()
         self.mode.changed.connect(lambda *_: self._sync_mode())
         self.vq = QComboBox()
         for t, v in VIDEO_QUALITIES:
@@ -415,9 +417,11 @@ class YtDlpModule(ToolModule):
         self.af.currentIndexChanged.connect(lambda *_: self._sync_mode())
         self.more_btn = button("Options", "sliders")
         self.more_btn.setCheckable(True)
+        self.more_btn.setFixedWidth(T.OPTIONS_BTN_W)
         self.more_btn.toggled.connect(lambda on: self.more.setVisible(on))
         self.target = button("", "folder", kind="ghost", on_click=self._open_target, tooltip="Open target folder")
-        card.add(hbox(self.mode, self.vq, self.af, self.aq, self.more_btn, "stretch", self.target))
+        # options button at the right edge (same spot on every download page, also in audio mode)
+        card.add(hbox(self.mode, self.vq, self.af, self.aq, "stretch", self.target, self.more_btn))
 
         # advanced options
         self.more = QWidget()
@@ -444,8 +448,6 @@ class YtDlpModule(ToolModule):
         boxes = [self.cb_thumb, self.cb_meta, self.cb_chap, self.cb_compat, self.cb_subs, self.cb_playlist, self.cb_sponsor]
         names = ["thumb", "meta", "chapters", "compat", "subs", "playlist", "sponsor"]
         shown = [b for b, n in zip(boxes, names) if n not in self.hidden_options]
-        for b, n in zip(boxes, names):
-            b.setVisible(n not in self.hidden_options)
         for i, b in enumerate(shown):
             g.addWidget(b, i // 3, i % 3)
         if "clip" not in self.hidden_options:

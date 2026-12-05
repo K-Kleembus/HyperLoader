@@ -8,7 +8,7 @@ from ..core import theme as T
 from ..core.icons import icon
 from ..core.jobs import Job, JobQueue, JobState
 from ..core.paths import open_file, open_in_explorer
-from .widgets import EmptyState, GlyphLabel, button, icon_button, label, retain_size, scroll
+from .widgets import EmptyState, GlyphLabel, button, icon_button, label, scroll
 
 STATE_STYLE = {
     JobState.QUEUED: ("clock", T.TEXT_FAINT),
@@ -30,7 +30,11 @@ def open_log(job: Job) -> None:
 
 
 class JobCard(QFrame):
-    HEIGHT = 76
+    HEIGHT = 68
+    # while a job runs, its status text gets a fixed-width column and the progress bar a fixed
+    # length right after it - same position on every download page, nothing shifts
+    DETAIL_W = 330
+    BAR_W = 240
 
     def __init__(self, job: Job, queue: JobQueue) -> None:
         super().__init__()
@@ -47,9 +51,11 @@ class JobCard(QFrame):
         self.title.setMinimumWidth(80)
         self.detail = label("", "muted")
         self.sub = label("", "faint")
-        self.bar = retain_size(QProgressBar())
+        self.bar = QProgressBar()
         self.bar.setRange(0, 1000)
         self.bar.setTextVisible(False)
+        self.bar.setFixedWidth(self.BAR_W)
+        self._bar_shown: bool | None = None
 
         self.btn_open = icon_button("play", "Open", self._open)
         self.btn_folder = icon_button("folder", "Show in folder", self._folder)
@@ -69,8 +75,14 @@ class JobCard(QFrame):
         text.setSpacing(4)
         text.addStretch(1)
         text.addLayout(top)
-        text.addWidget(self.detail)
-        text.addWidget(self.bar)
+        status = QHBoxLayout()
+        status.setSpacing(16)
+        status.addWidget(self.detail, 1)
+        status.addWidget(self.bar, 0, Qt.AlignVCenter)
+        self.status_stretch = QWidget()  # takes the rest of the row while the bar is shown
+        self.status_stretch.setObjectName("Transparent")
+        status.addWidget(self.status_stretch, 1)
+        text.addLayout(status)
         text.addStretch(1)
 
         # Fixed slots: every card has the same button columns, hidden buttons keep their space,
@@ -113,10 +125,22 @@ class JobCard(QFrame):
 
     def refresh(self) -> None:
         j = self.job
+        running = j.state == JobState.RUNNING
+        show_bar = running or j.state == JobState.QUEUED
+        if show_bar != self._bar_shown:
+            self._bar_shown = show_bar
+            if show_bar:
+                self.detail.setFixedWidth(self.DETAIL_W)
+            else:  # finished: the message (e.g. an error) may use the whole row
+                self.detail.setMinimumWidth(0)
+                self.detail.setMaximumWidth(16777215)
+            self.bar.setVisible(show_bar)
+            self.status_stretch.setVisible(show_bar)
         fm = self.title.fontMetrics()
         self.title.setText(fm.elidedText(j.title, Qt.ElideRight, max(120, self.title.width())))
         self.title.setToolTip(j.title)
-        self.detail.setText(self.detail.fontMetrics().elidedText(j.detail, Qt.ElideRight, max(120, self.detail.width())))
+        detail_w = self.DETAIL_W if show_bar else max(120, self.detail.width())
+        self.detail.setText(self.detail.fontMetrics().elidedText(j.detail, Qt.ElideRight, detail_w))
         self.detail.setToolTip(j.detail)
         role = "danger" if j.state == JobState.FAILED else "muted"
         if self.detail.property("role") != role:
@@ -127,8 +151,6 @@ class JobCard(QFrame):
             info.append(fmt_duration(j.duration))
         self.sub.setText("  ·  ".join(info))
 
-        running = j.state == JobState.RUNNING
-        self.bar.setVisible(running or j.state == JobState.QUEUED)
         if j.progress is None and running:
             self.bar.setRange(0, 0)
         else:

@@ -41,6 +41,13 @@ hyperloader/
   `PathPicker`, `Banner`, `DropZone`, `retain_size()` (hidden elements keep their space).
 - Forms: `form_card()` in `modules/settings_page.py` (fixed label column, help text below the field).
 - Every page gets its own stylesheet with its accent color when it's created → switching tabs is instant.
+  Everything around the pages (backdrop, top bar, logo, tab indicator, taskbar icon) listens to
+  `theme.accent_frame` and shifts color smoothly; `page_header()` swaps titles with a slash sweep.
+  Animations never block input.
+- Never call `setVisible(True)` on a widget before it sits in a layout: for a moment it becomes its
+  own tiny window. Use `if not x: w.hide()` instead.
+- `page_header(..., accent=self.accent)` and the "Options" button (`T.OPTIONS_BTN_W`, right edge of
+  the options row) look the same on every download page.
 - Icon font sizes via `GlyphLabel` (not `setFont`), otherwise the stylesheet overrides the size.
   An icon name from `core/brand_icons.py` (e.g. `"youtube"`) works everywhere a glyph name does.
 - Pages are transparent and cards slightly see-through, so the backdrop glow shows. Colors only

@@ -5,7 +5,7 @@ import hashlib
 import logging
 import sys
 
-from PySide6.QtCore import QByteArray, QEvent, Qt, QTimer
+from PySide6.QtCore import QByteArray, QElapsedTimer, QEvent, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
@@ -22,7 +22,7 @@ from .core.theme import theme
 from .modules import MODULES
 from .ui.backdrop import Backdrop
 from .ui.header import AccentLine, Header
-from .ui.widgets import ToastHost
+from .ui.widgets import PageHeader, ToastHost
 from .version import APP_NAME, VERSION
 
 log = logging.getLogger("hyperloader")
@@ -62,6 +62,12 @@ class MainWindow(QMainWindow):
         self.header.tab_clicked.connect(self.show_module)
         ctx.navigate.connect(self.navigate)
 
+        # window / taskbar icon shifts color along with the tabs (throttled: a few updates per shift)
+        self._icon_clock = QElapsedTimer()
+        self._icon_clock.start()
+        self._icon_timer = QTimer(self, singleShot=True, interval=40, timeout=self._apply_icon)
+        theme.accent_frame.connect(self._on_accent_frame)
+
         self.toasts = ToastHost(self)
         self.tray = QSystemTrayIcon(app_icon(), self)
         self.tray.setToolTip(APP_NAME)
@@ -85,12 +91,29 @@ class MainWindow(QMainWindow):
         m = self.ctx.module(mid)
         if not m or mid == self.current:
             return
+        prev = self.ctx.module(self.current)
         self.current = mid
-        theme.set_current(m.accent)  # page already carries its own stylesheet -> instant
-        self.header.set_current(mid)
+        animate = self.isVisible()
+        theme.set_current(m.accent, animate)  # page carries its own stylesheet -> instant; the frame shifts
+        self.header.set_current(mid, animate)
         self.stack.setCurrentIndex(self.pages[mid])
+        head = self.stack.widget(self.pages[mid]).findChild(PageHeader)
+        if head is not None and animate:  # title swaps with the slash sweep
+            old = self.stack.widget(self.pages[prev.id]).findChild(PageHeader) if prev else None
+            head.play_from(old.state if old is not None else None)
         settings.set("general.last_tab", mid)
         m.on_activated()
+
+    def _on_accent_frame(self, _a) -> None:
+        if self._icon_clock.elapsed() >= 40:
+            self._apply_icon()
+        elif not self._icon_timer.isActive():
+            self._icon_timer.start()  # makes sure the last frame lands
+
+    def _apply_icon(self) -> None:
+        self._icon_clock.restart()
+        a = theme.shown
+        self.setWindowIcon(app_icon(a.start, a.stop, a.mid, sizes=(16, 24, 32, 48, 64)))
 
     # ---------------------------------------------------------------- notifications
     def notify(self, title: str, text: str, level: str) -> None:

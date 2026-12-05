@@ -79,11 +79,29 @@ class Settings(QObject):
         f = self._fields.get(key)
         if f is not None and f.kind in ("folder", "file", "exe") and value:
             value = to_portable(value)
+        if f is not None and self._equals_default(f, value):
+            # set back to the default by hand: store nothing, so it counts as default again
+            # (the reset button disappears and a future default change applies)
+            self.reset(key)
+            return
         if self._data.get(key, object()) == value:
             return
         self._data[key] = value
         self._save()
         self.changed.emit(key, value)
+
+    @staticmethod
+    def _equals_default(f: Field, value: Any) -> bool:
+        d = f.resolve_default()
+        if f.kind in ("folder", "file", "exe"):
+            a, b = from_portable(value), from_portable(d) if d else None
+            if a is None or b is None:
+                return not value and not d
+            try:
+                return a.resolve() == b.resolve()
+            except OSError:
+                return a == b
+        return value == d
 
     def reset(self, key: str) -> None:
         if key in self._data:

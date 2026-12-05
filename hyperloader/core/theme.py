@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QEasingCurve, QObject, QVariantAnimation, Signal
 from PySide6.QtGui import QBrush, QColor, QLinearGradient
 from PySide6.QtWidgets import QApplication
 
@@ -55,6 +55,7 @@ RADIUS = 5
 RADIUS_CARD = 8
 GAP = 8
 PAGE_MARGIN = 28
+OPTIONS_BTN_W = 112      # the "Options" button on the download pages
 LABEL_COL = 220          # width of the label column in forms
 
 
@@ -63,6 +64,7 @@ class Accent:
     start: str
     end: str | None = None      # None = solid color
     on_accent: str = "#FFFFFF"  # text color on top of the accent
+    mid: str | None = None      # optional middle stop (keeps two far-apart colors from blending to gray)
 
     @property
     def stop(self) -> str:
@@ -71,11 +73,14 @@ class Accent:
     def qss_brush(self) -> str:
         if not self.end or self.end == self.start:
             return self.start
-        return f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {self.start}, stop:1 {self.end})"
+        mid = f"stop:0.5 {self.mid}, " if self.mid else ""
+        return f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {self.start}, {mid}stop:1 {self.end})"
 
     def gradient(self, x1: float, y1: float, x2: float, y2: float) -> QBrush:
         g = QLinearGradient(x1, y1, x2, y2)
         g.setColorAt(0, QColor(self.start))
+        if self.mid:
+            g.setColorAt(0.5, QColor(self.mid))
         g.setColorAt(1, QColor(self.stop))
         return QBrush(g)
 
@@ -90,7 +95,7 @@ ACCENT_RED = Accent("#D93636", "#F05A4A")
 ACCENT_PINK_YELLOW = Accent("#EE5A9C", "#F5C24F", on_accent="#1C1C1C")
 ACCENT_GREEN = Accent("#1ED760", "#7AD66B", on_accent="#121212")
 ACCENT_APPLE_MUSIC = Accent("#FA233B", "#FB5C74")      # the Apple Music app icon
-ACCENT_TIKTOK = Accent("#FE2C55", "#FF4D6D")           # TikTok red (the cyan is in the logo)
+ACCENT_TIKTOK = Accent("#FE2C55", "#25F4EE", mid="#9D4EDD")  # TikTok's neon pink and cyan
 
 
 def with_alpha(color: str, alpha: int) -> str:
@@ -240,18 +245,44 @@ def _chevron_icon() -> str:
     return target.as_posix()
 
 
+def _mix_hex(a: str, b: str, t: float) -> str:
+    ca, cb = QColor(a), QColor(b)
+    return QColor.fromRgbF(ca.redF() + (cb.redF() - ca.redF()) * t, ca.greenF() + (cb.greenF() - ca.greenF()) * t,
+                           ca.blueF() + (cb.blueF() - ca.blueF()) * t).name()
+
+
+def mix_accents(a: Accent, b: Accent, t: float) -> Accent:
+    """Accent between a (t=0) and b (t=1) - used for the color shift between tabs."""
+    if t <= 0:
+        return a
+    if t >= 1:
+        return b
+    a_mid = a.mid or _mix_hex(a.start, a.stop, 0.5)
+    b_mid = b.mid or _mix_hex(b.start, b.stop, 0.5)
+    mid = _mix_hex(a_mid, b_mid, t) if (a.mid or b.mid) else None
+    return Accent(_mix_hex(a.start, b.start, t), _mix_hex(a.stop, b.stop, t),
+                  b.on_accent if t >= 0.5 else a.on_accent, mid)
+
+
 class ThemeManager(QObject):
     """Tracks the accent of the visible tab.
 
-    Pages carry their own stylesheet (see ``style_page``); switching tabs only
-    repaints the few custom-painted widgets (header line, logo), so it is instant.
+    Pages carry their own stylesheet (see ``style_page``), so their content switches
+    instantly with the page. Everything around the pages (background, top bar, logo,
+    tab indicator, taskbar icon) follows ``accent_frame``: a short, smooth color shift
+    from the old to the new accent. Nothing waits for it - clicks work at any time.
     """
 
-    accent_changed = Signal(object)  # Accent
+    accent_changed = Signal(object)  # Accent: the new target, emitted once
+    accent_frame = Signal(object)    # Accent: the color shown right now, emitted every animation frame
+    SHIFT_MS = 450
 
     def __init__(self) -> None:
         super().__init__()
-        self.accent: Accent = ACCENT_BLUE
+        self.accent: Accent = ACCENT_BLUE   # target
+        self.shown: Accent = ACCENT_BLUE    # currently displayed (mid-animation: a mix)
+        self._from: Accent = ACCENT_BLUE
+        self._anim = None
         self._cache: dict[Accent, str] = {}
 
     def stylesheet(self, accent: Accent) -> str:
@@ -264,15 +295,31 @@ class ThemeManager(QObject):
         app = QApplication.instance()
         if app is not None:
             app.setStyleSheet(self.stylesheet(accent))
-        self.set_current(accent)
+        self.set_current(accent, animate=False)
 
     def style_page(self, page, accent: Accent) -> None:
         page.setStyleSheet(self.stylesheet(accent))
 
-    def set_current(self, accent: Accent) -> None:
-        if accent != self.accent:
-            self.accent = accent
-            self.accent_changed.emit(accent)
+    def set_current(self, accent: Accent, animate: bool = True) -> None:
+        if accent == self.accent:
+            return
+        self.accent = accent
+        self.accent_changed.emit(accent)
+        if self._anim is None:
+            self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=self.SHIFT_MS)
+            self._anim.setEasingCurve(QEasingCurve.OutCubic)
+            self._anim.valueChanged.connect(self._frame)
+        self._anim.stop()
+        if not animate:
+            self._from = self.shown = accent
+            self.accent_frame.emit(accent)
+            return
+        self._from = self.shown  # mid-animation switches continue from what is on screen
+        self._anim.start()
+
+    def _frame(self, t) -> None:
+        self.shown = mix_accents(self._from, self.accent, float(t))
+        self.accent_frame.emit(self.shown)
 
 
 theme = ThemeManager()

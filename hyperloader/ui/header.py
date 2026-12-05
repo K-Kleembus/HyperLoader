@@ -1,7 +1,7 @@
 """Top bar: logo, one tab per module, settings button and the accent line."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QWidget
 
@@ -50,10 +50,9 @@ class TabButton(QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         r = self.rect()
         on = self.isChecked()
-        if self._hover or on:
-            bg = QColor(255, 255, 255, 14 if on else 9)
+        if self._hover and not on:  # the selected tab's pill + underline come from the sliding TabIndicator
             p.setPen(Qt.NoPen)
-            p.setBrush(bg)
+            p.setBrush(QColor(255, 255, 255, 9))
             p.drawRoundedRect(QRectF(r).adjusted(2, 6, -2, -6), T.RADIUS, T.RADIUS)
         color = QColor(self.accent.start).lighter(130) if on else QColor(T.TEXT if self._hover else T.TEXT_MUTED)
         icon_rect = QRectF(13 if not self.icon_only else 0, 0, 24 if not self.icon_only else r.width(), r.height())
@@ -70,10 +69,6 @@ class TabButton(QAbstractButton):
             p.setFont(self.font_)
             p.setPen(QColor(T.TEXT) if on or self._hover else QColor(T.TEXT_MUTED))
             p.drawText(QRectF(44, 0, r.width() - 44, r.height()), Qt.AlignVCenter | Qt.AlignLeft, self.title)
-        if on:
-            p.setPen(Qt.NoPen)
-            p.setBrush(self.accent.gradient(10, 0, r.width() - 10, 0))
-            p.drawRoundedRect(QRectF(12, r.height() - 3, r.width() - 24, 3), 1.5, 1.5)
         if self.badge:
             # small dot in the tab's top-right corner
             c = QPointF(r.width() - 8, 12)
@@ -82,14 +77,71 @@ class TabButton(QAbstractButton):
             p.drawEllipse(c, 3.5, 3.5)
 
 
+class TabIndicator(QWidget):
+    """The selected tab's pill and underline. Slides to the new tab (and shifts color with
+    the theme) instead of jumping; it ignores the mouse, so tabs stay clickable meanwhile."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.tab: QWidget | None = None
+        self.accent = T.theme.shown
+        self._from: QRectF | None = None
+        self._t = 1.0
+        self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=T.theme.SHIFT_MS)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.valueChanged.connect(self._step)
+        T.theme.accent_frame.connect(self._color)
+
+    def _color(self, a) -> None:
+        self.accent = a
+        self.update()
+
+    def _step(self, t) -> None:
+        self._t = float(t)
+        self.update()
+
+    def current_rect(self) -> QRectF | None:
+        if self.tab is None:
+            return None
+        to = QRectF(self.tab.geometry())
+        if self._from is None or self._t >= 1:
+            return to
+        t, f = self._t, self._from
+        return QRectF(f.x() + (to.x() - f.x()) * t, f.y() + (to.y() - f.y()) * t,
+                      f.width() + (to.width() - f.width()) * t, f.height() + (to.height() - f.height()) * t)
+
+    def move_to(self, tab: QWidget | None, animate: bool) -> None:
+        start = self.current_rect() if animate and self.window().isVisible() else None
+        self.tab = tab
+        self._anim.stop()
+        self._from, self._t = start, (0.0 if start is not None else 1.0)
+        if start is not None:
+            self._anim.start()
+        self.update()
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        r = self.current_rect()
+        if r is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 14))
+        p.drawRoundedRect(r.adjusted(2, 6, -2, -6), T.RADIUS, T.RADIUS)
+        line = QRectF(r.left() + 12, r.top() + r.height() - 3, r.width() - 24, 3)
+        p.setBrush(self.accent.gradient(line.left(), 0, line.right(), 0))
+        p.drawRoundedRect(line, 1.5, 1.5)
+
+
 class AccentLine(QWidget):
-    """Thin gradient line under the header, animates with the theme."""
+    """Thin gradient line under the header, shifts color with the theme."""
 
     def __init__(self) -> None:
         super().__init__()
         self.setFixedHeight(2)
-        self.accent = T.theme.accent
-        T.theme.accent_changed.connect(self._set)
+        self.accent = T.theme.shown
+        T.theme.accent_frame.connect(self._set)
 
     def _set(self, a) -> None:
         self.accent = a
@@ -104,8 +156,8 @@ class Logo(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setFixedSize(180, 46)
-        self.accent = T.theme.accent
-        T.theme.accent_changed.connect(self._set)
+        self.accent = T.theme.shown
+        T.theme.accent_frame.connect(self._set)
 
     def _set(self, a) -> None:
         self.accent = a
@@ -114,7 +166,7 @@ class Logo(QWidget):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        pm = app_icon_pixmap(56, self.accent.start, self.accent.stop)
+        pm = app_icon_pixmap(56, self.accent.start, self.accent.stop, self.accent.mid)
         p.drawPixmap(QRectF(4, 10, 26, 26), pm, QRectF(pm.rect()))
         f = QFont("Segoe UI Variable Display", 12)
         f.setWeight(QFont.Bold)
@@ -143,6 +195,12 @@ class Header(QWidget):
         self.lay.addStretch(1)
         self.right_lay = QHBoxLayout()
         self.lay.addLayout(self.right_lay)
+        self.indicator = TabIndicator(self)
+        self.indicator.lower()  # under the tabs' icons and text
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.indicator.setGeometry(self.rect())
 
     def add_tab(self, mid: str, title: str, icon_name: str, accent, right: bool = False) -> TabButton:
         b = TabButton(mid, title, icon_name, accent, icon_only=right)
@@ -151,6 +209,7 @@ class Header(QWidget):
         self.tabs[mid] = b
         return b
 
-    def set_current(self, mid: str) -> None:
+    def set_current(self, mid: str, animate: bool = True) -> None:
         for k, b in self.tabs.items():
             b.setChecked(k == mid)
+        self.indicator.move_to(self.tabs.get(mid), animate)

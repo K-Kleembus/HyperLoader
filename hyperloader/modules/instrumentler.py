@@ -245,7 +245,7 @@ class InstrumentlerModule(ToolModule):
         q = self.make_queue(lambda: 1)
         q.activity_changed.connect(self._maybe_unload)
         page, lay = page_container()
-        lay.addLayout(page_header(self.icon, "Instrumentler", "Remove vocals with AI"))
+        lay.addLayout(page_header(self.icon, "Instrumentler", "Remove vocals with AI", accent=self.accent))
 
         self.engine_banner = Banner("", "warning")
         lay.addWidget(self.engine_banner)

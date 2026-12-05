@@ -596,7 +596,7 @@ class MusicLinkModule(ToolModule):
 
         page, lay = page_container()
         lay.addLayout(page_header(self.icon, f"{self.service} Downloader",
-                                  "Songs, albums & playlists"))
+                                  "Songs, albums & playlists", accent=self.accent))
 
         card = Card(padding=18, spacing=14)
         self.url_edit = QLineEdit()
@@ -614,12 +614,14 @@ class MusicLinkModule(ToolModule):
         self.fmt.setMinimumWidth(330)
         self.fmt.setCurrentIndex(max(0, self.fmt.findData(self.s("format"))))
         self.fmt.currentIndexChanged.connect(lambda *_: self.ctx.settings.set(f"{self.id}.format", self.fmt.currentData()))
-        self.src_btn = button("Sources", "sliders")
+        self.src_btn = button("Options", "sliders", tooltip="Where songs are searched")
         self.src_btn.setCheckable(True)
+        self.src_btn.setFixedWidth(T.OPTIONS_BTN_W)
         self.src_btn.toggled.connect(lambda on: self.src_panel.setVisible(on))
         self.target = button("", "folder", kind="ghost", on_click=lambda: open_in_explorer(self.base_dir),
                              tooltip="Open target folder")
-        card.add(hbox(self.fmt, self.src_btn, "stretch", self.target))
+        # same spot as on the yt-dlp pages: options button at the right edge, folder left of it
+        card.add(hbox(self.fmt, "stretch", self.target, self.src_btn))
 
         # sources panel (bound to the same settings as the settings page)
         self.src_panel = QWidget()

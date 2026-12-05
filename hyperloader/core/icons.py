@@ -75,7 +75,11 @@ def icon(name: str, color: str = "#EEEEEE", size: int = 32) -> QIcon:
     return ic
 
 
-def app_icon_pixmap(size: int = 256, start: str = "#5555AA", end: str = "#EE5A9C") -> QPixmap:
+# the logo's default colors = the app's default accent (ACCENT_BLUE, the home tab)
+LOGO_START, LOGO_END = "#5555AA", "#6A6AC8"
+
+
+def app_icon_pixmap(size: int = 256, start: str = LOGO_START, end: str = LOGO_END, mid: str | None = None) -> QPixmap:
     """The HyperLoader logo: a rounded square with a gradient and a lightning bolt."""
     pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
@@ -83,6 +87,8 @@ def app_icon_pixmap(size: int = 256, start: str = "#5555AA", end: str = "#EE5A9C
     p.setRenderHint(QPainter.Antialiasing)
     g = QLinearGradient(0, 0, size, size)
     g.setColorAt(0, QColor(start))
+    if mid:
+        g.setColorAt(0.5, QColor(mid))
     g.setColorAt(1, QColor(end))
     r = size * 0.22
     path = QPainterPath()
@@ -101,8 +107,9 @@ def app_icon_pixmap(size: int = 256, start: str = "#5555AA", end: str = "#EE5A9C
     return pm
 
 
-def app_icon() -> QIcon:
+def app_icon(start: str = LOGO_START, end: str = LOGO_END, mid: str | None = None,
+             sizes: tuple[int, ...] = (16, 24, 32, 48, 64, 128, 256)) -> QIcon:
     ic = QIcon()
-    for s in (16, 24, 32, 48, 64, 128, 256):
-        ic.addPixmap(app_icon_pixmap(s))
+    for s in sizes:
+        ic.addPixmap(app_icon_pixmap(s, start, end, mid))
     return ic

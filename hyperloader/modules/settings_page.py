@@ -296,8 +296,8 @@ class SettingsModule(ToolModule):
             actions.setFixedHeight(T.CONTROL_H)  # same header height whether or not there are buttons
             a_lay = hbox(spacing=T.GAP)
             actions.setLayout(a_lay)
-            if job is not None:
-                pass  # the progress row below has the cancel button
+            if job is not None:  # step text, bar and cancel right in the header row
+                a_lay.addWidget(ComponentProgress(job))
             elif c.can_update() and not isinstance(c, AppComponent):
                 auto = QCheckBox("Automatic")
                 auto.setToolTip("Update automatically when a new version is released")
@@ -317,9 +317,7 @@ class SettingsModule(ToolModule):
             head = hbox(label(c.name, "h3"), label(status, role), "stretch", actions, spacing=12)
             head.setAlignment(Qt.AlignVCenter)
             card.add(head)
-            if job is not None:
-                card.add(ComponentProgress(job))
-            elif failed is not None:
+            if job is None and failed is not None:
                 card.add(hbox(label(f"{'Install' if failed.title.startswith('Install') else 'Update'} failed: {failed.error}",
                                     "danger", wrap=True),
                               "stretch", button("Open log", "log", kind="ghost", on_click=lambda j=failed: open_log(j)),
