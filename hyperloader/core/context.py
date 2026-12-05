@@ -22,6 +22,7 @@ log = logging.getLogger("hyperloader")
 class AppContext(QObject):
     notify = Signal(str, str, str)   # title, message, level (info|success|error|warning)
     navigate = Signal(str)           # module id (or "settings[:section]")
+    component_jobs_changed = Signal()  # an install/update of a component started or ended
 
     def __init__(self) -> None:
         super().__init__()
@@ -35,6 +36,9 @@ class AppContext(QObject):
         self.system_queue = JobQueue("system", lambda: 1)
         self.system_queue.accent = ACCENT_BLUE
         self.system_queue.job_finished.connect(self.on_job_finished)
+        # install/update jobs per component id, shown as progress right next to the component
+        self.component_jobs: dict[str, Job] = {}
+        self.component_failures: dict[str, Job] = {}  # last failed job, until the next try
 
     # ---------------------------------------------------------------- modules
     def module(self, mid: str) -> "ToolModule | None":
@@ -82,19 +86,33 @@ class AppContext(QObject):
 
     def run_component_job(self, comp: Component, install: bool = False,
                           on_done: Callable[[Job], None] | None = None, queue: JobQueue | None = None) -> Job:
-        """Install/update a component as a visible job (system queue unless another queue is given)."""
+        """Install/update a component as a job (system queue unless another queue is given).
+
+        Its progress shows up next to the component (Settings › Updates, home page)."""
+        running = self.component_jobs.get(comp.id)
+        if running is not None and not running.state.finished:
+            return running
         queue = queue or self.system_queue
         verb = "Installing" if install else "Updating"
         fn = comp.do_install if install else comp.do_update
         job = ThreadJob(queue.module_id, f"{verb} {comp.name}", fn, icon="update")
         job.is_maintenance = True
+        job.component_id = comp.id
+        self.component_jobs[comp.id] = job
+        self.component_failures.pop(comp.id, None)
 
         def done():
+            self.component_jobs.pop(comp.id, None)
+            if job.state == JobState.FAILED:
+                self.component_failures[comp.id] = job
             comp.refresh(online=False)
+            self.component_jobs_changed.emit()
             if on_done:
                 on_done(job)
         job.finished.connect(done)
-        return queue.add(job)
+        queue.add(job)
+        self.component_jobs_changed.emit()
+        return job
 
     def busy(self) -> int:
         n = sum(m.busy_jobs() for m in self.modules)

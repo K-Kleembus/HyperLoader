@@ -1,12 +1,13 @@
 """Top bar: logo, one tab per module, settings button and the accent line."""
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPixmap
-from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QSizePolicy, QWidget
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
+from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QWidget
 
 from ..core import theme as T
-from ..core.icons import app_icon_pixmap, glyph, icon_font
+from ..core.brand_icons import brand_pixmap, is_brand
+from ..core.icons import app_icon_pixmap, glyph, icon_font, screen_ratio
 
 
 class TabButton(QAbstractButton):
@@ -21,26 +22,19 @@ class TabButton(QAbstractButton):
         self.setToolTip(title if icon_only else "")
         self.font_ = QFont("Segoe UI Variable Text", 10)
         self.font_.setWeight(QFont.DemiBold)
-        self.badge_font = QFont("Segoe UI", 8, QFont.Bold)
         self._resize()
-
-    def _badge_width(self) -> int:
-        if not self.badge:
-            return 0
-        return max(18, QFontMetrics(self.badge_font).horizontalAdvance(str(self.badge)) + 10)
 
     def _resize(self) -> None:
         if self.icon_only:
             self.setFixedSize(44, 46)
             return
         text_w = QFontMetrics(self.font_).horizontalAdvance(self.title)
-        badge = self._badge_width()
-        self.setFixedSize(42 + text_w + (8 + badge if badge else 0) + 16, 46)
+        self.setFixedSize(44 + text_w + 16, 46)
 
     def set_badge(self, n: int) -> None:
+        """Something is going on in this tab (running jobs, updates): a small dot, no number."""
         if n != self.badge:
             self.badge = n
-            self._resize()
             self.update()
 
     def enterEvent(self, _e) -> None:  # noqa: N802
@@ -62,28 +56,30 @@ class TabButton(QAbstractButton):
             p.setBrush(bg)
             p.drawRoundedRect(QRectF(r).adjusted(2, 6, -2, -6), T.RADIUS, T.RADIUS)
         color = QColor(self.accent.start).lighter(130) if on else QColor(T.TEXT if self._hover else T.TEXT_MUTED)
-        p.setFont(icon_font(16))
-        p.setPen(color)
-        icon_rect = QRectF(14 if not self.icon_only else 0, 0, 20 if not self.icon_only else r.width(), r.height())
-        p.drawText(icon_rect, Qt.AlignCenter, glyph(self.icon_name))
+        icon_rect = QRectF(13 if not self.icon_only else 0, 0, 24 if not self.icon_only else r.width(), r.height())
+        if is_brand(self.icon_name):  # service logo in its own colors, a bit dimmed when not selected
+            pm = brand_pixmap(self.icon_name, 22, screen_ratio())
+            p.setOpacity(1.0 if on or self._hover else 0.72)
+            p.drawPixmap(QRectF(icon_rect.center().x() - 11, icon_rect.center().y() - 11, 22, 22), pm, QRectF(pm.rect()))
+            p.setOpacity(1.0)
+        else:
+            p.setFont(icon_font(19))
+            p.setPen(color)
+            p.drawText(icon_rect, Qt.AlignCenter, glyph(self.icon_name))
         if not self.icon_only:
             p.setFont(self.font_)
             p.setPen(QColor(T.TEXT) if on or self._hover else QColor(T.TEXT_MUTED))
-            p.drawText(QRectF(42, 0, r.width() - 42, r.height()), Qt.AlignVCenter | Qt.AlignLeft, self.title)
+            p.drawText(QRectF(44, 0, r.width() - 44, r.height()), Qt.AlignVCenter | Qt.AlignLeft, self.title)
         if on:
             p.setPen(Qt.NoPen)
             p.setBrush(self.accent.gradient(10, 0, r.width() - 10, 0))
             p.drawRoundedRect(QRectF(12, r.height() - 3, r.width() - 24, 3), 1.5, 1.5)
         if self.badge:
-            # pill right after the title, vertically centered with it
-            bw = self._badge_width()
-            br = QRectF(r.width() - 16 - bw, (r.height() - 18) / 2, bw, 18)
+            # small dot in the tab's top-right corner
+            c = QPointF(r.width() - 8, 12)
             p.setPen(Qt.NoPen)
-            p.setBrush(self.accent.gradient(br.left(), 0, br.right(), 0))
-            p.drawRoundedRect(br, 9, 9)
-            p.setFont(self.badge_font)
-            p.setPen(QColor(self.accent.on_accent))
-            p.drawText(br, Qt.AlignCenter, str(self.badge))
+            p.setBrush(QColor(self.accent.start).lighter(140))
+            p.drawEllipse(c, 3.5, 3.5)
 
 
 class AccentLine(QWidget):
@@ -134,7 +130,7 @@ class Header(QWidget):
         super().__init__()
         self.setFixedHeight(54)
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(f"Header {{ background: {T.BG_DEEP}; }}")
+        self.setStyleSheet(f"Header {{ background: {T.HEADER_BG}; }}")
         self.tabs: dict[str, TabButton] = {}
         self.lay = QHBoxLayout(self)
         self.lay.setContentsMargins(14, 4, 12, 4)

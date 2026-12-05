@@ -9,7 +9,7 @@ from PySide6.QtCore import QByteArray, QEvent, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QMessageBox, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget,
+    QApplication, QMainWindow, QMessageBox, QStackedWidget, QSystemTrayIcon, QVBoxLayout,
 )
 
 from .core import components as comp_mod
@@ -20,6 +20,7 @@ from .core.paths import APP_DIR, MIGRATION_LOG
 from .core.settings import settings
 from .core.theme import theme
 from .modules import MODULES
+from .ui.backdrop import Backdrop
 from .ui.header import AccentLine, Header
 from .ui.widgets import ToastHost
 from .version import APP_NAME, VERSION
@@ -41,8 +42,7 @@ class MainWindow(QMainWindow):
         self.header = Header()
         self.stack = QStackedWidget()
         self.pages: dict[str, int] = {}
-        central = QWidget()
-        central.setObjectName("Page")
+        central = Backdrop()  # paints the background + accent glow behind every page
         lay = QVBoxLayout(central)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)

@@ -23,11 +23,14 @@ hyperloader/
     components.py     external tools with version/update (yt-dlp, deno, ffmpeg, uv, app)
     engines.py        portable Python environments for AI features (via uv)
     process.py        processes without console windows, line-by-line output
-    theme.py          color palette (MusicShuffler) + accent colors per tab
+    theme.py          color palette + accent colors per tab
+    brand_icons.py    service logos (YouTube, TikTok, Spotify, Apple Music) as SVG
     icons.py, net.py, paths.py, tasks.py
-  ui/                 reusable widgets, job list, log viewer, header
-  modules/            the tabs (home, youtube, spotify, instrumentler, settings)
-  music/              music pipeline (Spotify links → search → download → tags)
+  ui/                 reusable widgets, job list, header, backdrop (accent glow behind the pages),
+                      component_progress (install/update progress next to a component)
+  modules/            the tabs (home, youtube, tiktok, spotify, apple_music, instrumentler, settings)
+                      ytdlp_base.py = shared yt-dlp tab, music_base.py = shared music-link tab
+  music/              music pipeline (Spotify/Apple Music links → search → download → tags)
   workers/            scripts that run in other Pythons (AI engine, updater)
 ```
 
@@ -39,6 +42,11 @@ hyperloader/
 - Forms: `form_card()` in `modules/settings_page.py` (fixed label column, help text below the field).
 - Every page gets its own stylesheet with its accent color when it's created → switching tabs is instant.
 - Icon font sizes via `GlyphLabel` (not `setFont`), otherwise the stylesheet overrides the size.
+  An icon name from `core/brand_icons.py` (e.g. `"youtube"`) works everywhere a glyph name does.
+- Pages are transparent and cards slightly see-through, so the backdrop glow shows. Colors only
+  from the constants in `core/theme.py`.
+- Installs/updates of components: always via `ctx.run_component_job()`, the progress then shows up
+  next to the component (home page, Settings › Updates).
 
 ## Adding a tab
 1. `hyperloader/modules/my_tool.py`:
@@ -69,14 +77,19 @@ class SoundCloudModule(YtDlpModule):
     description = "Tracks and playlists from SoundCloud"
 ```
 UI, options, cookies, error messages, logs – all inherited from `ytdlp_base.py`.
+Per site: `hidden_options` (options that make no sense there), `default_filename`,
+`collection_regex` (links that always download everything into a subfolder, e.g. TikTok profiles)
+and `compat_before_res` (see `modules/tiktok.py`).
 
-## Music pipeline (Spotify & future streaming links)
+## Music pipeline (Spotify, Apple Music & future streaming links)
 
 `hyperloader/music/` is independent of the UI:
 
 - `spotify.py` reads a link into a `Collection` (list of `TrackMeta`).
   Without login via the public embed page (max. 100 songs); with your own
   Spotify developer app (client ID/secret in the settings) via the official API.
+- `apple_music.py` reads an Apple Music link: the song list from the public web page
+  (embedded JSON), album/track number/date/genre/cover from the public iTunes lookup API.
 - `sources.py` searches every song on DRM-free sources (YouTube Music via the
   public web search, YouTube videos, SoundCloud via yt-dlp), scores
   title/artist/length/versions (live, remix, sped up …) and picks the best quality
@@ -85,9 +98,10 @@ UI, options, cookies, error messages, logs – all inherited from `ytdlp_base.py
   (compilations are avoided).
 - `tagging.py` writes tags + cover (mp3/m4a/opus/ogg/flac, via mutagen).
 
-A new importer (e.g. Deezer or Apple Music playlists) only needs a reader that
-returns a `Collection` – search, download, tags, .m3u8 and the version picker in
-the tab (`modules/spotify.py`) are shared.
+A new importer (e.g. Deezer playlists) only needs a reader that returns a `Collection`
+and a small tab class: subclass `MusicLinkModule` (`modules/music_base.py`), set `service` and
+`url_re`, implement `read_link()` – search, download, tags, .m3u8 and the version picker are
+shared (see `modules/apple_music.py`).
 
 Jobs can have a `group` (songs of a playlist stay together and in order in the
 list), `quiet` (no toast) and `no_history` (one history entry per playlist instead).

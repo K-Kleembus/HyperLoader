@@ -1,9 +1,9 @@
 """Settings tab: auto-generated forms for every module + components and about."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
+    QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
     QSpinBox, QStackedWidget, QWidget,
 )
 
@@ -14,14 +14,15 @@ from ..core.module import ToolModule
 from ..core.paths import APP_DIR, DATA_DIR, LOG_DIR, open_in_explorer
 from ..core.settings import Field
 from ..core.theme import ACCENT_BLUE
-from ..ui.job_list import JobList
+from ..ui.component_progress import ComponentProgress
+from ..ui.job_list import open_log
 from ..ui.widgets import Card, PathPicker, button, hbox, icon_button, label, page_container, retain_size, scroll, vbox
 from ..version import APP_NAME, VERSION
 
 GENERAL_FIELDS = [
     Field("general.start_tab", "Open on start", "choice", "home", section="App",
-          choices=[("Home", "home"), ("YouTube", "youtube"), ("Spotify", "spotify"),
-                   ("Instrumentler", "instrumentler"), ("Last used tab", "last")]),
+          choices=[("Home", "home"), ("YouTube", "youtube"), ("TikTok", "tiktok"), ("Spotify", "spotify"),
+                   ("Apple Music", "applemusic"), ("Instrumentler", "instrumentler"), ("Last used tab", "last")]),
     Field("general.confirm_close", "Warn on close", "bool", True, section="App",
           help="Ask before quitting while downloads are still running."),
     Field("general.notifications", "Notifications", "choice", "smart", section="App",
@@ -193,8 +194,9 @@ class SettingsModule(ToolModule):
 
         self.nav = QListWidget()
         self.nav.setFixedWidth(240)
+        self.nav.setIconSize(QSize(22, 22))
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.nav.setStyleSheet(f"QListWidget {{ background: {T.BG_DEEP}; padding: 20px 12px; }}")
+        self.nav.setStyleSheet(f"QListWidget {{ background: {T.SIDEBAR_BG}; padding: 20px 12px; }}")
         self.stack = QStackedWidget()
         row.addWidget(self.nav)
         row.addWidget(self.stack, 1)
@@ -233,13 +235,19 @@ class SettingsModule(ToolModule):
         body = build_form(self.ctx, GENERAL_FIELDS)
         folders = form_card("Folders", [
             ("App folder", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(APP_DIR))), ""),
-            ("Settings & history", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(DATA_DIR))),
+            ("Settings & history", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(DATA_DIR)),
+                                               button("Clear history", "clear", on_click=self._clear_history)),
              "Personal data. Leave it out when you share the app."),
             ("Logs", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(LOG_DIR))),
              "Every task writes its own log file, plus the app log hyperloader.log."),
         ])
         body.layout().insertWidget(body.layout().count() - 1, folders)
         return self._wrap("General", body)
+
+    def _clear_history(self) -> None:
+        if QMessageBox.question(self.page(), "Clear history",
+                                "Remove all entries under “Recent” on the home page? Your files stay.") == QMessageBox.Yes:
+            self.ctx.history.clear()
 
     # ---------------------------------------------------------------- components
     def _components_page(self) -> QWidget:
@@ -255,12 +263,9 @@ class SettingsModule(ToolModule):
         form = build_form(self.ctx, UPDATE_FIELDS)
         form.layout().takeAt(form.layout().count() - 1)  # drop the trailing stretch
         lay.addWidget(form)
-        lay.addSpacing(8)
-        lay.addWidget(label("Tasks", "h2"))
-        jl = JobList(self.ctx.system_queue, "update", "No updates running", "Updates and installs show up here.")
-        jl.setMinimumHeight(200)
-        lay.addWidget(jl)
+        lay.addStretch(1)
         self.ctx.components.changed.connect(self._fill_components)
+        self.ctx.component_jobs_changed.connect(self._fill_components)
         self._fill_components()
         check = button("Check for updates", "retry", on_click=lambda: self.ctx.components.refresh_all(True))
         return self._wrap("Updates", host, check)
@@ -270,9 +275,14 @@ class SettingsModule(ToolModule):
         while lay.count():
             w = lay.takeAt(0).widget()
             if w:
+                w.hide()
                 w.deleteLater()
         for c in self.ctx.components.items:
-            if c.checking:
+            job = self.ctx.component_jobs.get(c.id)
+            failed = self.ctx.component_failures.get(c.id)
+            if job is not None:
+                status, role = job.title.split(" ")[0] + " …", "accent"
+            elif c.checking:
                 status, role = "Checking …", "faint"
             elif not c.installed:
                 status, role = "Not installed", "warning"
@@ -286,25 +296,34 @@ class SettingsModule(ToolModule):
             actions.setFixedHeight(T.CONTROL_H)  # same header height whether or not there are buttons
             a_lay = hbox(spacing=T.GAP)
             actions.setLayout(a_lay)
-            if c.can_update() and not isinstance(c, AppComponent):
+            if job is not None:
+                pass  # the progress row below has the cancel button
+            elif c.can_update() and not isinstance(c, AppComponent):
                 auto = QCheckBox("Automatic")
                 auto.setToolTip("Update automatically when a new version is released")
                 auto.setChecked(c.auto_update)
                 auto.toggled.connect(lambda x, c=c: self.ctx.settings.set(f"components.{c.id}.auto_update", x))
                 a_lay.addWidget(auto)
-            if not c.installed and c.can_install():
+            if job is not None:
+                pass
+            elif not c.installed and c.can_install():
                 hint = c.install_size_hint()
                 a_lay.addWidget(button(f"Install · {hint}" if hint else "Install", "download", "primary",
                                        on_click=lambda c=c: self.ctx.run_component_job(c, install=True)))
             elif c.update_available:
                 a_lay.addWidget(button("Update", "update", "primary", on_click=lambda c=c: self.ctx.run_component_job(c)))
-            elif c.installed and c.can_update() and not isinstance(c, AppComponent):
-                a_lay.addWidget(button("Update", "retry", on_click=lambda c=c: self.ctx.run_component_job(c)))
 
             card = Card(padding=18, spacing=4)
             head = hbox(label(c.name, "h3"), label(status, role), "stretch", actions, spacing=12)
             head.setAlignment(Qt.AlignVCenter)
             card.add(head)
+            if job is not None:
+                card.add(ComponentProgress(job))
+            elif failed is not None:
+                card.add(hbox(label(f"{'Install' if failed.title.startswith('Install') else 'Update'} failed: {failed.error}",
+                                    "danger", wrap=True),
+                              "stretch", button("Open log", "log", kind="ghost", on_click=lambda j=failed: open_log(j)),
+                              spacing=8))
             if c.description:
                 card.add(label(c.description, "muted", wrap=True))
             path = c.locate()

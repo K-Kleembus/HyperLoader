@@ -19,7 +19,7 @@ from PySide6.QtCore import QObject, Signal
 
 from ..version import APP_NAME, UPDATE_REPO, VERSION
 from . import net
-from .paths import APP_DIR, BIN_DIR, CACHE_DIR, CREATE_NO_WINDOW, FROZEN, LOG_DIR
+from .paths import APP_DIR, BIN_DIR, CACHE_DIR, FROZEN, LOG_DIR
 from .process import run_capture, run_streaming
 from .settings import Field, settings
 from .tasks import run_in_thread

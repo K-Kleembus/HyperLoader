@@ -10,6 +10,12 @@ YouTube
   Finished files go to "Output\YouTube Video" or "Output\YouTube Audio"
   (can be changed in Settings).
 
+TikTok
+  Paste a TikTok link and click "Download" – as video or just the sound.
+  A profile link (www.tiktok.com/@name) downloads all videos of that
+  profile into their own folder. Finished files go to "Output\TikTok Video"
+  or "Output\TikTok Audio".
+
 Spotify
   Paste a Spotify link (song, album, playlist or artist) and click
   "Download". Spotify itself is copy-protected – so HyperLoader only takes
@@ -20,6 +26,12 @@ Spotify
   version …" – you can also paste your own link there (e.g. Bandcamp).
   Playlists with more than 100 songs: Settings › Spotify › Spotify access.
   Finished files go to "Output\Spotify".
+
+Apple Music
+  Works like Spotify: paste an Apple Music link (song, album, playlist or
+  artist). The song list comes from Apple Music, the songs themselves from
+  YouTube Music, YouTube or SoundCloud. Finished files go to
+  "Output\Apple Music".
 
 Instrumentler
   The first time, click "Install now" to install the AI engine (once, approx.

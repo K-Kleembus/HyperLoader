@@ -3,17 +3,18 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QFont, QPen
-from PySide6.QtWidgets import QGridLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QWidget
 
 from ..core import theme as T
 from ..core.jobs import JobState
 from ..core.module import ToolModule
 from ..core.paths import open_file, open_in_explorer, from_portable
 from ..core.theme import ACCENT_BLUE
+from ..ui.component_progress import ComponentProgress
 from ..ui.widgets import (
-    IconTile, Banner, Card, ClickableCard, Divider, GlyphLabel, button, hbox, icon_button, label,
+    IconTile, Banner, Card, ClickableCard, GlyphLabel, hbox, icon_button, label,
     page_container, scroll, vbox,
 )
 from ..version import VERSION
@@ -54,6 +55,23 @@ def ago(ts: float) -> str:
     if d < 86400:
         return f"{int(d // 3600)} h ago"
     return time.strftime("%d.%m.%Y", time.localtime(ts))
+
+
+class RecentRow(QFrame):
+    """One entry under "Recent": the whole row is clickable."""
+
+    def __init__(self, on_click) -> None:
+        super().__init__()
+        self.setObjectName("RecentRow")
+        self.on_click = on_click
+        self.setCursor(Qt.PointingHandCursor)
+        self.setStyleSheet(f"QFrame#RecentRow {{ border-radius: {T.RADIUS}px; }}"
+                           "QFrame#RecentRow:hover { background: rgba(255, 255, 255, 12); }")
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.on_click()
+        super().mouseReleaseEvent(e)
 
 
 class HomeModule(ToolModule):
@@ -109,15 +127,41 @@ class HomeModule(ToolModule):
 
         self.ctx.history.changed.connect(self._fill_recent)
         self.ctx.components.changed.connect(self._fill_components)
+        self.ctx.component_jobs_changed.connect(self._fill_components)
+        self._recent_rows = 3
         self._fill_recent()
         self._fill_components()
-        return scroll(inner)
+        self._scroll = scroll(inner)
+        self._scroll.viewport().installEventFilter(self)  # Recent shows as many entries as fit
+        self._inner = inner
+        return self._scroll
+
+    # ---------------------------------------------------------------- recent: fill the free space
+    ROW_H = 46  # one recent entry incl. spacing
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if e.type() == QEvent.Resize:
+            QTimer.singleShot(0, self._fit_recent)
+        return False
+
+    def _fit_recent(self) -> None:
+        if self._page is None:
+            return
+        view_h = self._scroll.viewport().height()
+        top = self.recent_card.mapTo(self._inner, self.recent_card.rect().topLeft()).y()
+        # below the card: page margin + version line; inside: padding + "Recent" header
+        free = view_h - top - 70 - 70
+        rows = max(3, min(50, free // self.ROW_H))
+        if rows != self._recent_rows:
+            self._recent_rows = rows
+            self._fill_recent()
 
     @staticmethod
     def _clear(card: Card) -> None:
         while card.body.count():
             item = card.body.takeAt(0)
             if item.widget():
+                item.widget().hide()
                 item.widget().deleteLater()
             elif item.layout():
                 HomeModule._clear_layout(item.layout())
@@ -127,6 +171,7 @@ class HomeModule(ToolModule):
         while lay.count():
             it = lay.takeAt(0)
             if it.widget():
+                it.widget().hide()
                 it.widget().deleteLater()
             elif it.layout():
                 HomeModule._clear_layout(it.layout())
@@ -134,9 +179,8 @@ class HomeModule(ToolModule):
     def _fill_recent(self) -> None:
         c = self.recent_card
         self._clear(c)
-        c.add(hbox(label("Recent", "h2"), "stretch",
-                   button("Clear history", kind="ghost", on_click=self.ctx.history.clear)))
-        entries = self.ctx.history.entries[:8]
+        c.add(label("Recent", "h2"))
+        entries = self.ctx.history.entries[:self._recent_rows]
         if not entries:
             c.add(label("No recent activity.", "muted", wrap=True))
             return
@@ -149,14 +193,17 @@ class HomeModule(ToolModule):
             title.setToolTip(e.title)
             title.setText(title.fontMetrics().elidedText(e.title, Qt.ElideRight, 380))
             meta = label(f"{m.title if m else e.module_id} · {ago(e.time)}" + ("" if ok else f" · {e.detail}"), "faint")
-            outs = e.output_paths()
-            row = hbox(g, vbox(title, meta, spacing=0), "stretch", spacing=8)
-            if outs and outs[-1].exists():
-                row.addWidget(icon_button("play", "Open", lambda p=outs[-1]: open_file(p)))
-                row.addWidget(icon_button("folder", "Show in folder", lambda p=outs[-1]: open_in_explorer(p, True)))
+            outs = [o for o in e.output_paths() if o.exists()]
             lp = from_portable(e.log)
-            if lp and lp.exists():
-                row.addWidget(icon_button("log", "Open log", lambda p=lp: open_file(p)))
+            # click the entry: open the file (or the log when it failed); one button for the folder
+            target = outs[-1] if outs else (lp if lp and lp.exists() else None)
+            row = RecentRow(lambda p=target: open_file(p) if p else None)
+            row.setToolTip("Open" if outs else ("Open log" if target else ""))
+            r = hbox(g, vbox(title, meta, spacing=0), "stretch", spacing=8)
+            if outs:
+                r.addWidget(icon_button("folder", "Show in folder", lambda p=outs[-1]: open_in_explorer(p, True)))
+            r.setContentsMargins(6, 2, 4, 2)
+            row.setLayout(r)
             c.add(row)
 
     def _fill_components(self) -> None:
@@ -167,16 +214,23 @@ class HomeModule(ToolModule):
         for comp in self.ctx.components.items:
             if comp.id == "app":
                 continue
-            if comp.checking:
+            job = self.ctx.component_jobs.get(comp.id)
+            if job is not None:  # installing/updating right now: progress instead of the version
+                c.add(hbox(GlyphLabel("update", 13, T.INFO), label(comp.name), "stretch",
+                           ComponentProgress(job, compact=True), spacing=8))
+                continue
+            if comp.id in self.ctx.component_failures:
+                dot, color, txt = "error", T.DANGER, "update failed"
+            elif comp.checking:
                 dot, color, txt = "clock", T.TEXT_FAINT, "checking …"
             elif not comp.installed:
                 dot, color, txt = "warning", T.WARNING, "not installed"
             elif comp.update_available:
-                dot, color, txt = "update", "#5B8DEF", f"{comp.installed_version} → {comp.latest_version}"
+                dot, color, txt = "update", T.INFO, f"{comp.installed_version} → {comp.latest_version}"
             else:
                 dot, color, txt = "check", T.SUCCESS, comp.installed_version or "ready"
             c.add(hbox(GlyphLabel(dot, 13, color), label(comp.name), "stretch", label(txt, "faint"), spacing=8))
-        ups = self.ctx.components.updates
+        ups = [u for u in self.ctx.components.updates if u.id not in self.ctx.component_jobs]
         if ups:
             self.update_banner.set(f"Updates available: {', '.join(u.name for u in ups)}", "info")
             self.update_banner.clear_actions()
@@ -187,5 +241,4 @@ class HomeModule(ToolModule):
 
     def _update_all(self) -> None:
         for comp in self.ctx.components.updates:
-            self.ctx.run_component_job(comp)
-        self.ctx.navigate.emit("settings:components")
+            self.ctx.run_component_job(comp)  # progress shows up right in the components card

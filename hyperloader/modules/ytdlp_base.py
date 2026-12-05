@@ -8,29 +8,27 @@ A new downloader (SoundCloud, Twitch, Instagram ...) is a ~15 line subclass:
         supports_video = False
 
 Everything else - UI, options, queue, cookies, logs, error messages - is shared.
+Options that make no sense for a site are listed in ``hidden_options``.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QGridLayout, QLineEdit, QMessageBox, QPushButton, QWidget,
+    QCheckBox, QComboBox, QGridLayout, QLineEdit, QWidget,
 )
 
-from ..core import theme as T
-from ..core.icons import icon
 from ..core.jobs import Job, JobAction
 from ..core.module import ToolModule
-from ..core.paths import CACHE_DIR, OUTPUT_DIR, APP_DIR, open_in_explorer, from_portable
+from ..core.paths import CACHE_DIR, OUTPUT_DIR, APP_DIR, open_in_explorer
 from ..core.process import ProcessRunner
 from ..core.settings import Field
 from ..ui.job_list import JobList
 from ..ui.widgets import (
-    Banner, Card, Segmented, button, hbox, icon_button, label, page_container, page_header, vbox,
+    Banner, Card, Segmented, button, hbox, label, page_container, page_header,
 )
 
 URL_RE = re.compile(r"https?://\S+", re.I)
@@ -53,7 +51,7 @@ FRIENDLY_ERRORS = [
     (r"Unsupported URL", "This link is not supported."),
     (r"is not a valid URL", "Invalid link."),
     (r"HTTP Error 403|Requested format is not available|nsig extraction failed|Signature extraction failed",
-     "YouTube changed something. Update yt-dlp (Settings › Updates) and try again."),
+     "{site} changed something. Update yt-dlp (Settings › Updates) and try again."),
     (r"Unable to download webpage|getaddrinfo failed|timed out|Connection reset", "Network error. Check your internet connection."),
     (r"No space left on device|Errno 28", "No space left on the target drive."),
     (r"ffmpeg not found|ffprobe and ffmpeg not found", "FFmpeg was not found (Settings › Updates)."),
@@ -61,10 +59,10 @@ FRIENDLY_ERRORS = [
 ]
 
 
-def friendly_error(raw: str) -> str:
+def friendly_error(raw: str, site: str = "YouTube") -> str:
     for pattern, msg in FRIENDLY_ERRORS:
         if re.search(pattern, raw, re.I):
-            return msg
+            return msg.replace("{site}", site)
     raw = re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*)?(\S+:\s*)?", "", raw).strip()
     return raw[:220] or "Unknown error (see log)"
 
@@ -240,7 +238,7 @@ class YtDlpJob(Job):
             self.last_error = ""
             self._run(self.module.cookie_args(force=True))
             return
-        self.fail(friendly_error(self.last_error or "yt-dlp exited with an error"))
+        self.fail(friendly_error(self.last_error or "yt-dlp exited with an error", self.module.title))
 
 
 # ====================================================================== module
@@ -251,6 +249,13 @@ class YtDlpModule(ToolModule):
     supports_video = True
     page_title = "Downloader"
     page_subtitle = "Download video & audio"
+    default_filename = "%(title)s.%(ext)s"
+    # options hidden on this tab: thumb, meta, chapters, subs, compat, playlist, sponsor, clip
+    hidden_options: tuple[str, ...] = ()
+    # links matching this (e.g. a profile) always download all of it, into a subfolder
+    collection_regex = ""
+    # "maximum compatibility" wins over resolution (sites whose top resolution is only HEVC)
+    compat_before_res = False
 
     # ---------------------------------------------------------------- settings
     def settings_fields(self) -> list[Field]:
@@ -260,7 +265,7 @@ class YtDlpModule(ToolModule):
                   default_factory=lambda: str(OUTPUT_DIR / f"{self.title} Video")),
             Field(f"{p}.audio_dir", "Audio folder", "folder", section="Save locations",
                   default_factory=lambda: str(OUTPUT_DIR / f"{self.title} Audio")),
-            Field(f"{p}.filename", "File name", "text", "%(title)s.%(ext)s", section="Save locations",
+            Field(f"{p}.filename", "File name", "text", self.default_filename, section="Save locations",
                   help="yt-dlp output template"),
             Field(f"{p}.parallel", "Max. parallel downloads", "int", 2, minimum=1, maximum=6, section="Downloads"),
             Field(f"{p}.rate_limit", "Max. download speed", "text", "", section="Downloads",
@@ -302,8 +307,11 @@ class YtDlpModule(ToolModule):
     # ---------------------------------------------------------------- command line
     def build_args(self, url: str, o: DownloadOptions, out_dir: Path) -> list[str]:
         comps = self.ctx.components
-        template = self.s("filename") or "%(title)s.%(ext)s"
-        if o.playlist:
+        template = self.s("filename") or self.default_filename
+        collection = bool(self.collection_regex and re.search(self.collection_regex, url, re.I))
+        if collection:
+            template = "%(playlist_title)s/" + template
+        elif o.playlist:
             template = "%(playlist_title|Playlist)s/%(playlist_index|0)02d - " + template
         if o.clip_start or o.clip_end:
             stamp = f"{o.clip_start or '0'}-{o.clip_end or 'end'}".replace(":", ".")
@@ -315,7 +323,7 @@ class YtDlpModule(ToolModule):
              "--print", "after_move:[HL:F]%(filepath)s",
              "--progress-template", "download:[HL:P]%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
              "-P", str(out_dir), "-o", template,
-             "--yes-playlist" if o.playlist else "--no-playlist"]
+             "--yes-playlist" if o.playlist or collection else "--no-playlist"]
         ff = comps.get("ffmpeg").locate()
         if ff:
             a += ["--ffmpeg-location", str(ff)]
@@ -330,7 +338,8 @@ class YtDlpModule(ToolModule):
         else:
             sort = [f"res:{o.video_quality}"] if o.video_quality else ["res"]
             if o.compat:
-                sort += ["vcodec:h264", "acodec:m4a"]
+                sort = ["vcodec:h264", *sort] if self.compat_before_res else sort + ["vcodec:h264"]
+                sort += ["acodec:m4a"]
             a += ["-f", "bv*+ba/b", "-S", ",".join(sort), "--merge-output-format", "mp4"]
             if o.embed_subs:
                 a += ["--embed-subs", "--sub-langs", self.s("sub_langs") or "de.*,en.*"]
@@ -433,12 +442,18 @@ class YtDlpModule(ToolModule):
         for e in (self.clip_from, self.clip_to):
             e.setFixedWidth(120)
         boxes = [self.cb_thumb, self.cb_meta, self.cb_chap, self.cb_compat, self.cb_subs, self.cb_playlist, self.cb_sponsor]
-        for i, b in enumerate(boxes):
+        names = ["thumb", "meta", "chapters", "compat", "subs", "playlist", "sponsor"]
+        shown = [b for b, n in zip(boxes, names) if n not in self.hidden_options]
+        for b, n in zip(boxes, names):
+            b.setVisible(n not in self.hidden_options)
+        for i, b in enumerate(shown):
             g.addWidget(b, i // 3, i % 3)
-        clip_lbl = label("Clip only", "formlabel")
-        g.addWidget(clip_lbl, 3, 0)
-        g.addLayout(hbox(self.clip_from, label("–", "muted"), self.clip_to, "stretch"),
-                    3, 1, 1, 2)
+        if "clip" not in self.hidden_options:
+            clip_lbl = label("Clip only", "formlabel")
+            row = (len(shown) + 2) // 3
+            g.addWidget(clip_lbl, row, 0)
+            g.addLayout(hbox(self.clip_from, label("–", "muted"), self.clip_to, "stretch"),
+                        row, 1, 1, 2)
         for col in range(3):
             g.setColumnStretch(col, 1)
         self.more.setVisible(False)
@@ -452,9 +467,7 @@ class YtDlpModule(ToolModule):
 
         # ---- queue
         self.count_lbl = label("", "muted")
-        lay.addLayout(hbox(label("Queue", "h2"), self.count_lbl, "stretch",
-                           button("Clear finished", "clear", on_click=self.queue.clear_finished),
-                           button("Cancel all", "cancel", on_click=self._cancel_all)))
+        lay.addLayout(hbox(label("Queue", "h2"), self.count_lbl, "stretch"))
         lay.addWidget(JobList(self.queue, "download", "Nothing downloaded yet", ""), 1)
         self.queue.activity_changed.connect(lambda *_: self._update_count())
         self.queue.job_removed.connect(lambda *_: self._update_count())
@@ -483,10 +496,11 @@ class YtDlpModule(ToolModule):
         self.vq.setCurrentIndex(max(0, self.vq.findData(o.video_quality)))
         self.af.setCurrentIndex(max(0, self.af.findData(o.audio_format)))
         self.aq.setCurrentIndex(max(0, self.aq.findData(o.audio_quality)))
-        for cb, v in ((self.cb_thumb, o.embed_thumbnail), (self.cb_meta, o.embed_metadata),
-                      (self.cb_chap, o.embed_chapters), (self.cb_subs, o.embed_subs),
-                      (self.cb_compat, o.compat), (self.cb_playlist, o.playlist), (self.cb_sponsor, o.sponsorblock)):
-            cb.setChecked(v)
+        for cb, n, v in ((self.cb_thumb, "thumb", o.embed_thumbnail), (self.cb_meta, "meta", o.embed_metadata),
+                         (self.cb_chap, "chapters", o.embed_chapters), (self.cb_subs, "subs", o.embed_subs),
+                         (self.cb_compat, "compat", o.compat), (self.cb_playlist, "playlist", o.playlist),
+                         (self.cb_sponsor, "sponsor", o.sponsorblock)):
+            cb.setChecked(v and n not in self.hidden_options)
         self._sync_mode()
 
     def current_options(self) -> DownloadOptions:
@@ -506,8 +520,8 @@ class YtDlpModule(ToolModule):
     def _sync_mode(self) -> None:
         audio = (self.mode.value() or "audio") == "audio"
         self.vq.setVisible(not audio)
-        self.cb_compat.setVisible(not audio)
-        self.cb_subs.setVisible(not audio)
+        self.cb_compat.setVisible(not audio and "compat" not in self.hidden_options)
+        self.cb_subs.setVisible(not audio and "subs" not in self.hidden_options)
         self.af.setVisible(audio)
         self.aq.setVisible(audio and self.af.currentData() in ("mp3", "m4a", "opus"))
         d = self.ctx.settings.get_path(f"{self.id}.{'audio_dir' if audio else 'video_dir'}")
@@ -522,11 +536,6 @@ class YtDlpModule(ToolModule):
     def _update_count(self) -> None:
         active = len(self.queue.active)
         self.count_lbl.setText(f"{active} active" if active else "")
-
-    def _cancel_all(self) -> None:
-        if self.queue.active and QMessageBox.question(
-                self.page(), "Cancel all", "Cancel all running and queued downloads?") == QMessageBox.Yes:
-            self.queue.cancel_all()
 
     # ---------------------------------------------------------------- actions
     def _paste(self) -> None:
@@ -580,6 +589,5 @@ class YtDlpModule(ToolModule):
         b.set(f"Link in clipboard: {short}" + (f"  (+{len(urls) - 1} more)" if len(urls) > 1 else ""), "info")
         b.clear_actions()
         b.add_action("Download", lambda: self.add_urls(urls), kind="primary")
-        b.add_action("Paste", lambda: (self.url_edit.setText(" ".join(urls)), b.setVisible(False)))
         b.add_action("✕", lambda: b.setVisible(False), kind="ghost")
         b.setVisible(True)

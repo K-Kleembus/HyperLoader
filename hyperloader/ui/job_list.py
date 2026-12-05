@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QMessageBox, QProgressBar, QVBoxLayout, QWidget
 
 from ..core import theme as T
 from ..core.icons import icon
@@ -53,10 +53,9 @@ class JobCard(QFrame):
 
         self.btn_open = icon_button("play", "Open", self._open)
         self.btn_folder = icon_button("folder", "Show in folder", self._folder)
-        self.btn_log = icon_button("log", "Open log", lambda: open_log(self.job))
         self.btn_retry = icon_button("retry", "Try again", lambda: self.queue.retry(self.job))
         self.btn_cancel = icon_button("cancel", "Cancel", self.job.cancel)
-        self.btn_remove = icon_button("clear", "Remove from list", lambda: self.queue.remove(self.job))
+        # everything else (log, remove, clear finished, cancel all ...) is in this menu / right-click
         self.btn_more = icon_button("more", "More", lambda: self._menu(self.btn_more.geometry().center()))
         # queue actions that can show up as a labeled button on the card (e.g. "Choose version")
         self.inline_btns = [(a, button(a.inline_label, a.icon, on_click=lambda a=a: a.callback(self.job)))
@@ -75,19 +74,28 @@ class JobCard(QFrame):
         text.addStretch(1)
 
         # Fixed slots: every card has the same button columns, hidden buttons keep their space,
-        # so titles/subtitles/buttons line up across all cards. Cancel and remove share one slot.
+        # so titles/subtitles/buttons line up across all cards. Cancel (running) and the menu
+        # (finished) share the last slot.
         btns = QHBoxLayout()
         btns.setSpacing(4)
         for _a, b in self.inline_btns:  # not size-retaining: they only take space when shown
             btns.addWidget(b)
-        for b in (self.btn_open, self.btn_folder, self.btn_retry, self.btn_log, self.btn_more):
-            btns.addWidget(retain_size(b))
+        # retry (failed) or open + folder (done): right-aligned in a fixed-width area
+        area = QWidget()
+        area.setFixedWidth(2 * T.ICON_BTN + 4)
+        area_lay = QHBoxLayout(area)
+        area_lay.setContentsMargins(0, 0, 0, 0)
+        area_lay.setSpacing(4)
+        area_lay.addStretch(1)
+        for b in (self.btn_retry, self.btn_open, self.btn_folder):
+            area_lay.addWidget(b)
+        btns.addWidget(area)
         self.end_slot = QWidget()
         self.end_slot.setFixedSize(T.ICON_BTN, T.ICON_BTN)
         end_lay = QHBoxLayout(self.end_slot)
         end_lay.setContentsMargins(0, 0, 0, 0)
         end_lay.addWidget(self.btn_cancel)
-        end_lay.addWidget(self.btn_remove)
+        end_lay.addWidget(self.btn_more)
         btns.addWidget(self.end_slot)
 
         lay = QHBoxLayout(self)
@@ -132,11 +140,10 @@ class JobCard(QFrame):
 
         has_out = j.main_output is not None and j.main_output.exists()
         self.btn_open.setVisible(j.state == JobState.DONE and has_out)
-        self.btn_folder.setVisible(has_out)
+        self.btn_folder.setVisible(j.state == JobState.DONE and has_out)
         self.btn_retry.setVisible(j.state in (JobState.FAILED, JobState.CANCELED) and j.retryable)
         self.btn_cancel.setVisible(not j.state.finished)
-        self.btn_remove.setVisible(j.state.finished)
-        self.btn_more.setVisible(j.state.finished and any(a.visible(j) for a in self.queue.actions))
+        self.btn_more.setVisible(j.state.finished)
         for a, b in self.inline_btns:
             b.setVisible(j.state.finished and a.visible(j) and a.inline(j))
         if j.state.finished:
@@ -145,6 +152,10 @@ class JobCard(QFrame):
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         self.refresh()
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        if self.job.state == JobState.DONE and self.job.main_output and self.job.main_output.exists():
+            self._open()
 
     def _open(self) -> None:
         if self.job.main_output:
@@ -171,7 +182,17 @@ class JobCard(QFrame):
             m.addAction(icon("clear"), "Remove from list", lambda: self.queue.remove(j))
         else:
             m.addAction(icon("cancel"), "Cancel", j.cancel)
+        # whole list (the list also empties itself on every restart)
+        q = self.queue
+        if sum(1 for x in q.jobs if x.state.finished) > 1:
+            m.addAction(icon("clear"), "Clear all finished", q.clear_finished)
+        if len(q.active) > 1:
+            m.addAction(icon("cancel"), "Cancel all", self._cancel_all)
         m.exec(self.mapToGlobal(pos))
+
+    def _cancel_all(self) -> None:
+        if QMessageBox.question(self, "Cancel all", "Cancel all running and queued tasks?") == QMessageBox.Yes:
+            self.queue.cancel_all()
 
 
 class JobList(QWidget):

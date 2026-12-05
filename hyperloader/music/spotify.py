@@ -148,7 +148,7 @@ class SpotifyApi:
         try:
             _, body = _get("https://accounts.spotify.com/api/token", {"Authorization": f"Basic {basic}",
                            "Content-Type": "application/x-www-form-urlencoded"}, b"grant_type=client_credentials")
-        except urllib.error.HTTPError as e:
+        except urllib.error.HTTPError:
             raise SpotifyError("Spotify access (client ID/secret) was rejected.") from None
         d = json.loads(body)
         self._token, self._exp = d["access_token"], time.time() + d.get("expires_in", 3600)

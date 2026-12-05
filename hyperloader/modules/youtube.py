@@ -5,7 +5,7 @@ from .ytdlp_base import YtDlpModule
 class YouTubeModule(YtDlpModule):
     id = "youtube"
     title = "YouTube"
-    icon = "download"
+    icon = "youtube"
     accent = ACCENT_RED
     description = "Download videos and music from YouTube as MP4 or MP3."
     url_regex = r"(youtube\.com/|youtu\.be/|music\.youtube\.com/)"

@@ -1,13 +1,18 @@
 """Icons rendered from the Windows 11 'Segoe Fluent Icons' font (MDL2 fallback).
 
-No image files needed: ``icon("download", "#fff")``.
+No image files needed: ``icon("download", "#fff")``. Service logos (``icon("youtube")``)
+come from ``brand_icons.py`` and keep their own colors.
 """
 from __future__ import annotations
 
 from functools import lru_cache
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPixmap, QLinearGradient, QPainterPath, QBrush
+from PySide6.QtGui import (
+    QBrush, QColor, QFont, QFontDatabase, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath, QPixmap,
+)
+
+from .brand_icons import brand_pixmap, is_brand
 
 GLYPHS = {
     "home": "", "settings": "", "download": "", "music": "",
@@ -20,7 +25,7 @@ GLYPHS = {
     "chevron_down": "", "chevron_right": "", "package": "",
     "puzzle": "", "bolt": "", "history": "", "globe": "",
     "album": "", "cut": "", "list": "", "sliders": "",
-    "eye": "\ue890", "eye_off": "\ued1a",
+    "eye": "\ue890", "eye_off": "\ued1a", "phone": "\ue8ea", "notes": "\ue8d6",
 }
 
 
@@ -43,9 +48,21 @@ def icon_font(px: int = 16) -> QFont:
     return f
 
 
+def screen_ratio() -> float:
+    screen = QGuiApplication.primaryScreen()
+    return screen.devicePixelRatio() if screen else 1.0
+
+
 @lru_cache(maxsize=512)
 def icon(name: str, color: str = "#EEEEEE", size: int = 32) -> QIcon:
     pm = QPixmap(size, size)
+    if is_brand(name):  # same padding as the font glyphs
+        pm.fill(Qt.transparent)
+        logo = brand_pixmap(name, int(size * 0.9))
+        p = QPainter(pm)
+        p.drawPixmap((size - logo.width()) // 2, (size - logo.height()) // 2, logo)
+        p.end()
+        return QIcon(pm)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)

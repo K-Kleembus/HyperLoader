@@ -5,14 +5,15 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from PySide6.QtCore import QSize, Qt, Signal, QTimer, QPropertyAnimation
-from PySide6.QtGui import QColor, QPainter, QPen, QFont
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..core import theme as T
-from ..core.icons import glyph, icon, icon_font, icon_font_family
+from ..core.brand_icons import brand_pixmap, is_brand
+from ..core.icons import glyph, icon, icon_font, icon_font_family, screen_ratio
 
 
 def label(text: str = "", role: str | None = None, wrap: bool = False, selectable: bool = False) -> QLabel:
@@ -144,10 +145,11 @@ class GlyphLabel(QLabel):
     """A single icon glyph as a label (inherits stylesheet color, or fixed color)."""
 
     def __init__(self, name: str, px: int = 18, color: str | None = None) -> None:
-        super().__init__(glyph(name))
+        super().__init__()
         self._px = px
         self._color = color
         self.setAlignment(Qt.AlignCenter)
+        self.set_glyph(name)
         self._style()
 
     def _style(self) -> None:
@@ -156,6 +158,9 @@ class GlyphLabel(QLabel):
         self.setStyleSheet(f"font-family: '{icon_font_family()}'; font-size: {self._px}px; {color}")
 
     def set_glyph(self, name: str, color: str | None = None) -> None:
+        if is_brand(name):  # service logo in its own colors
+            self.setPixmap(brand_pixmap(name, round(self._px * 1.1), screen_ratio()))
+            return
         self.setText(glyph(name))
         if color and color != self._color:
             self._color = color
@@ -332,7 +337,7 @@ class DropZone(QFrame):
         fill.setAlpha(28 if self._hover else 10)
         p.setBrush(fill)
         pen = QPen()
-        pen.setBrush(a.gradient(0, 0, self.width(), self.height()) if self._hover else QColor("#4A4A4A"))
+        pen.setBrush(a.gradient(0, 0, self.width(), self.height()) if self._hover else QColor(T.BORDER_STRONG))
         pen.setWidthF(1.6)
         pen.setStyle(Qt.DashLine)
         p.setPen(pen)
@@ -413,18 +418,17 @@ def page_container(margins=None, spacing: int = 16) -> tuple[QWidget, QVBoxLayou
 
 
 class IconTile(QFrame):
-    """Square tile with an accent-tinted background and a glyph - used in page headers and cards."""
+    """A module's icon, big and without a frame - used in page headers and cards.
+
+    Service logos keep their own colors, font glyphs take the (module's) accent color."""
 
     def __init__(self, icon_name: str, size: int = 52, accent: T.Accent | None = None) -> None:
         super().__init__()
         self.setObjectName("IconTile")
         self.setFixedSize(size, size)
         a = accent or T.theme.accent
-        if accent is not None:  # foreign accent (e.g. module cards on the home page)
-            self.setStyleSheet(
-                f"QFrame#IconTile {{ background: {T.with_alpha(a.start, 38)}; border: 1px solid "
-                f"{T.with_alpha(a.start, 90)}; border-radius: {T.RADIUS_CARD}px; }}")
-        g = GlyphLabel(icon_name, int(size * 0.44), a.light())
+        # GlyphLabel draws logos at 1.1x px; font glyphs look smaller at the same px
+        g = GlyphLabel(icon_name, int(size * (0.8 if is_brand(icon_name) else 0.72)), a.light())
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(g)
@@ -446,7 +450,7 @@ class Toast(QFrame):
         super().__init__(parent)
         c = QColor(Banner.COLORS.get(level, "#5B8DEF"))
         self.setStyleSheet(
-            f"Toast {{ background: #2E2E2E; border: 1px solid #444; border-left: 4px solid {c.name()};"
+            f"Toast {{ background: {T.SURFACE_2}; border: 1px solid {T.BORDER_STRONG}; border-left: 4px solid {c.name()};"
             f" border-radius: {T.RADIUS_CARD}px; }}")
         self.setFixedWidth(360)
         g = GlyphLabel({"success": "check", "error": "error", "warning": "warning"}.get(level, "info"), 16, c.name())
@@ -504,7 +508,10 @@ class ToastHost:
         self.relayout()
 
     def relayout(self) -> None:
-        y = self.window.height() - 20
+        try:
+            y = self.window.height() - 20
+        except RuntimeError:  # window already gone (app is quitting)
+            return
         for t in reversed(self.toasts):
             try:
                 t.adjustSize()

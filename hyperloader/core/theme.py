@@ -1,7 +1,8 @@
 """Colors, sizes and the stylesheet.
 
-The base palette comes from the old MusicShuffler project. Every tab brings its
-own *accent* (a solid color or a two-stop gradient). Each page gets its own
+The base palette is a deep, slightly cool charcoal. Behind every page the window
+paints a soft glow in the current tab's accent (``ui/backdrop.py``), and cards are
+slightly see-through so it shows. Every tab brings its own *accent* (a solid color or a two-stop gradient). Each page gets its own
 stylesheet built once at startup, so switching tabs swaps colors instantly
 (nothing has to be re-styled at switch time).
 
@@ -22,19 +23,26 @@ from PySide6.QtWidgets import QApplication
 
 from .paths import ASSETS_DIR, CACHE_DIR
 
-# ---------------------------------------------------------------- base palette (MusicShuffler)
-BG = "#222222"
-BG_DEEP = "#1A1A1A"      # header / sidebars
-SURFACE = "#2A2A2A"      # cards
-SURFACE_2 = "#333333"    # inputs, buttons
-HOVER = "#444444"
-BORDER = "#3A3A3A"
-TEXT = "#EEEEEE"
-TEXT_MUTED = "#9A9A9A"
-TEXT_FAINT = "#6A6A6A"
-SUCCESS = "#4CC38A"
-WARNING = "#E8B54A"
-DANGER = "#E5534B"
+# ---------------------------------------------------------------- base palette
+BG = "#111217"           # window background (under the accent glow)
+BG_DEEP = "#0C0D11"      # dialogs' darker areas
+SURFACE = "#1B1C21"      # cards (solid variant)
+CARD_BG = "rgba(255, 255, 255, 0.035)"    # cards: frosted glass, the background glow tints them
+CARD_BG_HOVER = "rgba(255, 255, 255, 0.06)"
+CARD_BORDER = "rgba(255, 255, 255, 0.07)"
+HEADER_BG = "rgba(10, 11, 14, 0.72)"      # top bar
+SIDEBAR_BG = "rgba(10, 11, 14, 0.38)"     # settings navigation
+SURFACE_2 = "#232429"    # inputs, buttons
+HOVER = "#2E2F35"
+PRESSED = "#28292E"
+BORDER = "#2C2D33"
+BORDER_STRONG = "#44454C" # checkbox frames, scrollbar handles
+TEXT = "#ECEEF3"
+TEXT_MUTED = "#9CA2AF"
+TEXT_FAINT = "#666C7A"
+SUCCESS = "#3DD68C"
+WARNING = "#F0B44C"
+DANGER = "#F0565B"
 INFO = "#5B8DEF"
 
 FONT_FAMILY = "Segoe UI Variable Text, Segoe UI, sans-serif"
@@ -80,7 +88,9 @@ class Accent:
 ACCENT_BLUE = Accent("#5555AA", "#6A6AC8")
 ACCENT_RED = Accent("#D93636", "#F05A4A")
 ACCENT_PINK_YELLOW = Accent("#EE5A9C", "#F5C24F", on_accent="#1C1C1C")
-ACCENT_GREEN = Accent("#1DB954", "#7AD66B", on_accent="#121212")
+ACCENT_GREEN = Accent("#1ED760", "#7AD66B", on_accent="#121212")
+ACCENT_APPLE_MUSIC = Accent("#FA233B", "#FB5C74")      # the Apple Music app icon
+ACCENT_TIKTOK = Accent("#FE2C55", "#FF4D6D")           # TikTok red (the cyan is in the logo)
 
 
 def with_alpha(color: str, alpha: int) -> str:
@@ -105,7 +115,8 @@ def build_stylesheet(a: Accent) -> str:
     hb = CONTROL_H_BIG - 2
     return f"""
 * {{ font-family: {FONT_FAMILY}; font-size: 10pt; color: {TEXT}; outline: none; }}
-QMainWindow, QDialog, #Page {{ background: {BG}; }}
+QMainWindow, QDialog {{ background: {BG}; }}
+#Page {{ background: transparent; }}
 QWidget#Transparent, QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QToolTip {{ background: {SURFACE_2}; color: {TEXT}; border: 1px solid {BORDER}; padding: 5px 8px; border-radius: {RADIUS}px; }}
 
@@ -123,10 +134,10 @@ QLabel[role="danger"] {{ color: {DANGER}; }}
 QLabel[role="formlabel"] {{ color: {TEXT}; min-height: {CONTROL_H}px; max-height: {CONTROL_H}px; }}
 
 /* ---------- cards ---------- */
-QFrame#Card, QFrame#CardHover {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: {RADIUS_CARD}px; }}
-QFrame#CardHover:hover {{ border: 1px solid {a.start}; background: #2D2D2D; }}
+QFrame#Card, QFrame#CardHover {{ background: {CARD_BG}; border: 1px solid {CARD_BORDER}; border-radius: {RADIUS_CARD}px; }}
+QFrame#CardHover:hover {{ border: 1px solid {a.start}; background: {CARD_BG_HOVER}; }}
 QFrame#Divider {{ background: {BORDER}; max-height: 1px; min-height: 1px; border: none; }}
-QFrame#IconTile {{ background: {with_alpha(a.start, 38)}; border: 1px solid {with_alpha(a.start, 90)}; border-radius: {RADIUS_CARD}px; }}
+QFrame#IconTile {{ background: transparent; border: none; }}
 
 /* ---------- buttons (all exactly CONTROL_H high) ---------- */
 QPushButton {{
@@ -134,13 +145,13 @@ QPushButton {{
     padding: 0px 14px; min-height: {h}px; max-height: {h}px; color: {TEXT};
 }}
 QPushButton:hover {{ background: {HOVER}; }}
-QPushButton:pressed {{ background: #3C3C3C; }}
-QPushButton:disabled {{ color: {TEXT_FAINT}; background: #2C2C2C; }}
+QPushButton:pressed {{ background: {PRESSED}; }}
+QPushButton:disabled {{ color: {TEXT_FAINT}; background: {SURFACE}; }}
 QPushButton:checked {{ background: {soft}; border: 1px solid {a.start}; }}
 QPushButton[size="big"] {{ min-height: {hb}px; max-height: {hb}px; padding: 0px 18px; }}
 QPushButton[kind="primary"] {{ background: {brush}; color: {a.on_accent}; border: 1px solid transparent; font-weight: 600; }}
 QPushButton[kind="primary"]:hover {{ border: 1px solid rgba(255,255,255,70); }}
-QPushButton[kind="primary"]:disabled {{ background: #3A3A3A; color: {TEXT_FAINT}; }}
+QPushButton[kind="primary"]:disabled {{ background: {HOVER}; color: {TEXT_FAINT}; }}
 QPushButton[kind="ghost"] {{ background: transparent; border: 1px solid transparent; }}
 QPushButton[kind="ghost"]:hover {{ background: {HOVER}; }}
 QPushButton[kind="danger"] {{ background: transparent; border: 1px solid {DANGER}; color: {DANGER}; }}
@@ -148,7 +159,7 @@ QPushButton[kind="danger"]:hover {{ background: {with_alpha(DANGER, 40)}; }}
 
 QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: {RADIUS}px; padding: 0px; }}
 QToolButton:hover {{ background: {HOVER}; }}
-QToolButton:pressed {{ background: #3C3C3C; }}
+QToolButton:pressed {{ background: {PRESSED}; }}
 
 /* segmented control: a rounded track with rounded pills inside */
 QFrame#Segmented {{ background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: {RADIUS}px; }}
@@ -181,7 +192,7 @@ QComboBox QAbstractItemView::item {{ min-height: 28px; padding: 0px 8px; border-
 QSpinBox::up-button, QSpinBox::down-button {{ width: 0px; border: none; }}
 
 QCheckBox {{ spacing: 10px; background: transparent; min-height: {CONTROL_H}px; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid #555; background: {SURFACE_2}; }}
+QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_STRONG}; background: {SURFACE_2}; }}
 QCheckBox::indicator:hover {{ border-color: {a.start}; }}
 QCheckBox::indicator:checked {{ background: {brush}; border-color: transparent; image: url({_check_icon(a.on_accent)}); }}
 
@@ -194,7 +205,7 @@ QListWidget {{ background: transparent; border: none; }}
 QListWidget::item {{ padding: 0px 12px; min-height: {CONTROL_H + 4}px; border-radius: {RADIUS}px; margin: 1px 0px; }}
 QListWidget::item:hover {{ background: {SURFACE_2}; }}
 QListWidget::item:selected {{ background: {soft}; color: {TEXT}; }}
-QTreeWidget {{ background: {SURFACE}; border: 1px solid {BORDER}; border-radius: {RADIUS_CARD}px; padding: 4px;
+QTreeWidget {{ background: {CARD_BG}; border: 1px solid {CARD_BORDER}; border-radius: {RADIUS_CARD}px; padding: 4px;
               outline: none; }}
 QTreeWidget::item {{ min-height: {CONTROL_H}px; padding: 0px 6px; border: none; }}
 QTreeWidget::item:hover {{ background: {SURFACE_2}; }}
@@ -205,10 +216,10 @@ QHeaderView::section {{ background: transparent; color: {TEXT_MUTED}; border: no
 
 /* ---------- scrollbars ---------- */
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: #4A4A4A; border-radius: 3px; min-height: 30px; }}
-QScrollBar::handle:vertical:hover {{ background: #5A5A5A; }}
+QScrollBar::handle:vertical {{ background: {BORDER_STRONG}; border-radius: 3px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: {TEXT_FAINT}; }}
 QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: #4A4A4A; border-radius: 3px; min-width: 30px; }}
+QScrollBar::handle:horizontal {{ background: {BORDER_STRONG}; border-radius: 3px; min-width: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; border: none; width: 0px; height: 0px; }}
 
 QMenu {{ background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: {RADIUS}px; padding: 4px; }}

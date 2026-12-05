@@ -8,10 +8,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QComboBox, QMessageBox, QWidget
+from PySide6.QtWidgets import QComboBox, QWidget
 
 from ..core.engines import PythonEngine, engine_env
-from ..core.jobs import Job, JobState
+from ..core.jobs import Job
 from ..core.module import ToolModule
 from ..core.paths import MODELS_DIR, OUTPUT_DIR, WORKERS_DIR, open_in_explorer
 from ..core.process import ProcessRunner
@@ -267,9 +267,7 @@ class InstrumentlerModule(ToolModule):
         card.add(self.drop)
         lay.addWidget(card)
 
-        lay.addLayout(hbox(label("Queue", "h2"), "stretch",
-                           button("Clear finished", "clear", on_click=q.clear_finished),
-                           button("Cancel all", "cancel", on_click=self._cancel_all)))
+        lay.addWidget(label("Queue", "h2"))
         lay.addWidget(JobList(q, "music", "No songs yet", ""), 1)
 
         self._fill_models()
@@ -344,11 +342,6 @@ class InstrumentlerModule(ToolModule):
                                    on_done=lambda j: self._update_engine_banner())
         self.engine_banner.set("Installing the AI engine.", "info")
         self.engine_banner.clear_actions()
-
-    def _cancel_all(self) -> None:
-        if self.queue.active and QMessageBox.question(
-                self.page(), "Cancel all", "Cancel all jobs?") == QMessageBox.Yes:
-            self.queue.cancel_all()
 
     def _maybe_unload(self, active: int) -> None:
         if active == 0 and not self.ctx.settings.get("instrumentler.keep_loaded"):
