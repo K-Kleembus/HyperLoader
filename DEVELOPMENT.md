@@ -142,6 +142,13 @@ top of the update and takes the first zip of a release, so every release also ca
 `workers/apply_update.py` installs either layout into `System\`, and on start `paths.migrate_old_layout()`
 moves an old `data\`, `engines\`, `models\` into `System\` and deletes the old code folders.
 
+Launcher and antivirus: `tools\HyperLoader.exe` is the compiled launcher, kept in the repo so every release
+ships the byte-identical file (Defender's ML heuristics once flagged it as `Trojan:Win32/Bearfoos.A!ml`, a
+false positive; a file confirmed as clean by Microsoft stays clean only as long as its hash doesn't change).
+`build.ps1` recompiles it only when `tools\launcher.cs` or the icon change (`tools\HyperLoader.exe.source`
+holds their hashes). After a change: commit both files and report the new exe to Microsoft
+(microsoft.com/wdsi/filesubmission, "Software developer", "incorrectly detected").
+
 App update flow (since 1.4.2): the update is downloaded while the app runs, then the app shows
 "Restart now" instead of "Update". Closing the app installs it and the app stays closed;
 "Restart now" installs it and opens the new version (`apply_update.py ... --restart`).

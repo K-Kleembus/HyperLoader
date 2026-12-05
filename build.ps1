@@ -84,10 +84,21 @@ Get-ChildItem "$sys\app" -Include '__pycache__' -Recurse -Directory | Remove-Ite
 # ---- 5. launcher exe -----------------------------------------------------------------------------
 & $py tools\make_icon.py
 if ($LASTEXITCODE -ne 0) { throw 'Icon build failed' }
-$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $csc /nologo /target:winexe /optimize+ /codepage:65001 "/win32icon:$root\hyperloader\assets\icon.ico" `
-    "/out:$dist\HyperLoader.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$root\tools\launcher.cs"
-if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed' }
+# The compiled launcher is kept in the repo (tools\HyperLoader.exe) and only rebuilt when launcher.cs or
+# the icon change. So every release ships the byte-identical file: once Microsoft has confirmed it as clean
+# (false positive report), later releases don't trigger antivirus heuristics again.
+$launcher = Join-Path $root 'tools\HyperLoader.exe'
+$stampFile = Join-Path $root 'tools\HyperLoader.exe.source'
+$stamp = (Get-FileHash "$root\tools\launcher.cs").Hash + ' ' + (Get-FileHash "$root\hyperloader\assets\icon.ico").Hash
+if (-not (Test-Path $launcher) -or -not (Test-Path $stampFile) -or (Get-Content $stampFile -Raw).Trim() -ne $stamp) {
+    Write-Host 'launcher: source changed, compiling a new HyperLoader.exe (commit tools\HyperLoader.exe + .source)'
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/win32icon:$root\hyperloader\assets\icon.ico" `
+        "/out:$launcher" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$root\tools\launcher.cs"
+    if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed' }
+    Set-Content -Path $stampFile -Value $stamp -Encoding ASCII
+}
+Copy-Item $launcher "$dist\HyperLoader.exe"
 
 # ---- 6. tools + docs -----------------------------------------------------------------------------
 foreach ($t in 'yt-dlp.exe', 'ffmpeg.exe', 'deno.exe', 'uv.exe') {
