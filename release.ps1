@@ -26,12 +26,19 @@ $ErrorActionPreference = 'Continue'   # git writes progress to stderr
 git push 2>&1 | Write-Host
 $ErrorActionPreference = 'Stop'
 if (-not $Notes) { $Notes = "HyperLoader $ver" }
-$Notes += "`n`nDownload **HyperLoader-$ver.zip**. The *legacy-update* zip is only used by the automatic update of version 1.1.x."
+# The notes are only "what's new" (other pages show them as such) - no download hints in there.
 # The 1.1.x updater takes the FIRST zip of a release, so the legacy zip is uploaded first, then the normal one.
-gh release create $tag $legacy --repo $repo --title "HyperLoader $ver" --notes $Notes --target (git rev-parse HEAD)
+gh release create $tag $legacy --repo $repo --title "HyperLoader $ver" --notes $Notes --target (git rev-parse HEAD) --latest
 if ($LASTEXITCODE -ne 0) { throw 'Release failed' }
-gh release upload $tag $zip --repo $repo
+# Fixed asset names (HyperLoaderSetup.exe downloads releases/latest/download/HyperLoader.zip and checks the .sha256)
+$up = Join-Path $root "release\upload-$ver"
+New-Item -ItemType Directory -Force $up | Out-Null
+Copy-Item $zip "$up\HyperLoader.zip" -Force
+$hash = (Get-FileHash "$up\HyperLoader.zip" -Algorithm SHA256).Hash.ToLower()
+[IO.File]::WriteAllText("$up\HyperLoader.zip.sha256", "$hash  HyperLoader.zip`n")
+gh release upload $tag "$up\HyperLoader.zip" "$up\HyperLoader.zip.sha256" --repo $repo
 if ($LASTEXITCODE -ne 0) { throw 'Upload of the zip failed' }
+Remove-Item $up -Recurse -Force
 # (no double quotes inside --jq: Windows PowerShell strips them from native arguments)
 $first = gh api "repos/$repo/releases/tags/$tag" --jq '.assets[].name' | Where-Object { $_ -like '*.zip' } | Select-Object -First 1
 if ($first -notlike '*legacy*') { Write-Host "WARNING: first zip asset is $first - 1.1.x updaters would pick it" -ForegroundColor Yellow }

@@ -100,6 +100,25 @@ if (-not (Test-Path $launcher) -or -not (Test-Path $stampFile) -or (Get-Content 
 }
 Copy-Item $launcher "$dist\HyperLoader.exe"
 
+# ---- 5b. web installer (HyperLoaderSetup.exe) ----------------------------------------------------------
+# Same idea as the launcher: kept in the repo, rebuilt only when its source or the icon change. It's not part of
+# the zip; publish-installer.ps1 puts it into the fixed GitHub release "installer".
+$setup = Join-Path $root 'tools\HyperLoaderSetup.exe'
+$setupStampFile = Join-Path $root 'tools\HyperLoaderSetup.exe.source'
+$setupStamp = (@('tools\setup.cs', 'tools\setup.manifest', 'hyperloader\assets\icon.ico', 'hyperloader\assets\icon.png') |
+    ForEach-Object { (Get-FileHash "$root\$_").Hash }) -join ' '
+if (-not (Test-Path $setup) -or -not (Test-Path $setupStampFile) -or (Get-Content $setupStampFile -Raw).Trim() -ne $setupStamp) {
+    Write-Host 'setup: source changed, compiling a new HyperLoaderSetup.exe (commit it + .source, then publish-installer.ps1)'
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/win32icon:$root\hyperloader\assets\icon.ico" `
+        "/win32manifest:$root\tools\setup.manifest" "/resource:$root\hyperloader\assets\icon.ico,HyperLoader.ico" `
+        "/resource:$root\hyperloader\assets\icon.png,HyperLoader.png" "/out:$setup" `
+        /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll `
+        /r:System.IO.Compression.FileSystem.dll "$root\tools\setup.cs"
+    if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
+    Set-Content -Path $setupStampFile -Value $setupStamp -Encoding ASCII
+}
+
 # ---- 6. tools + docs -----------------------------------------------------------------------------
 foreach ($t in 'yt-dlp.exe', 'ffmpeg.exe', 'deno.exe', 'uv.exe') {
     $s = Join-Path $root "bin\$t"

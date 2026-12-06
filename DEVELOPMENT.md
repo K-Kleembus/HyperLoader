@@ -84,6 +84,14 @@ class SoundCloudModule(YtDlpModule):
     description = "Tracks and playlists from SoundCloud"
 ```
 UI, options, cookies, error messages, logs – all inherited from `ytdlp_base.py`.
+
+Audio tracks and subtitles: when one link is in the field, `ytdlp_info.probe()` reads it in the background
+(`yt-dlp -J`, first video of a playlist). The audio-track combo only appears when the video has several
+languages; the subtitle-language combo (mode "Subtitles") lists real subtitles, then auto-generated, then
+auto-translated ones. These choices only apply to the analyzed link – other links get the original audio and
+the preferred subtitle language (the last one picked by hand). Subtitles are written as `name.hl-part-<id>.<lang>.srt`
+and then cleaned up and converted by `core/subtitles.py` (SRT, VTT or plain text). The mode is offered on every
+tab that supports video and doesn't hide `"subs"`.
 Per site: `hidden_options` (options that make no sense there), `default_filename`,
 `collection_regex` (links that always download everything into a subfolder, e.g. TikTok profiles)
 and `compat_before_res` (see `modules/tiktok.py`).
@@ -154,6 +162,21 @@ App update flow (since 1.4.2): the update is downloaded while the app runs, then
 "Restart now" installs it and opens the new version (`apply_update.py ... --restart`).
 While files are copied, `System\updating.lock` exists and `HyperLoader.exe` waits with a small
 "Finishing the update" window instead of starting a half-copied app (locks older than 5 min are ignored).
+
+Web installer: `tools\setup.cs` → `tools\HyperLoaderSetup.exe` (compiled by `build.ps1` only when the source or
+the icon change, kept in the repo like the launcher). It lives in the fixed pre-release `installer`
+(`publish-installer.ps1`), so its link never changes:
+`https://github.com/K-Kleembus/HyperLoader/releases/download/installer/HyperLoaderSetup.exe`.
+Being a pre-release it is never "latest" and the update check (`/releases/latest`) ignores it.
+When run, it follows `releases/latest/download/HyperLoader.zip` (one redirect reveals the version – no GitHub API,
+which allows only 60 requests per hour), checks `HyperLoader.zip.sha256`, installs per user into
+`%LOCALAPPDATA%\Programs\HyperLoader` (no admin rights), adds the Start menu entry, an optional desktop shortcut and
+the uninstall entry in Settings › Apps (`System\Uninstall.exe /uninstall`, keeps downloaded files). Running it
+again updates in place (code folders replaced, `data`/`engines`/`models` kept). `release.ps1` therefore uploads the
+zip under the fixed name `HyperLoader.zip` plus its `.sha256` with every release; the release notes are only
+"what's new". An installed copy has `System\installed`, saves to `Downloads\HyperLoader` instead of `Output\`
+(`paths.INSTALLED`) and keeps the version of its uninstall entry current. The logo as plain image is
+`hyperloader\assets\icon.png` (256 px, from `tools\make_icon.py`).
 
 The repo is public, so every installed copy can check and update without a login.
 A token (Settings › Updates) is only needed if the update channel is ever switched to a private repo.

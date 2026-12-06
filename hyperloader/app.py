@@ -16,7 +16,7 @@ from .core import components as comp_mod
 from .core.context import AppContext
 from .core.icons import app_icon
 from .core.logs import cleanup_old_logs, setup_logging
-from .core.paths import APP_DIR, MIGRATION_LOG
+from .core.paths import APP_DIR, MIGRATION_LOG, update_uninstall_entry
 from .core.settings import settings
 from .core.theme import theme
 from .modules import MODULES
@@ -200,6 +200,7 @@ def _start_server(window: MainWindow, ctx: AppContext) -> QLocalServer:
 def _startup_checks(ctx: AppContext) -> None:
     cleanup_old_logs(int(settings.get("general.log_days") or 30))
     comp_mod.cleanup_old_update()
+    update_uninstall_entry(VERSION)
     online = bool(settings.get("updates.check_on_start"))
 
     def after_check():

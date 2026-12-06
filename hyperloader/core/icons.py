@@ -26,6 +26,7 @@ GLYPHS = {
     "puzzle": "", "bolt": "", "history": "", "globe": "",
     "album": "", "cut": "", "list": "", "sliders": "",
     "eye": "\ue890", "eye_off": "\ued1a", "phone": "\ue8ea", "notes": "\ue8d6",
+    "subtitles": "\ue7f0", "speaker": "\ue767",
 }
 
 

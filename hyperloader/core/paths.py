@@ -90,7 +90,37 @@ HISTORY_FILE = DATA_DIR / "history.json"
 BIN_DIR = SYSTEM_DIR / "bin"            # yt-dlp, ffmpeg, deno, uv
 ENGINES_DIR = _personal("engines")      # big optional runtimes (AI python)
 MODELS_DIR = _personal("models")        # AI model files
-OUTPUT_DIR = APP_DIR / "Output"         # default target for everything produced
+# installed with HyperLoader-Setup.exe (tools/setup.cs) into %LOCALAPPDATA%\Programs: nobody would find an
+# Output folder in there, so an installed copy saves to the user's Downloads folder instead
+INSTALLED = PORTABLE and (SYSTEM_DIR / "installed").is_file()
+
+
+def _downloads_dir() -> Path:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            value, _ = winreg.QueryValueEx(k, "{374DE290-123F-4565-9164-39C4925E467B}")
+        return Path(os.path.expandvars(value))
+    except OSError:
+        return Path.home() / "Downloads"
+
+
+OUTPUT_DIR = _downloads_dir() / "HyperLoader" if INSTALLED else APP_DIR / "Output"  # default target
+
+
+def update_uninstall_entry(version: str) -> None:
+    """Keeps the version shown in Settings › Apps current after in-app updates (installed copies only)."""
+    if not INSTALLED:
+        return
+    try:
+        import winreg
+        key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\HyperLoader"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            if winreg.QueryValueEx(k, "DisplayVersion")[0] != version:
+                winreg.SetValueEx(k, "DisplayVersion", 0, winreg.REG_SZ, version)
+    except OSError:
+        pass
 
 for _d in (DATA_DIR, LOG_DIR, CACHE_DIR, BIN_DIR):
     _d.mkdir(parents=True, exist_ok=True)
