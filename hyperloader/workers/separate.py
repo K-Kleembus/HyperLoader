@@ -98,6 +98,21 @@ def separate(cmd):
     return outputs
 
 
+def analysis_for(cmd, outputs):
+    """Tempo + key – from the instrumental when there is one (vocals only blur the chords)."""
+    if not cmd.get("analyze"):
+        return {}
+    emit("status", text="Detecting tempo and key …")
+    src = next((o for o in outputs if "(Instrumental)" in os.path.basename(o)), cmd["file"])
+    try:
+        from analyze import analyze  # workers/analyze.py, next to this script
+        return analyze(src)
+    except Exception:  # noqa: BLE001 - a bonus, never a reason to fail the separation
+        traceback.print_exc(file=REAL_STDOUT)
+        REAL_STDOUT.flush()
+        return {}
+
+
 def main():
     import torch  # noqa: F401  (import early so the first job doesn't look stuck)
 
@@ -119,7 +134,7 @@ def main():
         if cmd.get("cmd") == "separate":
             try:
                 outputs = separate(cmd)
-                emit("done", id=cmd.get("id"), outputs=outputs)
+                emit("done", id=cmd.get("id"), outputs=outputs, analysis=analysis_for(cmd, outputs))
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc(file=REAL_STDOUT)
                 REAL_STDOUT.flush()

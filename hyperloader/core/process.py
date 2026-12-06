@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import subprocess
+import threading
 from pathlib import Path
 from typing import Sequence
 
@@ -25,6 +26,7 @@ UTF8_ENV = {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1", "PYTHONUNBUFFERED": 
 class ProcessRunner(QObject):
     line = Signal(str)          # one line of combined stdout/stderr (\r updates count as lines)
     finished = Signal(int)      # exit code; -1 if it crashed, was killed or could not start
+    _tree_gone = Signal()       # from the taskkill thread: the process and its children are gone
 
     def __init__(self, program: str | Path, args: Sequence[str], cwd: str | Path | None = None,
                  env: dict[str, str] | None = None, parent: QObject | None = None) -> None:
@@ -45,6 +47,8 @@ class ProcessRunner(QObject):
         self._proc.readyReadStandardOutput.connect(self._read)
         self._proc.finished.connect(self._on_finished)
         self._proc.errorOccurred.connect(self._on_error)
+        self._after_kill: list = []
+        self._tree_gone.connect(self._run_after_kill)
 
     @property
     def running(self) -> bool:
@@ -60,16 +64,42 @@ class ProcessRunner(QObject):
     def write(self, text: str) -> None:
         self._proc.write(text.encode("utf-8"))
 
-    def kill(self) -> None:
-        """Kill the process *and* its children (ffmpeg, deno, ...)."""
+    def kill(self, then=None) -> None:
+        """Kill the process *and* its children (ffmpeg, deno, ...). taskkill takes ~100 ms, so it runs in a thread
+        and the UI never waits for it ("Cancel all" with many jobs); ``then`` is called on the UI thread once the
+        whole tree is gone – the place to delete half-written files, which are locked until then."""
+        if then is not None:
+            self._after_kill.append(then)
         if not self.running:
+            self._run_after_kill()
             return
         self._killed = True
         pid = self._proc.processId()
-        if pid:
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
-                           creationflags=CREATE_NO_WINDOW)
-        self._proc.kill()
+        if not pid:
+            self._proc.kill()
+        # the tree first: killing the parent first would orphan its children (yt-dlp.exe runs its work in a child
+        # process, which then keeps the file it was writing locked)
+
+        def taskkill() -> None:
+            if pid:
+                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
+                               creationflags=CREATE_NO_WINDOW)
+            try:
+                self._tree_gone.emit()
+            except RuntimeError:  # runner already deleted
+                pass
+
+        threading.Thread(target=taskkill, name="taskkill", daemon=True).start()
+
+    def _run_after_kill(self) -> None:
+        if self.running:
+            self._proc.kill()
+        callbacks, self._after_kill = self._after_kill, []
+        for cb in callbacks:
+            try:
+                cb()
+            except Exception:  # noqa: BLE001
+                log.exception("cleanup after kill failed")
 
     # ---------------------------------------------------------------- internals
     def _read(self) -> None:

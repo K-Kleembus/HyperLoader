@@ -18,12 +18,12 @@ def _vorbis_picture(data: bytes):
     return pic
 
 
-def tag_file(path: Path, m: TrackMeta, cover: bytes | None) -> None:
+def tag_file(path: Path, m: TrackMeta, cover: bytes | None, lyrics: str = "") -> None:
     ext = path.suffix.lower()
     track = f"{m.track_no}/{m.track_total}" if m.track_no and m.track_total else str(m.track_no or "")
     if ext == ".mp3":
         from mutagen.id3 import (APIC, ID3, ID3NoHeaderError, TALB, TCON, TDRC, TIT2, TPE1, TPE2, TPOS, TRCK,
-                                 TSRC, WOAS)
+                                 TSRC, USLT, WOAS)
         try:
             tags = ID3(path)
             tags.delete(path)
@@ -40,6 +40,8 @@ def tag_file(path: Path, m: TrackMeta, cover: bytes | None) -> None:
             tags.add(WOAS(url=m.source_url))
         if cover:
             tags.add(APIC(encoding=3, mime=_mime(cover), type=3, desc="Cover", data=cover))
+        if lyrics:
+            tags.add(USLT(encoding=3, lang="XXX", desc="", text=lyrics))
         tags.save(path, v2_version=4)
     elif ext in (".m4a", ".mp4", ".aac"):
         from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
@@ -64,6 +66,8 @@ def tag_file(path: Path, m: TrackMeta, cover: bytes | None) -> None:
             t["\xa9gen"] = [m.genre]
         if m.isrc:
             t["----:com.apple.iTunes:ISRC"] = [MP4FreeForm(m.isrc.encode())]
+        if lyrics:
+            t["\xa9lyr"] = [lyrics]
         if cover:
             fmt = MP4Cover.FORMAT_PNG if _mime(cover) == "image/png" else MP4Cover.FORMAT_JPEG
             t["covr"] = [MP4Cover(cover, imageformat=fmt)]
@@ -83,7 +87,7 @@ def tag_file(path: Path, m: TrackMeta, cover: bytes | None) -> None:
         f["ARTIST"] = m.artists or [m.artist]
         for key, val in (("ALBUM", m.album), ("ALBUMARTIST", m.album_artist), ("TRACKNUMBER", str(m.track_no or "")),
                          ("TRACKTOTAL", str(m.track_total or "")), ("DISCNUMBER", str(m.disc_no or "")),
-                         ("DATE", m.date), ("ISRC", m.isrc), ("GENRE", m.genre)):
+                         ("DATE", m.date), ("ISRC", m.isrc), ("GENRE", m.genre), ("LYRICS", lyrics)):
             if val:
                 f[key] = val
         if cover:

@@ -96,6 +96,14 @@ ACCENT_PINK_YELLOW = Accent("#EE5A9C", "#F5C24F", on_accent="#1C1C1C")
 ACCENT_GREEN = Accent("#1ED760", "#7AD66B", on_accent="#121212")
 ACCENT_APPLE_MUSIC = Accent("#FA233B", "#FB5C74")      # the Apple Music app icon
 ACCENT_TIKTOK = Accent("#FE2C55", "#25F4EE", mid="#9D4EDD")  # TikTok's neon pink and cyan
+ACCENT_INSTAGRAM = Accent("#D62976", "#FA7E1E", mid="#E9465B")
+ACCENT_X = Accent("#1D9BF0", "#6CC2F7")
+ACCENT_TWITCH = Accent("#9146FF", "#B98CFF")
+ACCENT_REDDIT = Accent("#FF4500", "#FF8717")
+ACCENT_FACEBOOK = Accent("#0866FF", "#4D93FF")
+ACCENT_SOUNDCLOUD = Accent("#FF5500", "#FF8C1A")
+ACCENT_BANDCAMP = Accent("#3F8C9E", "#62B3C4")
+ACCENT_WEB = Accent("#2E9E8F", "#4ACFA0")  # any other site
 
 
 def with_alpha(color: str, alpha: int) -> str:
@@ -200,6 +208,8 @@ QCheckBox {{ spacing: 10px; background: transparent; min-height: {CONTROL_H}px; 
 QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_STRONG}; background: {SURFACE_2}; }}
 QCheckBox::indicator:hover {{ border-color: {a.start}; }}
 QCheckBox::indicator:checked {{ background: {brush}; border-color: transparent; image: url({_check_icon(a.on_accent)}); }}
+QListWidget::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_STRONG}; background: {SURFACE_2}; }}
+QListWidget::indicator:checked {{ background: {brush}; border-color: transparent; image: url({_check_icon(a.on_accent)}); }}
 
 /* ---------- progress ---------- */
 QProgressBar {{ background: {SURFACE_2}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; color: transparent; }}

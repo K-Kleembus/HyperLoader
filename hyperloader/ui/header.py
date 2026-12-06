@@ -1,7 +1,7 @@
 """Top bar: logo, one tab per module, settings button and the accent line."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QWidget
 
@@ -16,20 +16,37 @@ class TabButton(QAbstractButton):
         self.mid, self.title, self.icon_name, self.accent = mid, title, icon_name, accent
         self.icon_only = icon_only
         self.badge = 0
+        self.shortcut = ""
         self._hover = False
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(title if icon_only else "")
+        self._tip()
         self.font_ = QFont("Segoe UI Variable Text", 10)
         self.font_.setWeight(QFont.DemiBold)
         self._resize()
 
+    def set_shortcut(self, keys: str) -> None:
+        self.shortcut = keys
+        self._tip()
+
+    def _tip(self) -> None:
+        if self.shortcut:
+            self.setToolTip(f"{self.title} ({self.shortcut})")
+        else:
+            self.setToolTip(self.title if self.icon_only else "")
+
+    def full_width(self) -> int:
+        return 44 + QFontMetrics(self.font_).horizontalAdvance(self.title) + 16
+
     def _resize(self) -> None:
-        if self.icon_only:
-            self.setFixedSize(44, 46)
-            return
-        text_w = QFontMetrics(self.font_).horizontalAdvance(self.title)
-        self.setFixedSize(44 + text_w + 16, 46)
+        self.setFixedSize(44 if self.icon_only else self.full_width(), 46)
+
+    def set_icon_only(self, on: bool) -> None:
+        if on != self.icon_only:
+            self.icon_only = on
+            self._tip()
+            self._resize()
+            self.update()
 
     def set_badge(self, n: int) -> None:
         """Something is going on in this tab (running jobs, updates): a small dot, no number."""
@@ -155,9 +172,12 @@ class AccentLine(QWidget):
 
 
 class Logo(QWidget):
+    FULL_W, COMPACT_W = 180, 40
+
     def __init__(self) -> None:
         super().__init__()
-        self.setFixedSize(180, 46)
+        self.compact = False
+        self.setFixedSize(self.FULL_W, 46)
         self.accent = T.theme.shown
         T.theme.accent_frame.connect(self._set)
 
@@ -165,11 +185,20 @@ class Logo(QWidget):
         self.accent = a
         self.update()
 
+    def set_compact(self, on: bool) -> None:
+        """Only the icon, when the tab bar needs the room."""
+        if on != self.compact:
+            self.compact = on
+            self.setFixedWidth(self.COMPACT_W if on else self.FULL_W)
+            self.update()
+
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         pm = app_icon_pixmap(56, self.accent.start, self.accent.stop, self.accent.mid)
         p.drawPixmap(QRectF(4, 10, 26, 26), pm, QRectF(pm.rect()))
+        if self.compact:
+            return
         f = QFont("Segoe UI Variable Display", 12)
         f.setWeight(QFont.Bold)
         p.setFont(f)
@@ -179,6 +208,7 @@ class Logo(QWidget):
 
 class Header(QWidget):
     tab_clicked = Signal(str)
+    tab_menu = Signal(str, QPoint)  # right-click on a tab: module id, global position
 
     def __init__(self) -> None:
         super().__init__()
@@ -189,27 +219,74 @@ class Header(QWidget):
         self.lay = QHBoxLayout(self)
         self.lay.setContentsMargins(14, 4, 12, 4)
         self.lay.setSpacing(2)
-        self.lay.addWidget(Logo())
+        self.logo = Logo()
+        self.lay.addWidget(self.logo)
         self.lay.addSpacing(18)
         self.tab_lay = QHBoxLayout()
         self.tab_lay.setSpacing(2)
         self.lay.addLayout(self.tab_lay)
         self.lay.addStretch(1)
         self.right_lay = QHBoxLayout()
+        self.right_lay.setSpacing(6)
         self.lay.addLayout(self.right_lay)
+        self._extras: list[QWidget] = []
         self.indicator = TabIndicator(self)
         self.indicator.lower()  # under the tabs' icons and text
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
         self.indicator.setGeometry(self.rect())
+        self._fit()
 
     def add_tab(self, mid: str, title: str, icon_name: str, accent, right: bool = False) -> TabButton:
         b = TabButton(mid, title, icon_name, accent, icon_only=right)
         b.clicked.connect(lambda: self.tab_clicked.emit(mid))
+        b.setContextMenuPolicy(Qt.CustomContextMenu)
+        b.customContextMenuRequested.connect(lambda pos: self.tab_menu.emit(mid, b.mapToGlobal(pos)))
         (self.right_lay if right else self.tab_lay).addWidget(b)
         self.tabs[mid] = b
         return b
+
+    def add_right_widget(self, w: QWidget) -> None:
+        """A button left of the right-hand tabs (e.g. "when all tasks are done"); counted when the tabs are fitted."""
+        self.right_lay.insertWidget(0, w, 0, Qt.AlignVCenter)
+        self._extras.append(w)
+
+    def _left_tabs(self) -> list[TabButton]:
+        return [b for b in self.tabs.values() if self.tab_lay.indexOf(b) >= 0]
+
+    def clear_tabs(self) -> None:
+        """Remove the left tabs (the right-hand ones, e.g. settings, stay)."""
+        for b in self._left_tabs():
+            self.tab_lay.removeWidget(b)
+            del self.tabs[b.mid]
+            b.hide()
+            b.deleteLater()
+        if self.indicator.tab not in self.tabs.values():
+            self.indicator.tab = None
+
+    def tabs_changed(self) -> None:
+        """Call after adding/removing tabs."""
+        self._fit()
+
+    def _fit(self) -> None:
+        """Names next to the icons while they fit; icons only (name as tooltip) when the bar gets too full."""
+        left = self._left_tabs()
+        if not left:
+            return
+        m = self.lay.contentsMargins()
+        right = sum(b.width() for b in self.tabs.values() if b not in left)
+        right += sum(w.width() + self.right_lay.spacing() for w in self._extras if not w.isHidden())
+        free = self.width() - m.left() - m.right() - 18 - right - 4 * self.lay.spacing()  # minus the logo
+        gaps = self.tab_lay.spacing() * (len(left) - 1)
+        need = sum(b.full_width() for b in left) + gaps
+        compact = need > free - Logo.FULL_W
+        # step 1: icons only; step 2 (lots of pinned tools, small window): the logo drops its name too
+        self.logo.set_compact(compact and 44 * len(left) + gaps > free - Logo.FULL_W)
+        for b in left:
+            b.set_icon_only(compact)
+        self.lay.activate()  # tab geometry is final now, so the indicator lands on the right spot
+        self.indicator.update()
 
     def set_current(self, mid: str, animate: bool = True) -> None:
         for k, b in self.tabs.items():

@@ -31,7 +31,8 @@ class ToolModule(QObject):
     icon: str = "puzzle"         # glyph name from core.icons
     accent: Accent = ACCENT_BLUE
     description: str = ""
-    show_in_tabs: bool = True
+    show_in_tabs: bool = True    # False: not a tool (settings); everything else is listed under "More"
+    category: str = "tools"      # section under "More": "video", "music" or "tools"
 
     def __init__(self, ctx: "AppContext") -> None:
         super().__init__()
@@ -61,6 +62,24 @@ class ToolModule(QObject):
     def receive_text(self, text: str) -> bool:
         """Handle a command-line argument / pasted text (e.g. a URL). Return True if handled."""
         return False
+
+    def offer_link(self, url: str) -> bool:
+        """A link from the browser/another app: fill it in (never start it) and return True if it belongs here."""
+        return False
+
+    def claims_url(self, url: str) -> bool:
+        """This tab is the place for this link (the "Other sites" tab leaves such links alone)."""
+        return False
+
+    supports_sync = False  # links can be kept in sync (core/sync.py)
+
+    def sync_item(self, item: dict) -> None:
+        """Download what's new for one synced link."""
+
+    def sync_all(self) -> None:
+        from . import sync
+        for it in sync.items(self.id):
+            self.sync_item(it)
 
     def on_activated(self) -> None:
         """Tab became visible."""

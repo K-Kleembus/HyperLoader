@@ -106,7 +106,18 @@ def _downloads_dir() -> Path:
         return Path.home() / "Downloads"
 
 
-OUTPUT_DIR = _downloads_dir() / "HyperLoader" if INSTALLED else APP_DIR / "Output"  # default target
+# Where everything is saved: one folder, every tab has its subfolder in it (Settings › General › Folders).
+# Installed copies: a folder of its own in the user folder (C:\Users\<name>\HyperLoader) – easy to find, unlike
+# Downloads, which Explorer often groups by date. Portable copies keep everything together in Output\.
+OUTPUT_KEY = "general.output_dir"
+DEFAULT_OUTPUT_DIR = Path.home() / "HyperLoader" if INSTALLED else APP_DIR / "Output"
+OLD_INSTALLED_OUTPUT = _downloads_dir() / "HyperLoader"  # installed copies up to 1.5.x saved here
+
+
+def output_root() -> Path:
+    """The output folder as set in the settings (default: ``DEFAULT_OUTPUT_DIR``)."""
+    from .settings import settings  # late import: settings needs this module first
+    return settings.get_path(OUTPUT_KEY) or DEFAULT_OUTPUT_DIR
 
 
 def update_uninstall_entry(version: str) -> None:

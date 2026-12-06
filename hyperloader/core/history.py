@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
+import urllib.parse
 from dataclasses import asdict, dataclass, field
 
 from PySide6.QtCore import QObject, Signal
@@ -23,6 +25,8 @@ class HistoryEntry:
     outputs: list[str] = field(default_factory=list)  # portable paths
     log: str = ""
     time: float = 0.0
+    source: str = ""   # normalized link (url_key) of what was downloaded, "" for local files
+    variant: str = ""  # e.g. "video" / "audio": the same link as audio is something new
 
     def output_paths(self):
         return [p for p in (from_portable(o) for o in self.outputs) if p]
@@ -45,9 +49,20 @@ class History(QObject):
         self.entries.insert(0, HistoryEntry(
             module_id=job.module_id, title=job.title, state=job.state.value, detail=job.detail,
             outputs=[to_portable(o) for o in job.outputs], log=to_portable(job.log.path), time=time.time(),
+            source=getattr(job, "source", ""), variant=getattr(job, "variant", ""),
         ))
         del self.entries[MAX_ENTRIES:]
         self._save()
+
+    def find(self, source: str, variant: str) -> HistoryEntry | None:
+        """The last successful download of this link (same variant) whose files still exist."""
+        if not source:
+            return None
+        for e in self.entries:
+            if (e.source == source and e.variant == variant and e.state == "done"
+                    and any(p.exists() for p in e.output_paths())):
+                return e
+        return None
 
     def clear(self) -> None:
         self.entries.clear()
@@ -63,3 +78,33 @@ class History(QObject):
 
 
 history = History()
+
+_YT_ID = re.compile(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})", re.I)
+_TRACKING = re.compile(r"^(utm_\w+|si|feature|igsh|igshid|fbclid|gclid|ref|ref_src|s|t|pp|is_from_webapp|sender_device)$", re.I)
+
+
+def url_key(url: str) -> str:
+    """Same thing, same key: drops tracking parameters, "www.", "m." and trailing slashes;
+    every way of writing a YouTube video link becomes "youtube:<id>"."""
+    url = url.strip()
+    m = _YT_ID.search(url)
+    if m and "list=" not in url:
+        return "youtube:" + m.group(1)
+    try:
+        u = urllib.parse.urlsplit(url if "://" in url else "https://" + url)
+    except ValueError:
+        return url
+    host = re.sub(r"^(www|m|mobile)\.", "", u.hostname or "")
+    query = urllib.parse.urlencode(sorted((k, v) for k, v in urllib.parse.parse_qsl(u.query) if not _TRACKING.match(k)))
+    return f"{host}{u.path.rstrip('/')}" + (f"?{query}" if query else "")
+
+
+def ago(ts: float) -> str:
+    d = time.time() - ts
+    if d < 60:
+        return "just now"
+    if d < 3600:
+        return f"{int(d // 60)} min ago"
+    if d < 86400:
+        return f"{int(d // 3600)} h ago"
+    return time.strftime("%d.%m.%Y", time.localtime(ts))

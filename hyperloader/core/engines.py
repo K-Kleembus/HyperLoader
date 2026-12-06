@@ -65,9 +65,18 @@ class PythonEngine(Component):
         return self.root / ".ready"
 
     def managed_python(self) -> Path | None:
-        if not self.ready_marker.exists():
+        # asked often on the UI thread (home page, Settings › Updates): look in the folder only when the ready
+        # marker changed (installed, updated or removed)
+        try:
+            stamp = self.ready_marker.stat().st_mtime_ns
+        except OSError:
             return None
-        return next(iter(sorted(self.root.glob("cpython-*.*.*/python.exe"))), None)
+        cached = getattr(self, "_py_cache", None)
+        if cached and cached[0] == stamp and cached[1] and cached[1].is_file():
+            return cached[1]
+        py = next(iter(sorted(self.root.glob("cpython-*.*.*/python.exe"))), None)
+        self._py_cache = (stamp, py)
+        return py
 
     def custom_python(self) -> Path | None:
         if not self.custom_python_key:

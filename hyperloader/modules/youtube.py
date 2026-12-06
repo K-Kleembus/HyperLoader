@@ -7,6 +7,7 @@ class YouTubeModule(YtDlpModule):
     title = "YouTube"
     icon = "youtube"
     accent = ACCENT_RED
+    category = "video"
     description = "Download videos and music from YouTube as MP4 or MP3."
     url_regex = r"(youtube\.com/|youtu\.be/|music\.youtube\.com/)"
     url_placeholder = "www.youtube.com/watch?v=…"

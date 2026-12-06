@@ -22,12 +22,15 @@ class _Runnable(QRunnable):
 
     def run(self) -> None:
         try:
-            result = self.fn()
-        except Exception as e:  # noqa: BLE001
-            log.exception("background task failed")
-            self.sig.error.emit(e)
-        else:
-            self.sig.done.emit(result)
+            try:
+                result = self.fn()
+            except Exception as e:  # noqa: BLE001
+                log.exception("background task failed")
+                self.sig.error.emit(e)
+            else:
+                self.sig.done.emit(result)
+        except RuntimeError:  # the app is closing: nobody is listening anymore
+            pass
 
 
 def run_in_thread(fn: Callable[[], Any], on_done: Callable[[Any], None] | None = None,

@@ -1,34 +1,69 @@
-"""Settings tab: auto-generated forms for every module + components and about."""
+"""Settings tab: General, Tab bar, Updates, About, then the settings of each tool (pinned ones listed, the rest under
+"More tools") – forms are generated from the modules' fields."""
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
     QSpinBox, QStackedWidget, QWidget,
 )
 
+from ..core import integration, sync, tabs
 from ..core import theme as T
 from ..core.components import AppComponent
 from ..core.icons import icon
 from ..core.module import ToolModule
-from ..core.paths import APP_DIR, DATA_DIR, LOG_DIR, open_in_explorer
+from ..core.paths import APP_DIR, DATA_DIR, DEFAULT_OUTPUT_DIR, LOG_DIR, OUTPUT_KEY, open_in_explorer
 from ..core.settings import Field
 from ..core.theme import ACCENT_BLUE
 from ..ui.component_progress import ComponentProgress
 from ..ui.job_list import open_log
-from ..ui.widgets import Card, PathPicker, button, hbox, icon_button, label, page_container, retain_size, scroll, vbox
+from ..ui.tab_bar_editor import SECTIONS as TOOL_SECTIONS, TabBarEditor
+from ..ui.widgets import (
+    Card, ClickableCard, GlyphLabel, IconTile, PathPicker, button, hbox, icon_button, label, page_container, retain_size,
+    scroll, vbox,
+)
 from ..version import APP_NAME, VERSION
 
-GENERAL_FIELDS = [
-    Field("general.start_tab", "Open on start", "choice", "home", section="App",
-          choices=[("Home", "home"), ("YouTube", "youtube"), ("TikTok", "tiktok"), ("Spotify", "spotify"),
-                   ("Apple Music", "applemusic"), ("Instrumentler", "instrumentler"), ("Last used tab", "last")]),
-    Field("general.confirm_close", "Warn on close", "bool", True, section="App",
-          help="Ask before quitting while downloads are still running."),
-    Field("general.notifications", "Notifications", "choice", "smart", section="App",
-          choices=[("In the app + Windows when in background", "smart"), ("In the app only", "app"), ("Off", "off")]),
-    Field("general.log_days", "Keep logs for", "int", 30, minimum=1, maximum=365, section="Logs", unit="day"),
+
+def general_fields(modules) -> list[Field]:
+    starts = [("Home", "home"), *[(m.title, m.id) for m in tabs.tools(modules)], ("Last used tab", "last")]
+    return [
+        Field("general.start_tab", "Open on start", "choice", "home", section="App", choices=starts),
+        Field("general.confirm_close", "Warn on close", "bool", True, section="App",
+              help="Ask before quitting while downloads are still running."),
+        Field("general.sync_on_start", "Sync on start", "bool", True, section="App",
+              help="Download what's new in synced playlists, channels and profiles when HyperLoader starts."),
+        Field("general.warn_duplicates", "Spot repeat downloads", "bool", True, section="App",
+              help="When a video was already downloaded the same way and the file still exists, "
+                   "ask first instead of downloading it twice."),
+        Field("general.notifications", "Notifications", "choice", "smart", section="App",
+              choices=[("In the app + Windows when in background", "smart"), ("In the app only", "app"), ("Off", "off")]),
+        Field("general.log_days", "Keep logs for", "int", 30, minimum=1, maximum=365, section="Logs", unit="day"),
+    ]
+
+
+# top of the "Folders" card: every tab's default folder is a subfolder of this one
+OUTPUT_FIELD = Field(OUTPUT_KEY, "Output folder", "folder", section="Folders",
+                     default_factory=lambda: str(DEFAULT_OUTPUT_DIR))
+
+
+def tab_folder_fields(modules) -> list[tuple["ToolModule", Field]]:
+    """The save folders of all tabs (AI model folders are not output)."""
+    return [(m, f) for m in modules if m.id != "settings" for f in m.settings_fields()
+            if f.kind == "folder" and "model" not in f.key]
+
+
+# "Windows integration" card on the General page (applied by app.py when they change)
+INTEGRATION_FIELDS = [
+    Field(integration.PROTOCOL_KEY, "Links from the browser", "bool", False, section="Windows integration",
+          help="Lets your browser hand links to HyperLoader. They are only filled in – you pick Video or Audio "
+               "and click Download."),
+    Field(integration.SEND_TO_KEY, "“Send to” menu", "bool", False, section="Windows integration",
+          help="Right-click files in Explorer › Send to › HyperLoader."),
 ]
+
 
 # shown on the "Updates" page under the component cards
 UPDATE_FIELDS = [
@@ -110,6 +145,10 @@ class FieldEditor(QWidget):
         s.changed.connect(self._on_changed)
 
     def _on_changed(self, key, _v) -> None:
+        follows = self.f.kind == "folder" and key != self.f.key and self.ctx.settings.is_default(self.f.key)
+        if key == OUTPUT_KEY and follows:  # a default folder inside the output folder moved along
+            p = self.ctx.settings.get_path(self.f.key)
+            self.editor.set_text(str(p) if p else "")
         if key == self.f.key:
             try:
                 self.reset_btn.setVisible(not self.ctx.settings.is_default(key))
@@ -131,6 +170,49 @@ class FieldEditor(QWidget):
             w.set_text(str(p) if p else "")
         else:
             w.setText(str(v or ""))
+
+
+class TabFolders(QWidget):
+    """Which tabs save somewhere else than the output folder – and one click to bring them all back."""
+
+    def __init__(self, ctx) -> None:
+        super().__init__()
+        self.ctx = ctx
+        self.text = label("", "muted", wrap=True)
+        self.btn = button("Use the output folder everywhere", "retry", on_click=self._reset)
+        lay = hbox(self.text, self.btn, spacing=T.GAP)
+        lay.setStretch(0, 1)
+        self.setLayout(lay)
+        ctx.settings.changed.connect(self._on_setting)
+        self.refresh()
+
+    def custom(self) -> list[tuple[str, str]]:
+        """(key, "YouTube (video)") of every tab folder that was set by hand."""
+        out = []
+        for m, f in tab_folder_fields(self.ctx.modules):
+            if not self.ctx.settings.is_default(f.key):
+                kind = f.label.replace(" folder", "").lower()
+                out.append((f.key, m.title + (f" ({kind})" if f.label not in ("Folder", "Output folder") else "")))
+        return out
+
+    def _on_setting(self, key: str, _v) -> None:
+        if key.endswith(("_dir", ".dir")):
+            self.refresh()
+
+    def refresh(self) -> None:
+        own = self.custom()
+        self.text.setText("Own folder: " + ", ".join(n for _, n in own) if own
+                          else "All tabs save into the output folder.")
+        self.btn.setVisible(bool(own))
+
+    def _reset(self) -> None:
+        own = self.custom()
+        names = "\n".join(f"• {n}" for _, n in own)
+        if QMessageBox.question(self, "Use the output folder everywhere",
+                                f"These tabs save into the output folder again:\n\n{names}\n\n"
+                                "Files that are already there stay where they are.") == QMessageBox.Yes:
+            for key, _ in own:
+                self.ctx.settings.reset(key)
 
 
 def form_card(title: str, rows: list[tuple[str, QWidget, str]]) -> Card:
@@ -183,7 +265,14 @@ class SettingsModule(ToolModule):
     show_in_tabs = False
 
     def settings_fields(self) -> list[Field]:
-        return GENERAL_FIELDS + UPDATE_FIELDS
+        self.general = general_fields(self.ctx.modules)
+        return self.general + [OUTPUT_FIELD] + INTEGRATION_FIELDS + UPDATE_FIELDS + [tabs.FIELD, sync.FIELD]
+
+    # Navigation: the app's own pages first (fixed places), then the tools – only the ones in the tab bar, in the same
+    # order, plus one "More tools" entry for the rest (same split as the tab bar and its "More" tab).
+    FIXED_SECTIONS = [("general", "General", "settings"), ("tabbar", "Tab bar", "pin"),
+                      ("components", "Updates", "package"), ("about", "About", "info")]
+    MORE_TOOLS = "more-tools"
 
     def build_page(self) -> QWidget:
         page, lay = page_container(margins=(0, 0, 0, 0), spacing=0)
@@ -200,40 +289,180 @@ class SettingsModule(ToolModule):
         self.stack = QStackedWidget()
         row.addWidget(self.nav)
         row.addWidget(self.stack, 1)
-        self.sections: dict[str, int] = {}
 
-        self._add("general", "General", "settings", self._general_page())
-        for m in self.ctx.modules:
-            if m is not self and m.settings_fields():
-                self._add(m.id, m.title, m.icon, self._wrap(m.title, build_form(self.ctx, m.settings_fields())))
-        self._add("components", "Updates", "package", self._components_page())
-        self._add("about", "About", "info", self._about_page())
-        self.nav.currentRowChanged.connect(self.stack.setCurrentIndex)
-        self.nav.setCurrentRow(0)
+        self.tool_modules = {m.id: m for m in self.ctx.modules if m is not self and m.settings_fields()}
+        self.pages: dict[str, QWidget] = {}         # built on first visit: opening Settings stays fast
+        self.back_buttons: dict[str, QWidget] = {}  # "‹ More tools" on pages of tools that aren't pinned
+        self.current = "general"
+        self._fill_nav()
+        self.nav.currentItemChanged.connect(self._on_nav)
+        self.ctx.settings.changed.connect(self._on_setting)
+        self._open("general")
         return page
 
-    def _add(self, sid: str, title: str, ic: str, w: QWidget) -> None:
+    # ---------------------------------------------------------------- navigation
+    def _nav_tools(self) -> tuple[list[ToolModule], list[ToolModule]]:
+        """(tools with settings in the tab bar – in its order, the other tools with settings – catalog order)"""
+        pinned = [m for m in tabs.pinned(self.ctx.modules) if m.id in self.tool_modules]
+        listed = {m.id for m in tabs.tools(self.ctx.modules)}
+        pinned += [m for m in self.tool_modules.values() if m.id not in listed]  # not pinnable: always listed
+        rest = [m for m in self.tool_modules.values() if m not in pinned]
+        return pinned, rest
+
+    def _fill_nav(self) -> None:
+        self.nav.blockSignals(True)
+        self.nav.clear()
+        for sid, title, ic in self.FIXED_SECTIONS:
+            self._nav_item(sid, title, ic)
+        pinned, rest = self._nav_tools()
+        head = QListWidgetItem("TOOLS")
+        head.setFlags(Qt.NoItemFlags)  # a heading: not selectable, skipped by the arrow keys
+        f = head.font()
+        f.setPointSizeF(f.pointSizeF() * 0.8)
+        f.setBold(True)
+        f.setLetterSpacing(f.SpacingType.PercentageSpacing, 110)
+        head.setFont(f)
+        head.setForeground(QColor(T.TEXT_FAINT))
+        self.nav.addItem(head)
+        for m in pinned:
+            self._nav_item(m.id, m.title, m.icon)
+        if rest:
+            self._nav_item(self.MORE_TOOLS, "More tools", "apps")
+        self._select_nav()
+        self.nav.blockSignals(False)
+
+    def _nav_item(self, sid: str, title: str, ic: str) -> None:
         it = QListWidgetItem(icon(ic, T.TEXT_MUTED, 36), "  " + title)
+        it.setData(Qt.UserRole, sid)
         self.nav.addItem(it)
-        self.sections[sid] = self.stack.addWidget(w)
+
+    def _nav_id(self, sid: str) -> str:
+        """The navigation entry a page belongs to: tools that aren't pinned live under "More tools"."""
+        if sid in self.tool_modules and sid not in {m.id for m in self._nav_tools()[0]}:
+            return self.MORE_TOOLS
+        return sid
+
+    def _select_nav(self) -> None:
+        want = self._nav_id(self.current)
+        for i in range(self.nav.count()):
+            if self.nav.item(i).data(Qt.UserRole) == want:
+                blocked = self.nav.blockSignals(True)
+                self.nav.setCurrentRow(i)
+                self.nav.blockSignals(blocked)
+                return
+
+    def _on_nav(self, item: QListWidgetItem | None, _prev=None) -> None:
+        if item is not None and item.data(Qt.UserRole):
+            self._open(item.data(Qt.UserRole))
+
+    def _open(self, sid: str) -> None:
+        w = self.pages.get(sid)
+        if w is None:
+            w = self._build_section(sid)
+            if w is None:
+                return
+            self.pages[sid] = w
+            self.stack.addWidget(w)
+        self.current = sid
+        if sid in self.back_buttons:
+            self.back_buttons[sid].setVisible(self._nav_id(sid) == self.MORE_TOOLS)
+        self.stack.setCurrentWidget(w)
+        self._select_nav()
+
+    def _build_section(self, sid: str) -> QWidget | None:
+        builders = {"general": self._general_page, "tabbar": self._tabbar_page, "components": self._components_page,
+                    "about": self._about_page, self.MORE_TOOLS: self._more_tools_page}
+        if sid in builders:
+            return builders[sid]()
+        m = self.tool_modules.get(sid)
+        return self._tool_page(m) if m else None
+
+    def _on_setting(self, key: str, _v) -> None:
+        if key != tabs.KEY:
+            return
+        try:
+            self._fill_nav()
+        except RuntimeError:  # app closing
+            return
+        old = self.pages.pop(self.MORE_TOOLS, None)  # its list of tools changed: rebuild on the next visit
+        if old is not None:
+            if self.current == self.MORE_TOOLS:
+                self.stack.removeWidget(old)
+                old.deleteLater()
+                if self._nav_tools()[1]:
+                    self._open(self.MORE_TOOLS)
+                else:  # everything pinned now: nothing left to show here
+                    self._open("tabbar")
+            else:
+                self.stack.removeWidget(old)
+                old.deleteLater()
+        if self.current in self.back_buttons:
+            self.back_buttons[self.current].setVisible(self._nav_id(self.current) == self.MORE_TOOLS)
 
     def show_section(self, sid: str) -> None:
         self.page()
-        if sid in self.sections:
-            self.nav.setCurrentRow(self.sections[sid])
+        self._open(sid)
 
-    def _wrap(self, title: str, body: QWidget, extra: QWidget | None = None) -> QWidget:
+    def _wrap(self, title: str, body: QWidget, extra: QWidget | None = None, back: QWidget | None = None) -> QWidget:
         inner, lay = page_container(spacing=18)
         head = hbox(label(title, "h1"), "stretch", extra)
         head.setAlignment(Qt.AlignVCenter)
-        lay.addLayout(head)
+        if back is not None:  # breadcrumb right above the title: where this page sits, one click back up
+            lay.addLayout(vbox(hbox(back, "stretch"), head, spacing=2))
+        else:
+            lay.addLayout(head)
         lay.addWidget(body, 1)
         return scroll(inner)
 
+    # ---------------------------------------------------------------- tab bar and tools
+    def _tabbar_page(self) -> QWidget:
+        return self._wrap("Tab bar", TabBarEditor(self.ctx))
+
+    def _tool_page(self, m: ToolModule) -> QWidget:
+        back = button("More tools", "back", kind="ghost", on_click=lambda: self._open(self.MORE_TOOLS))
+        self.back_buttons[m.id] = back
+        open_btn = button(f"Open {m.title}", "open", kind="ghost", on_click=lambda: self.ctx.navigate.emit(m.id))
+        return self._wrap(m.title, build_form(self.ctx, m.settings_fields()), open_btn, back=back)
+
+    def _more_tools_page(self) -> QWidget:
+        host = QWidget()
+        host.setObjectName("Transparent")
+        lay = vbox(spacing=T.GAP)
+        host.setLayout(lay)
+        lay.addWidget(label("Settings of the tools that aren't in the tab bar. Pinned tools have an entry of "
+                            "their own on the left.", "muted", wrap=True))
+        rest = self._nav_tools()[1]
+        for cat, title in TOOL_SECTIONS:
+            items = [m for m in rest if m.category == cat]
+            if not items:
+                continue
+            lay.addSpacing(8)
+            lay.addWidget(label(title, "h3"))
+            for m in items:
+                lay.addWidget(self._tool_row(m))
+        lay.addStretch(1)
+        edit = button("Edit tab bar", "pin", kind="ghost", on_click=lambda: self._open("tabbar"))
+        return self._wrap("More tools", host, edit)
+
+    def _tool_row(self, m: ToolModule) -> QWidget:
+        card = ClickableCard(padding=16, spacing=0)
+        card.setToolTip(f"Settings for {m.title}")
+        desc = label(m.description, "muted", wrap=True)
+        text = vbox(label(m.title, "h3"), desc, spacing=2)
+        row = hbox(IconTile(m.icon, 36, m.accent), text, GlyphLabel("chevron_right", 16, T.TEXT_FAINT), spacing=14)
+        row.setStretch(1, 1)
+        row.setAlignment(Qt.AlignVCenter)
+        card.add(row)
+        card.clicked.connect(lambda: self._open(m.id))
+        return card
+
     # ---------------------------------------------------------------- general
     def _general_page(self) -> QWidget:
-        body = build_form(self.ctx, GENERAL_FIELDS)
+        body = build_form(self.ctx, self.general)
         folders = form_card("Folders", [
+            ("Output folder", FieldEditor(self.ctx, OUTPUT_FIELD),
+             "Every tab saves into a folder of its own in here (e.g. “YouTube Video”, “Spotify”)."),
+            ("Tab folders", TabFolders(self.ctx), ""),
             ("App folder", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(APP_DIR))), ""),
             ("Settings & history", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(DATA_DIR)),
                                                button("Clear history", "clear", on_click=self._clear_history)),
@@ -241,8 +470,32 @@ class SettingsModule(ToolModule):
             ("Logs", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(LOG_DIR))),
              "Every task writes its own log file, plus the app log hyperloader.log."),
         ])
-        body.layout().insertWidget(body.layout().count() - 1, folders)
+        body.layout().insertWidget(1, folders)  # right under "App": where things are saved is asked most
+        body.layout().insertWidget(body.layout().count() - 1, self._integration_card())
         return self._wrap("General", body)
+
+    def _integration_card(self) -> Card:
+        browser, send_to = INTEGRATION_FIELDS
+        self.copy_btn = button("Copy address", "copy", on_click=self._copy_bookmarklet)
+        card = form_card("Windows integration", [
+            (browser.label, FieldEditor(self.ctx, browser), browser.help),
+            ("Bookmark button", hbox_widget(self.copy_btn),
+             "Add a bookmark in your browser and paste this as its address (URL). Clicking it sends the page "
+             "you're on to HyperLoader."),
+            (send_to.label, FieldEditor(self.ctx, send_to), send_to.help),
+        ])
+        self.ctx.settings.changed.connect(self._on_integration)
+        self._on_integration(browser.key, self.ctx.settings.get(browser.key))
+        return card
+
+    def _on_integration(self, key: str, value) -> None:
+        if key == integration.PROTOCOL_KEY:
+            self.copy_btn.setEnabled(bool(value))
+            self.copy_btn.setToolTip("" if value else "Switch on “Links from the browser” first")
+
+    def _copy_bookmarklet(self) -> None:
+        QGuiApplication.clipboard().setText(integration.BOOKMARKLET)
+        self.ctx.notify.emit("Bookmark address copied", "Paste it as the address of a new bookmark.", "success")
 
     def _clear_history(self) -> None:
         if QMessageBox.question(self.page(), "Clear history",
@@ -292,7 +545,7 @@ class SettingsModule(ToolModule):
             elif c.update_available:
                 status, role = f"Update: {c.installed_version} → {c.latest_version}", "accent"
             else:
-                status, role = f"{c.installed_version or '?'}" + (" · up to date" if c.checked and c.latest_version else ""), "success"
+                status, role = (c.installed_version or "Installed") + (" · up to date" if c.checked and c.latest_version else ""), "success"
 
             actions = QWidget()
             actions.setObjectName("Transparent")

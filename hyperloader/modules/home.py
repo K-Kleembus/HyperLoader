@@ -1,22 +1,20 @@
 """Start page: module overview, component status and recent activity."""
 from __future__ import annotations
 
-import time
-
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QFont, QPen
-from PySide6.QtWidgets import QFrame, QGridLayout, QWidget
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
+from PySide6.QtWidgets import QFrame, QGridLayout, QLineEdit, QWidget
 
+from ..core import tabs
 from ..core import theme as T
+from ..core.history import ago
 from ..core.jobs import JobState
 from ..core.module import ToolModule
 from ..core.paths import open_file, open_in_explorer, from_portable
 from ..core.theme import ACCENT_BLUE
 from ..ui.component_progress import ComponentProgress
-from ..ui.widgets import (
-    IconTile, Banner, Card, ClickableCard, GlyphLabel, hbox, icon_button, label,
-    page_container, scroll, vbox,
-)
+from ..ui.tool_tile import ToolTile
+from ..ui.widgets import Banner, Card, GlyphLabel, button, hbox, icon_button, label, page_container, scroll, vbox
 from ..version import VERSION
 
 
@@ -44,17 +42,6 @@ class GradientTitle(QWidget):
         pen.setBrush(g)
         p.setPen(pen)
         p.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, self.text)
-
-
-def ago(ts: float) -> str:
-    d = time.time() - ts
-    if d < 60:
-        return "just now"
-    if d < 3600:
-        return f"{int(d // 60)} min ago"
-    if d < 86400:
-        return f"{int(d // 3600)} h ago"
-    return time.strftime("%d.%m.%Y", time.localtime(ts))
 
 
 class RecentRow(QFrame):
@@ -87,31 +74,31 @@ class HomeModule(ToolModule):
         lay.addWidget(label("Your download toolbox.",
                             "muted", wrap=True))
 
+        # one place for any link: it opens in the right tab, filled in (Download and options stay there)
+        self.link_edit = QLineEdit()
+        self.link_edit.setPlaceholderText("Paste a link from YouTube, Spotify, TikTok, Instagram … – it opens in "
+                                          "the right tab")
+        self.link_edit.setClearButtonEnabled(True)
+        self.link_edit.returnPressed.connect(self._open_link)
+        link_bar = Card(padding=14, spacing=0).add(hbox(
+            self.link_edit,
+            button("Paste", "paste", tooltip="Paste from the clipboard and open (Ctrl+V anywhere does the same)",
+                   on_click=self._paste_link),
+            button("Open", "open", kind="primary", on_click=self._open_link), spacing=T.GAP))
+        lay.addWidget(link_bar)
+
         self.update_banner = Banner("", "info")
         self.update_banner.setVisible(False)
         lay.addWidget(self.update_banner)
 
-        # module cards
-        grid = QGridLayout()
-        grid.setSpacing(16)
-        tools = [m for m in self.ctx.modules if m.show_in_tabs and m is not self]
-        self.badges = {}
-        for i, m in enumerate(tools):
-            c = ClickableCard(padding=20, spacing=12)
-            c.clicked.connect(lambda m=m: self.ctx.navigate.emit(m.id))
-            badge = label("", "faint")
-            self.badges[m.id] = badge
-            m.badge_changed.connect(lambda n, b=badge: b.setText(f"{n} active" if n else ""))
-            head = hbox(IconTile(m.icon, 44, m.accent), label(m.title, "h2"), "stretch", badge, spacing=14)
-            head.setAlignment(Qt.AlignVCenter)
-            desc = label(m.description, "muted", wrap=True)
-            desc.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-            c.add(head, desc)
-            c.setMinimumHeight(140)
-            grid.addWidget(c, i // 3, i % 3)
+        # tool cards: the tools in the tab bar, then "More"
+        self.tiles = QGridLayout()
+        self.tiles.setSpacing(16)
         for col in range(3):
-            grid.setColumnStretch(col, 1)
-        lay.addLayout(grid)
+            self.tiles.setColumnStretch(col, 1)
+        lay.addLayout(self.tiles)
+        self._fill_tiles()
+        self.ctx.settings.changed.connect(lambda key, _v: self._fill_tiles() if key == tabs.KEY else None)
 
         # bottom: recent + components
         cols = hbox(spacing=16)
@@ -135,6 +122,27 @@ class HomeModule(ToolModule):
         self._scroll.viewport().installEventFilter(self)  # Recent shows as many entries as fit
         self._inner = inner
         return self._scroll
+
+    def _open_link(self) -> None:
+        text = self.link_edit.text().strip()
+        if not text:
+            self.link_edit.setFocus()
+            return
+        if self.ctx.window is not None and self.ctx.window.take_links(text):
+            self.link_edit.clear()
+        else:
+            self.ctx.notify.emit("That's not a link", "Paste the full address, starting with https://", "warning")
+
+    def _paste_link(self) -> None:
+        if self.ctx.window is not None:
+            self.ctx.window.paste_anywhere()
+
+    def _fill_tiles(self) -> None:
+        self._clear_layout(self.tiles)
+        items = [*tabs.pinned(self.ctx.modules), self.ctx.module("more")]
+        for i, m in enumerate(items):
+            self.tiles.addWidget(ToolTile(self.ctx, m), i // 3, i % 3)
+        QTimer.singleShot(0, self._fit_recent)  # fewer rows of tiles -> room for more recent entries
 
     # ---------------------------------------------------------------- recent: fill the free space
     ROW_H = 46  # one recent entry incl. spacing
@@ -182,7 +190,8 @@ class HomeModule(ToolModule):
         c.add(label("Recent", "h2"))
         entries = self.ctx.history.entries[:self._recent_rows]
         if not entries:
-            c.add(label("No recent activity.", "muted", wrap=True))
+            c.add(label("Nothing yet – finished downloads and files show up here, one click to open them.", "muted",
+                        wrap=True))
             return
         for e in entries:
             m = self.ctx.module(e.module_id)

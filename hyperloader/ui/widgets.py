@@ -7,8 +7,9 @@ from typing import Callable, Iterable
 from PySide6.QtCore import QRectF, QSize, Qt, Signal, QTimer, QPropertyAnimation
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
-    QButtonGroup, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+    QButtonGroup, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
+    QPushButton, QScrollArea, QSizePolicy, QStyle, QStyleOptionComboBox, QStylePainter, QToolButton, QVBoxLayout,
+    QWidget,
 )
 
 from ..core import theme as T
@@ -235,6 +236,45 @@ class Segmented(QFrame):
         if v in self._values:
             self.group.button(self._values.index(v)).setChecked(True)
 
+    def minimumSizeHint(self):  # noqa: N802 - the choices are never squeezed or cut off
+        return self.sizeHint()
+
+
+class ElidedCombo(QComboBox):
+    """A dropdown that can give way in a tight row: as wide as its longest entry when there is room,
+    otherwise the current entry is shortened with "…" (the open list always shows the full names)."""
+
+    def __init__(self, min_chars: int = 10) -> None:
+        super().__init__()
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(min_chars)
+
+    def _full_width(self) -> int:
+        fm = self.fontMetrics()
+        text = max((fm.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=0)
+        return text + 48  # padding + arrow, as the stylesheet draws them
+
+    def sizeHint(self):  # noqa: N802
+        hint = super().sizeHint()
+        hint.setWidth(max(hint.width(), self._full_width()))
+        return hint
+
+    def minimumSizeHint(self):  # noqa: N802
+        return super().sizeHint()  # the minimum-contents length
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.setToolTip(self.currentText() if self.width() < self._full_width() else "")
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        p = QStylePainter(self)
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        p.drawComplexControl(QStyle.CC_ComboBox, opt)
+        field = self.style().subControlRect(QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxEditField, self)
+        opt.currentText = self.fontMetrics().elidedText(opt.currentText, Qt.ElideRight, max(0, field.width() - 4))
+        p.drawControl(QStyle.CE_ComboBoxLabel, opt)
+
 
 class PathPicker(QWidget):
     """Line edit + browse button for folders or files."""
@@ -276,9 +316,11 @@ class DropZone(QFrame):
 
     files_dropped = Signal(list)
 
-    def __init__(self, title: str, subtitle: str, extensions: Iterable[str], icon_name: str = "add") -> None:
+    def __init__(self, title: str, subtitle: str, extensions: Iterable[str], icon_name: str = "add",
+                 filter_name: str = "Audio") -> None:
         super().__init__()
         self.extensions = {e.lower() for e in extensions}
+        self.filter_name = filter_name
         self.setAcceptDrops(True)
         self._hover = False
         self.setMinimumHeight(150)
@@ -325,7 +367,7 @@ class DropZone(QFrame):
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.LeftButton:
             exts = " ".join(f"*{x}" for x in sorted(self.extensions))
-            paths, _ = QFileDialog.getOpenFileNames(self, "Choose files", "", f"Audio ({exts})")
+            paths, _ = QFileDialog.getOpenFileNames(self, "Choose files", "", f"{self.filter_name} ({exts})")
             if paths:
                 self.files_dropped.emit([Path(p) for p in paths])
 

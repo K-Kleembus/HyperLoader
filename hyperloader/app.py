@@ -4,24 +4,30 @@ from __future__ import annotations
 import hashlib
 import logging
 import sys
+import threading
 
 from PySide6.QtCore import QByteArray, QElapsedTimer, QEvent, Qt, QTimer
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QMessageBox, QStackedWidget, QSystemTrayIcon, QVBoxLayout,
+    QApplication, QMainWindow, QMenu, QMessageBox, QStackedWidget, QSystemTrayIcon, QVBoxLayout,
 )
 
 from .core import components as comp_mod
+from .core import errors, integration, sync, tabs
 from .core.context import AppContext
-from .core.icons import app_icon
+from .core.icons import app_icon, icon
 from .core.logs import cleanup_old_logs, setup_logging
-from .core.paths import APP_DIR, MIGRATION_LOG, update_uninstall_entry
+from .core.paths import (
+    APP_DIR, INSTALLED, MIGRATION_LOG, OLD_INSTALLED_OUTPUT, OUTPUT_KEY, output_root, update_uninstall_entry,
+)
 from .core.settings import settings
-from .core.theme import theme
+from .core.theme import TEXT_MUTED, theme
 from .modules import MODULES
+from .ui.after_done import AfterDone
 from .ui.backdrop import Backdrop
 from .ui.header import AccentLine, Header
+from .ui.tool_chooser import ToolChooser
 from .ui.widgets import ToastHost
 from .version import APP_NAME, VERSION
 
@@ -51,15 +57,20 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.stack, 1)
         self.setCentralWidget(central)
 
+        settings_m = ctx.module("settings")
+        tab = self.header.add_tab(settings_m.id, settings_m.title, settings_m.icon, settings_m.accent, right=True)
+        tab.set_shortcut("Ctrl+,")
+        ctx.components.changed.connect(lambda t=tab: t.set_badge(len(ctx.components.updates)))
+        self._badges: dict[str, int] = {}
         for m in ctx.modules:
-            if m.id == "settings":
-                tab = self.header.add_tab(m.id, m.title, m.icon, m.accent, right=True)
-                ctx.components.changed.connect(lambda t=tab: t.set_badge(len(ctx.components.updates)))
-            elif m.show_in_tabs:
-                tab = self.header.add_tab(m.id, m.title, m.icon, m.accent)
-                m.badge_changed.connect(tab.set_badge)
-            self.pages[m.id] = self.stack.addWidget(m.page())
+            m.badge_changed.connect(lambda n, mid=m.id: self._on_badge(mid, n))
+        self._build_tabs()
+        # pages of tools in the tab bar are built now, the rest the first time they're opened
+        for m in [ctx.module("home"), *tabs.pinned(ctx.modules), ctx.module("more")]:
+            self._page_index(m)
         self.header.tab_clicked.connect(self.show_module)
+        self.header.tab_menu.connect(self._tab_menu)
+        settings.changed.connect(lambda key, _v: self._build_tabs() if key == tabs.KEY else None)
         ctx.navigate.connect(self.navigate)
 
         # window / taskbar icon shifts color along with the tabs (throttled: a few updates per shift)
@@ -72,13 +83,113 @@ class MainWindow(QMainWindow):
         self.tray = QSystemTrayIcon(app_icon(), self)
         self.tray.setToolTip(APP_NAME)
         self.tray.activated.connect(lambda *_: self.bring_to_front())
+        self.tray.messageClicked.connect(self.bring_to_front)
         ctx.notify.connect(self.notify)
+        self.after_done = AfterDone(ctx, self)  # "when all tasks are done: sleep / shut down"
+        self.header.add_right_widget(self.after_done.button)
+        ctx.choose_tool.connect(self._choose_tool)
+        settings.changed.connect(self._on_integration_setting)
+
+        # links and files: drop them anywhere, or press Ctrl+V outside a text field
+        self.setAcceptDrops(True)
+        QShortcut(QKeySequence.Paste, self, activated=self.paste_anywhere)
+        # Ctrl+1 … Ctrl+9: the tabs from the left (Home, the pinned tools, More); Ctrl+, : Settings
+        for n in range(1, 10):
+            QShortcut(QKeySequence(f"Ctrl+{n}"), self, activated=lambda n=n: self._goto_tab(n))
+        QShortcut(QKeySequence("Ctrl+,"), self, activated=lambda: self.navigate("settings"))
 
         geo = settings.get("general.geometry")
         if geo:
             self.restoreGeometry(QByteArray.fromBase64(geo.encode()))
         else:
             self.resize(1180, 780)
+
+    # ---------------------------------------------------------------- links and files from anywhere
+    def take_links(self, text: str, files: list[str] | None = None) -> bool:
+        """Files go to the tool that takes them (asks when several do), links into their tabs."""
+        if files:
+            self.ctx.handle_arguments(files)
+            return True
+        opened = self.ctx.route_text(text)
+        if len(opened) > 1:
+            self.ctx.notify.emit(f"Links filled in: {', '.join(opened)}", "Press Download in each of these tabs.",
+                                 "info")
+        return bool(opened)
+
+    def paste_anywhere(self) -> None:
+        data = QGuiApplication.clipboard().mimeData()
+        files = [u.toLocalFile() for u in data.urls() if u.isLocalFile()] if data.hasUrls() else []
+        text = data.text() if data.hasText() else ""
+        if not self.take_links(text, files):
+            self.ctx.notify.emit("No link in the clipboard", "Copy the address of a video, song or playlist first.",
+                                 "warning")
+
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if e.mimeData().hasUrls() or e.mimeData().hasText():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        data = e.mimeData()
+        urls = data.urls() if data.hasUrls() else []
+        files = [u.toLocalFile() for u in urls if u.isLocalFile()]
+        text = "\n".join(u.toString() for u in urls if not u.isLocalFile()) or (data.text() if data.hasText() else "")
+        if self.take_links(text, files):
+            e.acceptProposedAction()
+            self.bring_to_front()
+        else:
+            self.ctx.notify.emit("Nothing to download there", "Drop a link, or video and audio files.", "warning")
+
+    def _goto_tab(self, n: int) -> None:
+        left = self.header._left_tabs()
+        if 0 < n <= len(left):
+            self.navigate(left[n - 1].mid)
+
+    # ---------------------------------------------------------------- tabs
+    def _build_tabs(self) -> None:
+        """Home, the pinned tools, More - rebuilt whenever the pinned tools change."""
+        h = self.header
+        h.clear_tabs()
+        for n, m in enumerate([self.ctx.module("home"), *tabs.pinned(self.ctx.modules), self.ctx.module("more")], 1):
+            b = h.add_tab(m.id, m.title, m.icon, m.accent)
+            if n <= 9:
+                b.set_shortcut(f"Ctrl+{n}")
+        h.tabs_changed()
+        for mid, n in self._badges.items():
+            if mid in h.tabs:
+                h.tabs[mid].set_badge(n)
+        self._update_more_badge()
+        if self.current:
+            h.set_current(self._tab_for(self.current), False)
+
+    def _tab_for(self, mid: str) -> str:
+        """The tab that lights up for a page: its own, or "More" for tools that aren't pinned."""
+        return mid if mid in self.header.tabs else "more"
+
+    def _on_badge(self, mid: str, n: int) -> None:
+        self._badges[mid] = n
+        tab = self.header.tabs.get(mid)
+        if tab is not None and mid != "settings":
+            tab.set_badge(n)
+        self._update_more_badge()
+
+    def _update_more_badge(self) -> None:
+        more = self.header.tabs.get("more")
+        if more is not None:
+            more.set_badge(sum(n for mid, n in self._badges.items() if mid not in self.header.tabs))
+
+    def _tab_menu(self, mid: str, pos) -> None:
+        if mid == "settings":
+            return
+        menu = QMenu(self)
+        if mid not in tabs.FIXED:
+            menu.addAction(icon("pin", TEXT_MUTED), "Remove from tab bar", lambda: tabs.toggle(self.ctx.modules, mid))
+        menu.addAction(icon("settings", TEXT_MUTED), "Edit tab bar …", lambda: self.navigate("settings:tabbar"))
+        menu.exec(pos)
+
+    def _page_index(self, m) -> int:
+        if m.id not in self.pages:
+            self.pages[m.id] = self.stack.addWidget(m.page())
+        return self.pages[m.id]
 
     # ---------------------------------------------------------------- navigation
     def navigate(self, target: str) -> None:
@@ -94,8 +205,8 @@ class MainWindow(QMainWindow):
         self.current = mid
         animate = self.isVisible()
         theme.set_current(m.accent, animate)  # page carries its own stylesheet -> instant; the frame shifts
-        self.header.set_current(mid, animate)
-        self.stack.setCurrentIndex(self.pages[mid])
+        self.header.set_current(self._tab_for(mid), animate)
+        self.stack.setCurrentIndex(self._page_index(m))
         settings.set("general.last_tab", mid)
         m.on_activated()
 
@@ -122,6 +233,21 @@ class MainWindow(QMainWindow):
             self.tray.showMessage(title, text, icon, 5000)
             QApplication.alert(self)
         self.toasts.show(title, text, level)
+
+    def _choose_tool(self, paths: list, module_ids: list) -> None:
+        """Files from Explorer ("Send to", dropped on the exe) that several tools can take."""
+        dlg = ToolChooser(self.ctx, paths, module_ids, self)
+        if dlg.exec() and dlg.chosen:
+            self.ctx.send_files(dlg.chosen, paths)
+
+    def _on_integration_setting(self, key: str, value) -> None:
+        if key not in (integration.PROTOCOL_KEY, integration.SEND_TO_KEY):
+            return
+        try:
+            integration.apply(key, bool(value))
+        except OSError as e:
+            log.warning("integration %s failed: %s", key, e)
+            self.ctx.notify.emit("Couldn't change the Windows integration", errors.friendly(e), "error")
 
     def bring_to_front(self) -> None:
         if self.isMinimized():
@@ -198,9 +324,16 @@ def _start_server(window: MainWindow, ctx: AppContext) -> QLocalServer:
 
 # ====================================================================== startup tasks
 def _startup_checks(ctx: AppContext) -> None:
-    cleanup_old_logs(int(settings.get("general.log_days") or 30))
-    comp_mod.cleanup_old_update()
+    days = int(settings.get("general.log_days") or 30)
+
+    def cleanup() -> None:  # file work only (thousands of logs, an applied update's old files): off the UI thread
+        cleanup_old_logs(days)
+        comp_mod.cleanup_old_update()
+
+    threading.Thread(target=cleanup, name="startup-cleanup", daemon=True).start()
     update_uninstall_entry(VERSION)
+    integration.refresh(settings)  # the portable folder may have moved since the last start
+    _announce_output_folder(ctx)
     online = bool(settings.get("updates.check_on_start"))
 
     def after_check():
@@ -209,12 +342,36 @@ def _startup_checks(ctx: AppContext) -> None:
             if c.auto_update and c.id != "app" and not busy:
                 log.info("auto-updating %s", c.id)
                 ctx.run_component_job(c)
+        if settings.get("general.sync_on_start"):
+            QTimer.singleShot(1000, lambda: _sync_when_idle(ctx))  # after the automatic updates started
         app_c = ctx.components.get("app")
         if app_c and app_c.update_available:
             ctx.notify.emit("HyperLoader update available",
                             f"Version {app_c.latest_version} – install it under Settings › Updates.", "info")
 
     ctx.components.refresh_all(online, after_check)
+
+
+def _announce_output_folder(ctx: AppContext) -> None:
+    """Installed copies up to 1.5.x saved to Downloads/HyperLoader – say once where things go now."""
+    if not INSTALLED or settings.get("general.output_notice_shown") or not settings.is_default(OUTPUT_KEY):
+        return
+    settings.set("general.output_notice_shown", True)
+    if OLD_INSTALLED_OUTPUT.is_dir():
+        ctx.notify.emit("New download folder",
+                        f"Everything now goes to {output_root()}. Older downloads stay in {OLD_INSTALLED_OUTPUT}. "
+                        "Change it under Settings › General › Folders.", "info")
+
+
+def _sync_when_idle(ctx: AppContext, tries: int = 0) -> None:
+    """Synced links: wait until yt-dlp & co. are updated, then fetch what's new."""
+    if ctx.component_jobs and tries < 60:
+        QTimer.singleShot(5000, lambda: _sync_when_idle(ctx, tries + 1))
+        return
+    for m in ctx.modules:
+        if m.supports_sync and sync.items(m.id):
+            log.info("syncing %d link(s) of %s", len(sync.items(m.id)), m.id)
+            m.sync_all()
 
 
 def run() -> int:

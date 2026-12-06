@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import shlex
 import urllib.request
 from dataclasses import dataclass
@@ -26,17 +27,19 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from ..core import errors, loudness, sync
 from ..core import theme as T
 from ..core.jobs import Job, JobAction, JobState, ThreadJob
 from ..core.module import ToolModule
-from ..core.paths import CACHE_DIR, OUTPUT_DIR, open_in_explorer
+from ..core.paths import CACHE_DIR, OUTPUT_KEY, open_in_explorer, output_root
 from ..core.process import ProcessRunner
 from ..core.settings import Field
 from ..core.tasks import run_in_thread
-from ..music import enrich, tagging
+from ..music import enrich, lyrics, tagging
 from ..music.model import UA, Collection, TrackMeta, safe_name
 from ..music.sources import GOOD_MATCH, Candidate, SearchSettings, find
 from ..ui.job_list import JobList
+from ..ui.sync_bar import SyncBar
 from ..ui.widgets import Banner, Card, button, hbox, label, page_container, page_header
 from .ytdlp_base import friendly_error
 
@@ -89,7 +92,7 @@ class CollectionRun:
             try:
                 self._write_m3u(files)
             except OSError as e:
-                self.module.ctx.notify.emit("Couldn't write playlist file (.m3u8)", str(e), "warning")
+                self.module.ctx.notify.emit("Couldn't write playlist file (.m3u8)", errors.friendly(e), "warning")
         if self.reported or not (done or failed):  # later single retries / all canceled: no summary
             return
         self.reported = True
@@ -130,11 +133,13 @@ class MusicTrackJob(Job):
         self.used_cookies = False
         self.chosen: Candidate | None = None
         self.cover: bytes | None = None
+        self.lyrics: tuple[str, str] = ("", "")  # plain, synced (LRC)
         self.runner: ProcessRunner | None = None
         self.last_error = ""
         self.got_format = ""
         self.no_match = False  # failed because no source had a good match -> offer "Choose version"
         self._tmp: Path | None = None
+        self._ffmpeg: Path | None = None  # set when the volume gets normalized
         if run and run.is_group:
             self.group, self.quiet, self.no_history = run, True, True
         self.finished.connect(lambda: self.run and self.run.job_finished())
@@ -176,7 +181,7 @@ class MusicTrackJob(Job):
     # ---------------------------------------------------------------- phase 1: find + infos (thread)
     def _start(self) -> None:
         self.update(None, "Reading song info …")
-        run_in_thread(self._prepare, self._prepared, lambda e: self.fail(str(e) or e.__class__.__name__))
+        run_in_thread(self._prepare, self._prepared, self.fail_error)
 
     def _prepare(self) -> str:
         m, log = self.meta, self.log.write
@@ -216,6 +221,12 @@ class MusicTrackJob(Job):
                     self.cover = r.read()
             except Exception as e:  # noqa: BLE001
                 log(f"Cover not loaded: {e}")
+        if (self.module.s("lyrics") or "off") != "off":
+            self.update_from_thread(None, "Looking for lyrics …")
+            try:
+                self.lyrics = lyrics.fetch(m, log)
+            except Exception as e:  # noqa: BLE001 - lyrics are a bonus, never a reason to fail
+                log(f"Lyrics not loaded: {e}")
         return "ok"
 
     def _prepared(self, res: str) -> None:
@@ -252,7 +263,7 @@ class MusicTrackJob(Job):
                     return
                 self.candidates += found
                 self._next_candidate()
-            run_in_thread(work, done, lambda e: self.fail(str(e)))
+            run_in_thread(work, done, self.fail_error)
             return
         if not good or len(self.attempts) >= limit:
             self.fail(friendly_error(self.last_error) if self.last_error else "Download failed")
@@ -362,18 +373,31 @@ class MusicTrackJob(Job):
                 return
             self._next_candidate()
             return
-        self.update(95, "Writing cover & tags …")
-        run_in_thread(self._finish_file, self._done, lambda e: self.fail(f"Couldn't finish the file: {e}"))
+        self._ffmpeg = self.module.ctx.components.get("ffmpeg").locate() if self.module.s("normalize") else None
+        self.update(95, "Normalizing volume …" if self._ffmpeg else "Writing cover & tags …")
+        run_in_thread(self._finish_file, self._done, lambda e: self.fail_error(e, "Couldn't finish the file"))
 
     # ---------------------------------------------------------------- phase 3: tags + final name (thread)
     def _finish_file(self) -> Path:
         tmp = self._tmp
         assert tmp is not None
+        if self._ffmpeg:
+            try:
+                loudness.normalize(self._ffmpeg, tmp, self.log.write)
+            except Exception as e:  # noqa: BLE001 - the song is still fine, just not evened out
+                self.log.write(f"Couldn't normalize the volume: {e}")
         try:
-            tagging.tag_file(tmp, self.meta, self.cover)
+            tagging.tag_file(tmp, self.meta, self.cover, self.lyrics[0])
         except Exception as e:  # noqa: BLE001
             self.log.write(f"Couldn't write tags: {e}")
         final = self.folder / (self.final_name() + tmp.suffix.lower())
+        lrc = final.with_suffix(".lrc")
+        if self.module.s("lyrics") == "lrc" and self.lyrics[1]:
+            try:
+                lrc.write_text(self.lyrics[1] + "\n", encoding="utf-8")
+                self.log.write(f"Synced lyrics: {lrc}")
+            except OSError as e:
+                self.log.write(f"Couldn't save the .lrc file: {e}")
         for old in self.replaces:
             if old.exists() and old.resolve() != final.resolve():
                 try:
@@ -507,6 +531,7 @@ class VersionDialog(QDialog):
 class MusicLinkModule(ToolModule):
     icon = "album"
     service = "Music"                       # name shown in texts ("Paste a Spotify link")
+    category = "music"
     url_re = re.compile(r"$^")              # finds the service's links in any text
 
     @property
@@ -536,13 +561,20 @@ class MusicLinkModule(ToolModule):
         p = self.id
         return [
             Field(f"{p}.dir", "Folder", "folder", section="Save locations",
-                  default_factory=lambda: str(OUTPUT_DIR / self.title)),
+                  default_factory=lambda: str(output_root() / self.title)),
             Field(f"{p}.subfolders", "Subfolder per album / playlist", "bool", True, section="Save locations"),
             Field(f"{p}.filename", "File name", "choice", "{artist} - {title}", choices=FILENAMES,
                   section="Save locations"),
             Field(f"{p}.m3u", "Create playlist file (.m3u8)", "bool", True, section="Save locations",
                   help="Lets music players keep the playlist order"),
+            Field(f"{p}.lyrics", "Lyrics", "choice", "embed", section="Save locations",
+                  choices=[("In the song file", "embed"), ("In the song file + synced .lrc file", "lrc"), ("Off", "off")],
+                  help="From LRCLIB, a free lyrics database. A .lrc file next to the song lets players show "
+                       "the lyrics line by line."),
             Field(f"{p}.format", "Format", "choice", "best", choices=FORMATS, section="Sources & quality"),
+            Field(f"{p}.normalize", "Normalize volume", "bool", False, section="Sources & quality",
+                  help="All songs play about equally loud (-14 LUFS, like the streaming services). "
+                       "Re-encodes songs that are too quiet or too loud."),
             Field(f"{p}.src_ytmusic", "Search YouTube Music", "bool", True, section="Sources & quality"),
             Field(f"{p}.src_youtube", "YouTube videos as fallback", "bool", True, section="Sources & quality"),
             Field(f"{p}.src_soundcloud", "SoundCloud", "choice", "fallback", choices=SOUNDCLOUD,
@@ -565,6 +597,17 @@ class MusicLinkModule(ToolModule):
     def extract_urls(self, text: str) -> list[str]:
         return [u.rstrip(").,;\"'") for u in self.url_re.findall(text or "")]
 
+    def claims_url(self, url: str) -> bool:
+        return bool(self.url_re.search(url))
+
+    def offer_link(self, url: str) -> bool:
+        if not self.claims_url(url):
+            return False
+        self.page()
+        self.url_edit.setText(url)
+        self.url_edit.setFocus()
+        return True
+
     def receive_text(self, text: str) -> bool:
         urls = self.extract_urls(text)
         if urls:
@@ -581,7 +624,7 @@ class MusicLinkModule(ToolModule):
 
     @property
     def base_dir(self) -> Path:
-        return self.ctx.settings.get_path(f"{self.id}.dir") or OUTPUT_DIR / self.title
+        return self.ctx.settings.get_path(f"{self.id}.dir") or output_root() / self.title
 
     # ---------------------------------------------------------------- page
     def build_page(self) -> QWidget:
@@ -650,12 +693,18 @@ class MusicLinkModule(ToolModule):
         self.sc.currentIndexChanged.connect(lambda *_: self.ctx.settings.set(f"{self.id}.src_soundcloud", self.sc.currentData()))
         g.addWidget(label("SoundCloud", "formlabel"), 2, 0)
         g.addLayout(hbox(self.sc, "stretch"), 2, 1)
+        self.cb_sync = QCheckBox("Keep in sync")
+        self.cb_sync.setToolTip("For playlists and artists: downloads everything now, and later only new songs – "
+                                "when HyperLoader starts or with “Sync now”.")
+        g.addWidget(self.cb_sync, 3, 0)
         g.setColumnStretch(0, 1)
         g.setColumnStretch(1, 1)
         self.src_panel.setVisible(False)
         card.add(self.src_panel)
         lay.addWidget(card)
 
+        self.sync_bar = SyncBar(self)
+        lay.addWidget(self.sync_bar)
         self.clip_banner = Banner("", "info")
         self.clip_banner.setVisible(False)
         lay.addWidget(self.clip_banner)
@@ -673,6 +722,9 @@ class MusicLinkModule(ToolModule):
         return page
 
     def _on_setting(self, key: str, value) -> None:
+        if key == OUTPUT_KEY and self._page is not None:
+            self._sync_target()
+            return
         if not key.startswith(f"{self.id}.") or self._page is None:
             return
         k = key.split(".", 1)[1]
@@ -706,8 +758,19 @@ class MusicLinkModule(ToolModule):
         if not urls:
             self.ctx.notify.emit(f"Not a valid {self.service} link", "", "warning")
             return
+        if self.cb_sync.isChecked():
+            for u in urls:
+                sync.add(self.id, u)
+            self.cb_sync.setChecked(False)  # per link, not remembered
         self.add_links(urls)
         self.url_edit.clear()
+
+    # ---------------------------------------------------------------- synced links (existing songs are skipped)
+    supports_sync = True
+
+    def sync_item(self, item: dict) -> None:
+        self.add_links([item["url"]])
+        sync.update(item["id"], last_sync=time.time())
 
     def add_links(self, urls: list[str]) -> None:
         self.page()

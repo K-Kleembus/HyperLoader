@@ -1,6 +1,8 @@
 """Visual list of jobs for any JobQueue."""
 from __future__ import annotations
 
+import bisect
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QMessageBox, QProgressBar, QVBoxLayout, QWidget
 
@@ -9,6 +11,8 @@ from ..core.icons import icon
 from ..core.jobs import Job, JobQueue, JobState
 from ..core.paths import open_file, open_in_explorer
 from .widgets import EmptyState, GlyphLabel, button, icon_button, label, scroll
+
+CHUNK = 25  # cards built per event-loop pass: a 1000-song playlist fills in quickly without freezing the window
 
 STATE_STYLE = {
     JobState.QUEUED: ("clock", T.TEXT_FAINT),
@@ -26,7 +30,7 @@ def fmt_duration(sec: float) -> str:
 
 def open_log(job: Job) -> None:
     """Logs are plain files - open them in the default text editor."""
-    open_file(job.log.path)
+    open_file(job.log.touch())
 
 
 class JobCard(QFrame):
@@ -120,7 +124,6 @@ class JobCard(QFrame):
 
         job.changed.connect(self.refresh)
         self._timer = QTimer(self, interval=1000, timeout=self.refresh)
-        self._timer.start()
         self.refresh()
 
     def refresh(self) -> None:
@@ -160,7 +163,7 @@ class JobCard(QFrame):
         ic, color = STATE_STYLE[j.state]
         self.glyph.set_glyph(ic or j.kind_icon, color or self.accent.light())
 
-        has_out = j.main_output is not None and j.main_output.exists()
+        has_out = j.state == JobState.DONE and j.main_output is not None and j.main_output.exists()
         self.btn_open.setVisible(j.state == JobState.DONE and has_out)
         self.btn_folder.setVisible(j.state == JobState.DONE and has_out)
         self.btn_retry.setVisible(j.state in (JobState.FAILED, JobState.CANCELED) and j.retryable)
@@ -168,7 +171,10 @@ class JobCard(QFrame):
         self.btn_more.setVisible(j.state.finished)
         for a, b in self.inline_btns:
             b.setVisible(j.state.finished and a.visible(j) and a.inline(j))
-        if j.state.finished:
+        # the clock only ticks for running jobs (queued and finished ones don't change on their own)
+        if running and not self._timer.isActive():
+            self._timer.start()
+        elif not running:
             self._timer.stop()
 
     def resizeEvent(self, e) -> None:  # noqa: N802
@@ -206,6 +212,9 @@ class JobCard(QFrame):
             m.addAction(icon("cancel"), "Cancel", j.cancel)
         # whole list (the list also empties itself on every restart)
         q = self.queue
+        failed = [x for x in q.jobs if x.state == JobState.FAILED and x.retryable]
+        if len(failed) > 1:  # e.g. a playlist after the connection dropped
+            m.addAction(icon("retry"), f"Run all failed again ({len(failed)})", lambda: [q.retry(x) for x in failed])
         if sum(1 for x in q.jobs if x.state.finished) > 1:
             m.addAction(icon("clear"), "Clear all finished", q.clear_finished)
         if len(q.active) > 1:
@@ -224,6 +233,8 @@ class JobList(QWidget):
         super().__init__()
         self.queue = queue
         self.cards: dict[int, JobCard] = {}
+        self._pending: list[Job] = []  # added, card not built yet
+        self._flush_scheduled = False
         self.inner = QWidget()
         self.inner.setObjectName("Transparent")
         self.list_lay = QVBoxLayout(self.inner)
@@ -253,19 +264,37 @@ class JobList(QWidget):
         return keys
 
     def _add(self, job: Job) -> None:
-        card = JobCard(job, self.queue)
-        self.cards[id(job)] = card
-        keys = self._order()
-        mine = keys.get(id(job), (1, 0))
-        pos = 0
-        for k in range(self.list_lay.count() - 1):  # last item is the stretch
-            w = self.list_lay.itemAt(k).widget()
-            if isinstance(w, JobCard) and keys.get(id(w.job), (1, 0)) < mine:
-                pos = k + 1
-        self.list_lay.insertWidget(pos, card)
+        self._pending.append(job)
+        if not self._flush_scheduled:
+            self._flush_scheduled = True
+            QTimer.singleShot(0, self._flush)
+        self._update_empty()
+
+    def _flush(self) -> None:
+        """Build the cards of jobs added since the last pass, a chunk at a time, each at its place in the order."""
+        self._flush_scheduled = False
+        batch, self._pending = self._pending[:CHUNK], self._pending[CHUNK:]
+        if batch:
+            keys = self._order()
+            n = self.list_lay.count() - 1  # last item is the stretch
+            placed = [keys.get(id(self.list_lay.itemAt(k).widget().job), (1, 0)) for k in range(n)]
+            for job in batch:
+                if id(job) not in keys or id(job) in self.cards:  # removed again meanwhile / already shown
+                    continue
+                card = JobCard(job, self.queue)
+                self.cards[id(job)] = card
+                mine = keys[id(job)]
+                pos = bisect.bisect_left(placed, mine)
+                placed.insert(pos, mine)
+                self.list_lay.insertWidget(pos, card)
+        if self._pending:
+            self._flush_scheduled = True
+            QTimer.singleShot(0, self._flush)
         self._update_empty()
 
     def _remove(self, job: Job) -> None:
+        if job in self._pending:
+            self._pending.remove(job)
         card = self.cards.pop(id(job), None)
         if card:
             card.setParent(None)
@@ -273,6 +302,6 @@ class JobList(QWidget):
         self._update_empty()
 
     def _update_empty(self) -> None:
-        has = bool(self.cards)
+        has = bool(self.cards or self._pending)
         self.empty.setVisible(not has)
         self.area.setVisible(has)

@@ -54,6 +54,26 @@ hyperloader/
   from the constants in `core/theme.py`.
 - Installs/updates of components: always via `ctx.run_component_job()`, the progress then shows up
   next to the component (home page, Settings › Updates).
+- Dropdowns in a row of controls: `ElidedCombo(min_chars)` – as wide as its longest entry when there is room,
+  otherwise shortened with "…" (full text as tooltip). `Segmented` never shrinks below its natural width, so a row
+  must fit the minimum window width (940 px) with the combos at their minimum.
+- Every list that can be empty gets an `EmptyState` with a sentence that says what to do.
+
+## Tab bar and "More"
+Every module with `show_in_tabs = True` is a tool. All tools are listed under **More** (`modules/more.py`), grouped
+by `category` (`"video"`, `"music"`, `"tools"`). The tab bar shows Home, the *pinned* tools and More; the home page
+shows the same pinned tools as cards. Which tools are pinned and in which order lives in one setting,
+`general.tabs` (`core/tabs.py`, default: YouTube, TikTok, Spotify, Apple Music, Instrumentler); it is changed by the pin
+on a More card (`ui/tool_tile.py`), by right-clicking a tab and in Settings › Tab bar (`ui/tab_bar_editor.py`: a pinned
+list – drag, arrows or Alt+Up/Down to sort, "Unpin" – and a "Not pinned" list with a "Pin" button each; no checkboxes).
+Header, home page and the settings navigation all listen to that key and rebuild themselves.
+
+The settings navigation mirrors the tab bar: General, Tab bar, Updates, About (fixed places), then under "TOOLS" only
+the pinned tools that have settings, in tab order, and one "More tools" entry listing the rest; a tool page opened from
+there shows a "‹ More tools" breadcrumb. `show_section(id)` takes any section or tool id and picks the right entry
+(`navigate("settings:instagram")` works whether Instagram is pinned or not). Pages are built on their first visit. A page of an unpinned
+tool is built the first time it's opened; while it's shown, "More" stays lit. When the tabs don't fit, they show
+icons only (names as tooltips), and with very many pinned tools the logo drops its name as well.
 
 ## Adding a tab
 1. `hyperloader/modules/my_tool.py`:
@@ -73,8 +93,8 @@ hyperloader/
            q = self.make_queue()                    # queue incl. history + notifications
            ...                                      # build the page from ui/widgets.py, JobList(q, ...)
    ```
-2. Add it to `MODULES` in `modules/__init__.py`. Done – tab, color, settings, logs,
-   history and badge work automatically.
+2. Add it to `MODULES` in `modules/__init__.py`. Done – card under More, color, settings, logs,
+   history and badge work automatically; pin it to get a tab.
 
 ## New yt-dlp downloader (e.g. SoundCloud)
 ```python
@@ -84,6 +104,10 @@ class SoundCloudModule(YtDlpModule):
     description = "Tracks and playlists from SoundCloud"
 ```
 UI, options, cookies, error messages, logs – all inherited from `ytdlp_base.py`.
+The site tabs in `modules/sites.py` (Instagram, X, Twitch, Reddit, Facebook, SoundCloud, Bandcamp) are exactly that.
+`OtherSitesModule` (id `web`) takes any link; it must stay after every other site in `MODULES`, because links go to the
+first module whose `receive_text()` accepts them, and its clipboard suggestion skips links another tab `claims_url()`.
+Vimeo has no tab: yt-dlp needs a signed-in account for vimeo.com links (they still work under "Other sites" with cookies).
 
 Audio tracks and subtitles: when one link is in the field, `ytdlp_info.probe()` reads it in the background
 (`yt-dlp -J`, first video of a playlist). The audio-track combo only appears when the video has several
@@ -95,6 +119,56 @@ tab that supports video and doesn't hide `"subs"`.
 Per site: `hidden_options` (options that make no sense there), `default_filename`,
 `collection_regex` (links that always download everything into a subfolder, e.g. TikTok profiles)
 and `compat_before_res` (see `modules/tiktok.py`).
+
+## Synced links and repeat downloads
+`core/sync.py` keeps the synced links (setting `sync.items`: id, module, link, title, options, last sync). A module
+says `supports_sync` and implements `sync_item()`: yt-dlp tabs download with `--download-archive data/sync/<id>.txt`
+(`DownloadOptions.sync_id`), so later runs only fetch new items – a run with nothing new ends quietly ("Up to date",
+no toast, no history entry). Music tabs just read the link again; existing songs are skipped anyway. `ui/sync_bar.py`
+is the row on the page (count, "Sync now", "Manage"); `app._sync_when_idle` syncs on start, after the automatic
+component updates.
+
+Repeat downloads: history entries carry `source` (`history.url_key()`: tracking parameters dropped, every YouTube
+link form -> `youtube:<id>`) and `variant` (`download_variant()`: mode, subtitle language, clip). Before queueing single
+videos, `YtDlpModule._downloaded_before()` looks for a finished entry whose files still exist and shows a banner
+instead of downloading twice (setting `general.warn_duplicates`).
+
+## Converter
+`modules/converter.py`: local files through FFmpeg (the `ffmpeg` component). Each `ConvertJob` first runs
+`ffmpeg -i <file>` to learn duration and streams (`parse_probe`; there is no ffprobe), then `build_args()` builds the
+command and `-progress pipe:1` drives the progress bar. Output goes to `name.hl-part.<ext>` and is renamed when done
+(deleted on cancel/failure). "Shrink" computes the bitrate from the target size (`shrink_bitrates`) and, if the result
+is still too big, encodes once more with a smaller bitrate. `build_args` and friends are plain functions – easy to test.
+
+## Volume, chapters, thumbnails
+- `core/loudness.py`: "Normalize volume" for yt-dlp tabs (audio mode, `DownloadOptions.normalize`) and the music
+  pipeline (`<tab>.normalize`). Two FFmpeg passes (measure, then one linear gain to -14 LUFS); files already within
+  0.5 LU are left alone. It runs after yt-dlp, not as `--postprocessor-args`: yt-dlp copies the audio stream when
+  the format already matches, and a filter can't be combined with a stream copy. Tags/cover are carried over
+  with mutagen (`copy_tags`), because FFmpeg drops Ogg covers.
+- `split_chapters`: `--split-chapters` with a `chapter:` output template (folder named after the video). The
+  `[SplitChapters] Chapter …; Destination:` lines arrive before the item's `[HL:F]` line, so the parts replace the
+  full file in `outputs`, and the full file is deleted when the job is done. Skipped for clips; hidden where
+  `chapters` is hidden (`_option_hidden`).
+- `save_thumbnail`: `--write-thumbnail --convert-thumbnails jpg` (kept even when it is embedded too).
+
+## Instrumentler: tempo, key, transposing
+- `workers/analyze.py` runs in the audio engine after the separation (librosa/numpy come with audio-separator):
+  BPM from librosa's beat tracker, refined by the average beat distance (the tracker alone snaps to whole 23 ms
+  frames: 117.5 instead of 120); key = best Krumhansl-Kessler match of the harmonic part's chroma. It analyzes the
+  instrumental when there is one. The `done` event carries `analysis`; failures there never fail the separation.
+- `core/audio_fx.py` runs in HyperLoader afterwards: key/tempo with FFmpeg's `rubberband` filter (vocals keep
+  their formants), result named `… [+2 st · 90%].ext`, then BPM/key tags (TBPM/TKEY in MP3 and WAV, BPM/INITIALKEY
+  in FLAC) with the values after the change (`SeparationJob.result_tempo_key`).
+
+## Transcribe
+`modules/transcribe.py` + `workers/transcribe.py`: faster-whisper (CTranslate2, no torch) in its own engine
+(`SpeechEngine`, `engines/ai-speech`; the GPU variant adds the CUDA 12 / cuDNN 9 pip packages, whose DLLs the worker
+registers itself). Like Instrumentler, the worker runs in the engine's python and talks through `@@HL {json}` lines.
+The worker decodes the file with HyperLoader's FFmpeg into 16 kHz float samples (faster-whisper's own decoder depends
+on whatever PyAV version is installed and broke with PyAV 19). Model "auto" = `large-v3-turbo` on a GPU, `small` on
+the CPU; models live in `models/whisper`. The worker returns segments with word timings; `build_cues()` turns them into
+subtitle cues (≤ 2 lines × 42 characters, ≤ 6 s) and `render()` writes SRT, VTT or text.
 
 ## Music pipeline (Spotify, Apple Music & future streaming links)
 
@@ -111,7 +185,9 @@ and `compat_before_res` (see `modules/tiktok.py`).
   among the good matches. Copy-protected sources are never touched.
 - `enrich.py` adds album, track number, ISRC, genre from the public Deezer API
   (compilations are avoided).
-- `tagging.py` writes tags + cover (mp3/m4a/opus/ogg/flac, via mutagen).
+- `lyrics.py` fetches lyrics from LRCLIB (`/api/get` with album + length, then the more forgiving
+  `/api/search`): plain text for the tags, synced LRC for an optional `.lrc` file (setting `<tab>.lyrics`).
+- `tagging.py` writes tags + cover + lyrics (mp3/m4a/opus/ogg/flac, via mutagen).
 
 A new importer (e.g. Deezer playlists) only needs a reader that returns a `Collection`
 and a small tab class: subclass `MusicLinkModule` (`modules/music_base.py`), set `service` and
@@ -125,7 +201,40 @@ list), `quiet` (no toast) and `no_history` (one history entry per playlist inste
 - Custom job: subclass `Job`, implement `_start()` (non-blocking) and `_cancel()`,
   call `self.update(percent, text)`, `self.outputs.append(path)`, and finally `self.succeed()` / `self.fail(text)`.
 - Blocking Python function: `ThreadJob(module_id, title, fn)` – `fn(job)` runs in the background.
-- `retryable = True` + `clone()` → "Try again" button.
+- `retryable = True` + `clone()` → "Try again" button (and "Run all failed again" in the ⋯ menu).
+- Exceptions: `self.fail_error(e, "Couldn't …")` – the user gets one readable sentence from `core/errors.py`, the
+  traceback goes into the job's log. Never show `str(e)` directly. Programs that end without a result:
+  `errors.crash("FFmpeg", exit_code, last_lines)` (known cause, or "it crashed (0xC0000005)" – searchable).
+- Canceling a process: `ProcessRunner.kill(then=cleanup)`. taskkill runs in a thread (the UI never waits); `then`
+  runs once the whole tree is gone, so half-written files are no longer locked. Kill the tree before the parent:
+  yt-dlp.exe works in a child process that would otherwise keep running.
+- `JobLog` opens its file with the first line, `JobList` builds its cards in chunks (`CHUNK`) and sorts them in
+  with a binary search, and a card's clock only ticks while its job runs: a 1000-song playlist queues instantly.
+
+## Links from anywhere
+`MainWindow.take_links(text, files)`: the home page's link field, Ctrl+V outside a text field (`paste_anywhere`) and
+drops on the window. Files → `ctx.handle_arguments` (asks via `choose_tool` when several tools fit); links →
+`ctx.route_text`, which groups them by the tab that `claims_url` them ("Other sites" takes the rest) and calls each
+tab's `offer_link` with its links – filled in, never started. Ctrl+1…9 = the n-th tab, Ctrl+, = Settings (the
+tab tooltips show them).
+
+## When all tasks are done
+`ui/after_done.py`: the power button in the header (`Header.add_right_widget`, counted by `_fit`). It listens to every
+module's `badge_changed` plus the system queue; once `ctx.busy()` stays 0 for 3 s with an action chosen, a 60 s
+countdown box starts (a new task cancels it). Sleep = `SetSuspendState(0, 0, 0)` via ctypes (rundll32 can't pass
+the arguments and may hibernate instead), shutdown = `shutdown /s /t 0` without `/f`. The choice is never saved.
+
+## Windows integration
+`core/integration.py`, switched on in Settings › General (`general.browser_links`, `general.send_to`; applied by
+`MainWindow._on_integration_setting`, re-applied on every start because the portable folder can move).
+- `hyperloader:` links: HKCU `Software\Classes\hyperloader`, command = the launcher (or pythonw + main.py in
+  development). The bookmarklet sends `hyperloader:<encoded page URL>`. `link_from_arg()` lets only http(s) links
+  through; `AppContext.offer_link()` hands it to the owning tab's `offer_link()`, which fills the field and never
+  starts a download (any website can open such links). A second instance forwards it over the local socket.
+- "Send to": `%APPDATA%\Microsoft\Windows\SendTo\HyperLoader.lnk` (via `QFile.link`). Files several tools accept
+  go through `AppContext.choose_tool` → `ui/tool_chooser.py`.
+- Switching off only removes entries that point to this copy. The uninstaller (`tools/setup.cs`) doesn't remove
+  them yet.
 
 ## Language
 All code, comments, UI text, docs and file names are in English.
@@ -174,8 +283,14 @@ which allows only 60 requests per hour), checks `HyperLoader.zip.sha256`, instal
 the uninstall entry in Settings › Apps (`System\Uninstall.exe /uninstall`, keeps downloaded files). Running it
 again updates in place (code folders replaced, `data`/`engines`/`models` kept). `release.ps1` therefore uploads the
 zip under the fixed name `HyperLoader.zip` plus its `.sha256` with every release; the release notes are only
-"what's new". An installed copy has `System\installed`, saves to `Downloads\HyperLoader` instead of `Output\`
-(`paths.INSTALLED`) and keeps the version of its uninstall entry current. The logo as plain image is
+"what's new". An installed copy has `System\installed`, saves to `%USERPROFILE%\HyperLoader` instead of `Output\`
+(`paths.INSTALLED`; up to 1.5.x it was `Downloads\HyperLoader`, which Explorer often groups by date – a one-time
+toast says where things go now) and keeps the version of its uninstall entry current.
+
+Output folders: `paths.output_root()` = setting `general.output_dir` (default `DEFAULT_OUTPUT_DIR`). Every tab's
+folder field defaults to a subfolder of it via `default_factory`, which is evaluated on each read – so changing the
+output folder moves every tab that wasn't set by hand. Settings › General › Folders lists the tabs with their own
+folder (`TabFolders`) and resets them in one go. Use `output_root()`, never a fixed path, in new tabs. The logo as plain image is
 `hyperloader\assets\icon.png` (256 px, from `tools\make_icon.py`).
 
 The repo is public, so every installed copy can check and update without a login.

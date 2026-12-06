@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import logging
 import time
+import traceback
 from enum import Enum
 from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from . import errors
 from .logs import JobLog
 from .tasks import run_in_thread
 
@@ -101,7 +103,7 @@ class Job(QObject):
             self._start()
         except Exception as e:  # noqa: BLE001
             log.exception("job start failed")
-            self.fail(str(e))
+            self.fail_error(e)
 
     def cancel(self) -> None:
         if self.state.finished:
@@ -136,6 +138,15 @@ class Job(QObject):
         self.detail = message
         self.log.write(f"ERROR: {message}")
         self._end()
+
+    def fail_error(self, e: BaseException, what: str = "") -> None:
+        """Fail with a readable sentence (core/errors.py); the full error with traceback goes into the job's log.
+        ``what`` names the step, e.g. "Couldn't finish the file"."""
+        if self.state.finished:
+            return
+        self.log.write("".join(traceback.format_exception(e)).rstrip())
+        msg = errors.friendly(e)
+        self.fail(f"{what}: {msg}" if what else msg)
 
     def _end(self) -> None:
         self.ended_at = time.time()
@@ -190,7 +201,7 @@ class ThreadJob(Job):
     def _start(self) -> None:
         run_in_thread(lambda: self.fn(self),
                       on_done=lambda msg: self.succeed(msg or "Done"),
-                      on_error=lambda e: self.fail(str(e) or e.__class__.__name__))
+                      on_error=self.fail_error)
 
     def _cancel(self) -> None:
         self.cancel_requested = True

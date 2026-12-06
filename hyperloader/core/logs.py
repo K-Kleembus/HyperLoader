@@ -38,32 +38,56 @@ def _slug(text: str, maxlen: int = 50) -> str:
 
 
 class JobLog:
-    """Plain text log for a single job (download, separation, ...)."""
+    """Plain text log for a single job (download, separation, ...).
+
+    The file is only created with the first line: queuing a 1000-song playlist costs no disk access, and jobs
+    canceled before they ran leave no empty logs behind."""
+
+    _claimed: set[Path] = set()   # names handed out in this session (several jobs queued in the same second)
+    _folders: set[Path] = set()   # log folders known to exist
 
     def __init__(self, module_id: str, name: str) -> None:
-        folder = LOG_DIR / module_id
-        folder.mkdir(parents=True, exist_ok=True)
+        self.folder = LOG_DIR / module_id
         stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
         name = re.sub(r"^https?://(www\.)?", "", name)
-        base = folder / f"{stamp}_{_slug(name)}"
-        self.path: Path = base.with_suffix(".log")
+        base = f"{stamp}_{_slug(name)}"
+        self.path: Path = self.folder / f"{base}.log"
         n = 2
-        while self.path.exists():  # several jobs started in the same second
-            self.path = folder / f"{base.name}_{n}.log"
+        while self.path in JobLog._claimed:
+            self.path = self.folder / f"{base}_{n}.log"
             n += 1
-        self._fh = open(self.path, "a", encoding="utf-8", buffering=1)
+        JobLog._claimed.add(self.path)
+        self._fh = None
+        self._closed = False
+
+    def _open(self):
+        if self._fh is None and not self._closed:
+            if self.folder not in JobLog._folders:
+                self.folder.mkdir(parents=True, exist_ok=True)
+                JobLog._folders.add(self.folder)
+            self._fh = open(self.path, "a", encoding="utf-8", buffering=1)
+        return self._fh
 
     def write(self, line: str) -> None:
-        if self._fh.closed:
+        fh = self._open()
+        if fh is None or fh.closed:
             return
-        self._fh.write(f"[{time.strftime('%H:%M:%S')}] {line.rstrip()}\n")
+        fh.write(f"[{time.strftime('%H:%M:%S')}] {line.rstrip()}\n")
+
+    def touch(self) -> Path:
+        """Make sure the file exists (to open it in an editor) and return its path."""
+        if not self.path.exists():
+            self.folder.mkdir(parents=True, exist_ok=True)
+            self.path.touch()
+        return self.path
 
     def section(self, title: str) -> None:
         self.write("")
         self.write(f"===== {title} =====")
 
     def close(self) -> None:
-        if not self._fh.closed:
+        self._closed = True
+        if self._fh is not None and not self._fh.closed:
             self._fh.close()
 
 

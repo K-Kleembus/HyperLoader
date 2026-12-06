@@ -15,7 +15,9 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import asdict, dataclass
+import time
+from dataclasses import asdict, dataclass, replace
+from glob import escape as glob_escape
 from pathlib import Path
 
 from PySide6.QtCore import QLocale, QSize, Qt, QTimer
@@ -24,16 +26,18 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QGridLayout, QLineEdit, QWidget,
 )
 
-from ..core import subtitles
+from ..core import errors, loudness, subtitles, sync
 from ..core import theme as T
+from ..core.history import ago, url_key
 from ..core.icons import icon
 from ..core.jobs import Job, JobAction
 from ..core.module import ToolModule
-from ..core.paths import CACHE_DIR, OUTPUT_DIR, APP_DIR, open_in_explorer
+from ..core.paths import APP_DIR, CACHE_DIR, open_in_explorer, output_root
 from ..core.process import ProcessRunner
 from ..core.settings import Field
 from ..core.tasks import run_in_thread
 from ..ui.job_list import JobList
+from ..ui.sync_bar import SyncBar
 from ..ui.widgets import (
     Banner, Card, Segmented, button, hbox, label, page_container, page_header,
 )
@@ -53,6 +57,10 @@ BROWSERS = [("Firefox", "firefox"), ("Chrome", "chrome"), ("Edge", "edge"), ("Br
 FRIENDLY_ERRORS = [
     (r"Sign in to confirm (your age|you.re not a bot)|age-restricted|inappropriate for some users",
      "Sign-in required (age restriction/bot check). Set a current cookies.txt in the settings."),
+    (r"Account authentication is required|only works when logged.in|empty media response|login required"
+     r"|requires? (?:a )?(?:login|sign.?in)|Use --cookies",
+     "{site} only shows this when you're signed in. Sign in to {site} in your browser and set "
+     "“Use cookies” to “Always (read from browser)” (Settings › {site})."),
     (r"Private video", "The video is private."),
     (r"Video unavailable|This video is not available|removed by the uploader", "The video is not available anymore."),
     (r"not available in your country|geo.?restrict", "The video is blocked in your country."),
@@ -61,8 +69,6 @@ FRIENDLY_ERRORS = [
     (r"is not a valid URL", "Invalid link."),
     (r"HTTP Error 403|Requested format is not available|nsig extraction failed|Signature extraction failed",
      "{site} changed something. Update yt-dlp (Settings › Updates) and try again."),
-    (r"Unable to download webpage|getaddrinfo failed|timed out|Connection reset", "Network error. Check your internet connection."),
-    (r"No space left on device|Errno 28", "No space left on the target drive."),
     (r"ffmpeg not found|ffprobe and ffmpeg not found", "FFmpeg was not found (Settings › Updates)."),
     (r"Live event will begin|is upcoming", "The live stream hasn't started yet."),
 ]
@@ -72,6 +78,9 @@ def friendly_error(raw: str, site: str = "YouTube") -> str:
     for pattern, msg in FRIENDLY_ERRORS:
         if re.search(pattern, raw, re.I):
             return msg.replace("{site}", site)
+    general = errors.match(raw)  # disk full, file in use, no permission, network …
+    if general:
+        return general
     raw = re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*)?(\S+:\s*)?", "", raw).strip()
     return raw[:220] or "Unknown error (see log)"
 
@@ -88,6 +97,9 @@ def parse_time(text: str) -> str | None:
 
 SUBTITLE_FORMATS = [("SRT file", "srt"), ("VTT file", "vtt"), ("Plain text", "txt")]
 SUB_PART = ".hl-part"  # marks yt-dlp's raw subtitle file until it is cleaned and converted
+THUMB_EXTS = (".webp", ".jpg", ".jpeg", ".png")
+# "Title.f137.mp4", "Title.fhls-1080p.mp4": one stream, before video and audio are merged
+UNMERGED_RE = re.compile(r"\.f(?:\d+|hls|dash|http)[\w-]*\.\w+$")
 # offered as subtitle languages while no video is analyzed (e.g. for several links at once)
 COMMON_LANGS = ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "tr", "ru", "uk", "ja", "ko", "zh", "ar", "hi"]
 
@@ -117,6 +129,10 @@ class DownloadOptions:
     sub_lang: str = ""             # yt-dlp subtitle key ("de", "en-orig") or a preferred language
     sub_kind: str = ""             # manual | auto | translated; "" = real subtitles, else auto captions
     sub_name: str = ""
+    sync_id: str = ""              # a synced link: yt-dlp keeps an archive, only new items are downloaded
+    normalize: bool = False        # audio: even out the volume afterwards (core/loudness.py)
+    split_chapters: bool = False   # one file per chapter (in a folder named after the video)
+    save_thumbnail: bool = False   # the thumbnail as a .jpg next to the file
 
     def summary(self) -> str:
         if self.mode == "subtitles":
@@ -136,6 +152,10 @@ class DownloadOptions:
             s += f" · {self.audio_name or self.audio_lang} audio"
         if self.clip_start or self.clip_end:
             s += f" · clip {self.clip_start or '0'}–{self.clip_end or 'end'}"
+        elif self.split_chapters:
+            s += " · by chapters"
+        if self.normalize and self.mode == "audio":
+            s += " · normalized"
         if self.playlist:
             s += " · Playlist"
         return s
@@ -156,14 +176,18 @@ class YtDlpJob(Job):
         self.item_idx, self.item_total = 1, 1
         self.stream_idx, self.stream_total = 0, 1
         self.sub_files: list[Path] = []  # raw subtitle files written by yt-dlp
+        self.streams: list[Path] = []  # "[download] Destination:" files (cleaned up when canceled)
+        self.chapter_files: list[Path] = []  # "split by chapters": parts of the item being processed
+        self.split_sources: list[Path] = []  # full files that were split (deleted at the end)
         self.part_tag = f"{SUB_PART}-{os.urandom(3).hex()}"  # own raw file name, jobs may run in parallel
+        self.source, self.variant = url_key(url), download_variant(opts)  # "already downloaded?" (history)
 
     def clone(self) -> "Job":
         return YtDlpJob(self.module, self.url, self.opts)
 
     @property
     def out_dir(self) -> Path:
-        return self.module.ctx.settings.get_path(f"{self.module.id}.{dir_key(self.opts.mode)}") or OUTPUT_DIR
+        return self.module.ctx.settings.get_path(f"{self.module.id}.{dir_key(self.opts.mode)}") or output_root()
 
     def _start(self) -> None:
         cookies = self.module.cookie_args(force=False)
@@ -191,11 +215,31 @@ class YtDlpJob(Job):
 
     def _cancel(self) -> None:
         if self.runner:
-            self.runner.kill()
-        for raw in self.sub_files:  # half-written raw subtitles
-            for p in (raw, raw.with_suffix(".srt")):
-                if self.part_tag in p.name:
-                    p.unlink(missing_ok=True)
+            self.runner.kill(then=self._delete_partials)  # locked until yt-dlp and its FFmpeg are gone
+        else:
+            self._delete_partials()
+
+    def _delete_partials(self) -> None:
+        """What a canceled download leaves behind: half-written raw subtitles, yt-dlp's .part/.ytdl files and
+        streams that were never merged ("Title.f137.mp4"). Only files this job announced; finished items stay."""
+        junk: list[Path] = []
+        for raw in self.sub_files:
+            junk += [p for p in (raw, raw.with_suffix(".srt")) if self.part_tag in p.name]
+        for dest in self.streams:
+            unmerged = bool(UNMERGED_RE.search(dest.name))
+            if not (unmerged or Path(f"{dest}.part").exists()):
+                continue  # a finished file (e.g. an earlier video of the playlist)
+            junk += [Path(f"{dest}.part"), Path(f"{dest}.ytdl")]
+            if unmerged:
+                junk.append(dest)
+            junk += list(dest.parent.glob(glob_escape(dest.name) + ".part-Frag*"))
+            base = UNMERGED_RE.sub("", dest.name) if unmerged else dest.stem
+            junk += [dest.with_name(base + ext) for ext in THUMB_EXTS]  # fetched for embedding, never used
+        for p in junk:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     # ---------------------------------------------------------------- output parsing
     def _on_line(self, line: str) -> None:
@@ -218,8 +262,15 @@ class YtDlpJob(Job):
             self.update(self._overall(0), "Starting download …")
         elif line.startswith("[HL:F]"):
             p = Path(line[6:].strip())
-            if p not in self.outputs:
+            if self.chapter_files:  # split: the parts are the result, the full file goes away
+                self.split_sources.append(p)
+                self.outputs += [c for c in self.chapter_files if c not in self.outputs]
+                self.chapter_files = []
+            elif p not in self.outputs:
                 self.outputs.append(p)
+        elif line.startswith("[SplitChapters] Chapter") and "Destination:" in line:
+            self.chapter_files.append(Path(line.split("Destination:", 1)[1].strip()))
+            self.update(None, f"Splitting chapters … {len(self.chapter_files)}" + self._item_suffix())
         elif line.startswith("[info] Writing video subtitles to:"):
             self.sub_files.append(Path(line.split(":", 1)[1].strip()))
             self.update(None, "Downloading subtitles …" + self._item_suffix())
@@ -227,6 +278,7 @@ class YtDlpJob(Job):
             self.update(None, "Converting subtitles …" + self._item_suffix())
         elif line.startswith("[download] Destination:"):
             self.stream_idx += 1
+            self.streams.append(Path(line.split("Destination:", 1)[1].strip()))
         elif "has already been downloaded" in line:
             self.update(self._overall(100), "Already exists")
         elif line.startswith("ERROR:"):
@@ -278,8 +330,17 @@ class YtDlpJob(Job):
             self._finish_subtitles()
             return
         if code == 0:
-            n = len([o for o in self.outputs if o.exists()])
-            self.succeed(f"Saved to {self.out_dir.name}" + (f" ({n} files)" if n > 1 else ""))
+            for full in self.split_sources:
+                if full not in self.outputs:
+                    full.unlink(missing_ok=True)
+            ff = self.module.ctx.components.get("ffmpeg").locate()
+            files = [o for o in self.outputs if o.exists()]
+            if self.opts.normalize and self.opts.mode == "audio" and ff and files:
+                self.update(None, "Normalizing volume …")
+                run_in_thread(lambda: self._normalize(ff, files), lambda _: self._complete(),
+                              lambda e: self.fail(f"Couldn't normalize the volume: {e}"))
+                return
+            self._complete()
             return
         # automatic second try with cookies (age restriction, bot check ...)
         if not self.used_cookies and self.module.cookies_on_error():
@@ -288,6 +349,33 @@ class YtDlpJob(Job):
             self._run(self.module.cookie_args(force=True))
             return
         self.fail(friendly_error(self.last_error or "yt-dlp exited with an error", self.module.title))
+
+    def _normalize(self, ffmpeg: Path, files: list[Path]) -> None:
+        """Worker thread: one file after the other; stops when the task is canceled."""
+        for i, f in enumerate(files, 1):
+            if self.state.finished:
+                return
+            if len(files) > 1:
+                self.update_from_thread(i / len(files) * 100, f"Normalizing volume … ({i}/{len(files)})")
+            self.log.write(f"{f.name}:")
+            loudness.normalize(ffmpeg, f, self.log.write)
+
+    def _complete(self) -> None:
+        if self.state.finished:  # canceled while normalizing
+            return
+        n = len([o for o in self.outputs if o.exists()])
+        if self.opts.sync_id:
+            changes = {"last_sync": time.time()}
+            if self.title != self.url:
+                changes["title"] = self.title
+            sync.update(self.opts.sync_id, **changes)
+            if not n:  # nothing new: no toast, no history entry
+                self.quiet = self.no_history = True
+                self.succeed("Up to date – nothing new")
+                return
+            self.succeed(f"{n} new · saved to {self.out_dir.name}")
+            return
+        self.succeed(f"Saved to {self.out_dir.name}" + (f" ({n} files)" if n > 1 else ""))
 
     def _finish_subtitles(self) -> None:
         """yt-dlp wrote 'name.hl-part.<lang>.srt': clean it and save it as 'name.<lang>.<format>'."""
@@ -311,6 +399,14 @@ class YtDlpJob(Job):
             self.fail(f"No {lang} subtitles for this video." if lang else "This video has no subtitles.")
             return
         self.succeed(f"Saved to {self.out_dir.name}" + (f" ({n} files)" if n > 1 else ""))
+
+
+def download_variant(o: DownloadOptions) -> str:
+    """What exactly was downloaded: the same link as audio, a clip or other subtitles is something new."""
+    v = o.mode + (f"-{o.sub_lang}" if o.mode == "subtitles" else "")
+    if o.clip_start or o.clip_end:
+        v += f"-clip {o.clip_start}-{o.clip_end}"
+    return v
 
 
 def dir_key(mode: str) -> str:
@@ -341,13 +437,13 @@ class YtDlpModule(ToolModule):
     def settings_fields(self) -> list[Field]:
         p = self.id
         subs = [Field(f"{p}.subs_dir", "Subtitle folder", "folder", section="Save locations",
-                      default_factory=lambda: str(OUTPUT_DIR / f"{self.title} Subtitles"))
+                      default_factory=lambda: str(output_root() / f"{self.title} Subtitles"))
                 ] if self.supports_subtitles else []
         return [
             Field(f"{p}.video_dir", "Video folder", "folder", section="Save locations",
-                  default_factory=lambda: str(OUTPUT_DIR / f"{self.title} Video")),
+                  default_factory=lambda: str(output_root() / f"{self.title} Video")),
             Field(f"{p}.audio_dir", "Audio folder", "folder", section="Save locations",
-                  default_factory=lambda: str(OUTPUT_DIR / f"{self.title} Audio")),
+                  default_factory=lambda: str(output_root() / f"{self.title} Audio")),
             *subs,
             Field(f"{p}.filename", "File name", "text", self.default_filename, section="Save locations",
                   help="yt-dlp output template"),
@@ -457,8 +553,15 @@ class YtDlpModule(ToolModule):
             a += ["--embed-metadata"]
         if o.embed_chapters:
             a += ["--embed-chapters"]
+        if o.split_chapters and not (o.clip_start or o.clip_end):
+            folder = template.rsplit("/", 1)[0] + "/" if "/" in template else ""
+            a += ["--split-chapters", "-o", f"chapter:{folder}%(title)s/%(section_number)02d - %(section_title)s.%(ext)s"]
+        if o.save_thumbnail:
+            a += ["--write-thumbnail", "--convert-thumbnails", "jpg"]
         if o.sponsorblock:
             a += ["--sponsorblock-remove", "sponsor,selfpromo,interaction"]
+        if o.sync_id:
+            a += ["--download-archive", str(sync.archive(o.sync_id))]
         if o.clip_start or o.clip_end:
             a += ["--download-sections", f"*{o.clip_start or '0'}-{o.clip_end or 'inf'}", "--force-keyframes-at-cuts"]
         a += self._extra_args()
@@ -479,8 +582,19 @@ class YtDlpModule(ToolModule):
             return True
         return False
 
+    def offer_link(self, url: str) -> bool:
+        if not re.search(self.url_regex, url, re.I):
+            return False
+        self.page()
+        self.url_edit.setText(url)
+        self.url_edit.setFocus()
+        return True
+
     def extract_urls(self, text: str) -> list[str]:
         return [u.rstrip(").,;\"'") for u in URL_RE.findall(text or "") if re.search(self.url_regex, u, re.I)]
+
+    def claims_url(self, url: str) -> bool:
+        return bool(re.search(self.url_regex, url, re.I))
 
     # ---------------------------------------------------------------- page
     def build_page(self) -> QWidget:
@@ -575,6 +689,17 @@ class YtDlpModule(ToolModule):
         self.cb_playlist = QCheckBox("Download whole playlist")
         self.cb_sponsor = QCheckBox("Remove sponsor segments")
         self.cb_sponsor.setToolTip("Removes sponsors, self-promotion and “subscribe” reminders through SponsorBlock.")
+        self.cb_split = QCheckBox("Split by chapters")
+        self.cb_split.setToolTip("One file per chapter, e.g. the songs of a full album video – in a folder named "
+                                 "after the video. Videos without chapters stay one file.")
+        self.cb_thumbfile = QCheckBox("Save thumbnail as image")
+        self.cb_thumbfile.setToolTip("Also saves the thumbnail as a .jpg next to the file.")
+        self.cb_norm = QCheckBox("Normalize volume")
+        self.cb_norm.setToolTip("All downloads play about equally loud (-14 LUFS, like the streaming services). "
+                                "Re-encodes files that are too quiet or too loud.")
+        self.cb_sync = QCheckBox("Keep in sync")
+        self.cb_sync.setToolTip("For playlists, channels and profiles: downloads everything now, and later only what's "
+                                "new – when HyperLoader starts or with “Sync now”.")
         self.clip_from = QLineEdit()
         self.clip_from.setPlaceholderText("from  0:00")
         self.clip_to = QLineEdit()
@@ -588,12 +713,14 @@ class YtDlpModule(ToolModule):
         cl.setContentsMargins(0, 0, 0, 0)
         self.clip_fields.setLayout(cl)
         # name -> (checkbox, modes it applies to)
+        # related boxes sit next to each other (3 per row): thumbnail, chapters, then playlist + sync last
         self._opt_boxes = [
-            ("thumb", self.cb_thumb, ("video", "audio")), ("meta", self.cb_meta, ("video", "audio")),
-            ("chapters", self.cb_chap, ("video", "audio")), ("compat", self.cb_compat, ("video",)),
-            ("subs", self.cb_subs, ("video",)), ("playlist", self.cb_playlist, ("video", "audio", "subtitles")),
-            ("sponsor", self.cb_sponsor, ("video", "audio")),
-        ]
+            ("thumb", self.cb_thumb, ("video", "audio")), ("thumbfile", self.cb_thumbfile, ("video", "audio")),
+            ("meta", self.cb_meta, ("video", "audio")), ("chapters", self.cb_chap, ("video", "audio")),
+            ("split", self.cb_split, ("video", "audio")), ("sponsor", self.cb_sponsor, ("video", "audio")),
+            ("compat", self.cb_compat, ("video",)), ("subs", self.cb_subs, ("video",)),
+            ("normalize", self.cb_norm, ("audio",)), ("playlist", self.cb_playlist, ("video", "audio", "subtitles")),
+        ] + ([("sync", self.cb_sync, ("video", "audio"))] if self.supports_sync else [])
         boxes = [b for _, b, _ in self._opt_boxes]
         for col in range(3):
             g.setColumnStretch(col, 1)
@@ -605,11 +732,16 @@ class YtDlpModule(ToolModule):
         self.clip_banner = Banner("", "info")
         self.clip_banner.setVisible(False)
         lay.addWidget(self.clip_banner)
+        self.sync_bar = SyncBar(self)
+        lay.addWidget(self.sync_bar)
+        self.dup_banner = Banner("", "info")  # "already downloaded" - nothing is queued until you decide
+        self.dup_banner.setVisible(False)
+        lay.addWidget(self.dup_banner)
 
         # ---- queue
         self.count_lbl = label("", "muted")
         lay.addLayout(hbox(label("Queue", "h2"), self.count_lbl, "stretch"))
-        lay.addWidget(JobList(self.queue, "download", "Nothing downloaded yet", ""), 1)
+        lay.addWidget(JobList(self.queue, "download", "Nothing downloaded yet", "Paste a link above and press Download."), 1)
         self.queue.activity_changed.connect(lambda *_: self._update_count())
         self.queue.job_removed.connect(lambda *_: self._update_count())
         self._update_count()
@@ -657,8 +789,9 @@ class YtDlpModule(ToolModule):
         for cb, n, v in ((self.cb_thumb, "thumb", o.embed_thumbnail), (self.cb_meta, "meta", o.embed_metadata),
                          (self.cb_chap, "chapters", o.embed_chapters), (self.cb_subs, "subs", o.embed_subs),
                          (self.cb_compat, "compat", o.compat), (self.cb_playlist, "playlist", o.playlist),
-                         (self.cb_sponsor, "sponsor", o.sponsorblock)):
-            cb.setChecked(v and n not in self.hidden_options)
+                         (self.cb_sponsor, "sponsor", o.sponsorblock), (self.cb_split, "split", o.split_chapters),
+                         (self.cb_thumbfile, "thumbfile", o.save_thumbnail), (self.cb_norm, "normalize", o.normalize)):
+            cb.setChecked(v and not self._option_hidden(n))
         self._fill_languages()
         self._sync_mode()
 
@@ -672,6 +805,8 @@ class YtDlpModule(ToolModule):
             embed_thumbnail=self.cb_thumb.isChecked(), embed_metadata=self.cb_meta.isChecked(),
             embed_chapters=self.cb_chap.isChecked(), embed_subs=self.cb_subs.isChecked(),
             playlist=self.cb_playlist.isChecked(), sponsorblock=self.cb_sponsor.isChecked(),
+            split_chapters=self.cb_split.isChecked(), save_thumbnail=self.cb_thumbfile.isChecked(),
+            normalize=self.cb_norm.isChecked(),
             clip_start=self.clip_from.text().strip(), clip_end=self.clip_to.text().strip(),
             sub_format=self.sf.currentData() or "srt")
         analyzed = url is not None and url == self._info_url and self._info is not None
@@ -689,7 +824,7 @@ class YtDlpModule(ToolModule):
 
     def _save_options(self) -> None:
         o = asdict(self.current_options())
-        for k in ("clip_start", "clip_end", "audio_lang", "audio_name", "sub_lang", "sub_kind", "sub_name"):
+        for k in ("clip_start", "clip_end", "audio_lang", "audio_name", "sub_lang", "sub_kind", "sub_name", "sync_id"):
             o.pop(k)  # per download, not remembered
         o["audio_pref"], o["sub_pref"] = self._audio_pref, self._sub_pref
         self.ctx.settings.set(self._opts_key(), o)
@@ -706,6 +841,11 @@ class YtDlpModule(ToolModule):
         d = self.ctx.settings.get_path(f"{self.id}.{dir_key(mode)}")
         self.target.setText(d.name if d else "")
 
+    def _option_hidden(self, name: str) -> bool:
+        """Hidden for this site – "split" goes with "chapters", "thumbfile" with "thumb"."""
+        parent = {"split": "chapters", "thumbfile": "thumb"}.get(name, name)
+        return name in self.hidden_options or parent in self.hidden_options
+
     def _layout_options(self, mode: str) -> None:
         """Lays out the checkboxes that matter in this mode without gaps."""
         g = self.more_grid
@@ -713,7 +853,7 @@ class YtDlpModule(ToolModule):
             g.removeWidget(w)
         g.removeWidget(self.clip_lbl)
         g.removeWidget(self.clip_fields)
-        shown = [w for n, w, modes in self._opt_boxes if mode in modes and n not in self.hidden_options]
+        shown = [w for n, w, modes in self._opt_boxes if mode in modes and not self._option_hidden(n)]
         for i, w in enumerate(shown):
             g.addWidget(w, i // 3, i % 3)
         for n, w, modes in self._opt_boxes:
@@ -851,10 +991,74 @@ class YtDlpModule(ToolModule):
             if parse_time(t) is None:
                 self.ctx.notify.emit("Enter clip times as 1:23 or 1:02:03", "", "warning")
                 return
-        self.add_urls(urls, o)
+        if self.supports_sync and self.cb_sync.isChecked():
+            for u in urls:
+                self.keep_in_sync(u, o)
+            self.cb_sync.setChecked(False)  # per link, not remembered
+            self.url_edit.clear()
+            return
+        dupes = self._downloaded_before(urls, o)
+        fresh = [u for u in urls if u not in dupes]
+        if fresh:
+            self.add_urls(fresh, o)
         self.url_edit.clear()
         self.clip_from.clear()
         self.clip_to.clear()
+        self._show_dupes(dupes, o)
+
+    # ---------------------------------------------------------------- synced links
+    @property
+    def supports_sync(self) -> bool:  # playlists/channels/profiles exist on this site
+        return "playlist" not in self.hidden_options or bool(self.collection_regex)
+
+    def keep_in_sync(self, url: str, o: DownloadOptions) -> None:
+        """Remember the link and download it now; later syncs only fetch what's new."""
+        keep = {k: v for k, v in asdict(o).items() if k not in ("clip_start", "clip_end", "sync_id", "sub_lang",
+                                                                 "sub_kind", "sub_name", "audio_lang", "audio_name")}
+        title = self._info.title if url == self._info_url and self._info is not None else url
+        item = sync.add(self.id, url, title, keep)
+        self.sync_item(item)
+
+    def sync_item(self, item: dict) -> None:
+        raw = item.get("options") or {}
+        o = DownloadOptions(**{k: v for k, v in raw.items() if k in DownloadOptions.__dataclass_fields__})
+        o = replace(o, playlist=True, sync_id=item["id"], clip_start="", clip_end="")
+        self.add_urls([item["url"]], o)
+
+    def _downloaded_before(self, urls: list[str], o: DownloadOptions) -> dict[str, object]:
+        """Single videos that were downloaded the same way before and whose files still exist."""
+        if o.playlist or not self.ctx.settings.get("general.warn_duplicates"):
+            return {}
+        out = {}
+        for u in urls:
+            if self.collection_regex and re.search(self.collection_regex, u, re.I):
+                continue
+            e = self.ctx.history.find(url_key(u), download_variant(o))
+            if e is not None:
+                out[u] = e
+        return out
+
+    def _show_dupes(self, dupes: dict, o: DownloadOptions) -> None:
+        b = self.dup_banner
+        if not dupes:
+            b.setVisible(False)
+            return
+        b.clear_actions()
+        urls = list(dupes)
+
+        def again() -> None:
+            b.setVisible(False)
+            self.add_urls(urls, o)
+        if len(urls) == 1:
+            e = dupes[urls[0]]
+            files = [p for p in e.output_paths() if p.exists()]
+            b.set(f"Already downloaded {ago(e.time)}: {e.title}", "info")
+            b.add_action("Show file", lambda: open_in_explorer(files[-1], True))
+        else:
+            b.set(f"{len(urls)} of the links were downloaded before – they were skipped.", "info")
+        b.add_action("Download again", again, kind="primary")
+        b.add_action("✕", lambda: b.setVisible(False), kind="ghost")
+        b.setVisible(True)
 
     def add_urls(self, urls: list[str], opts: DownloadOptions | None = None) -> None:
         self.page()  # make sure the queue exists

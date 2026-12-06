@@ -8,17 +8,20 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QComboBox, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QWidget
 
+from ..core import audio_fx, errors
+from ..core import theme as T
 from ..core.engines import PythonEngine, engine_env
 from ..core.jobs import Job
 from ..core.module import ToolModule
-from ..core.paths import MODELS_DIR, OUTPUT_DIR, WORKERS_DIR, open_in_explorer
+from ..core.paths import MODELS_DIR, OUTPUT_KEY, WORKERS_DIR, open_in_explorer, output_root
 from ..core.process import ProcessRunner
 from ..core.settings import Field
+from ..core.tasks import run_in_thread
 from ..core.theme import ACCENT_PINK_YELLOW
 from ..ui.job_list import JobList
-from ..ui.widgets import Banner, Card, DropZone, Segmented, button, hbox, label, page_container, page_header
+from ..ui.widgets import Banner, Card, DropZone, ElidedCombo, Segmented, button, hbox, label, page_container, page_header
 
 log = logging.getLogger("hyperloader.instrumentler")
 
@@ -31,7 +34,19 @@ MODELS = [
     ("Karaoke – keeps backing vocals (becruily)", "mel_band_roformer_karaoke_becruily.ckpt"),
     ("MDX-Net Inst HQ5 – fast, good without a GPU", "UVR-MDX-NET-Inst_HQ_5.onnx"),
 ]
-FORMATS = [("WAV (lossless)", "WAV"), ("FLAC (lossless, smaller than WAV)", "FLAC"), ("MP3 320k", "MP3")]
+FORMATS = [("WAV (lossless)", "WAV"), ("FLAC (lossless, smaller)", "FLAC"), ("MP3 320k", "MP3")]
+
+
+def _semitone_text(n: int) -> str:
+    if not n:
+        return "Original key"
+    unit = "semitone" if abs(n) == 1 else "semitones"
+    return f"{'+' if n > 0 else '−'}{abs(n)} {unit} ({'higher' if n > 0 else 'lower'})"
+
+
+KEYS = [(_semitone_text(n), n) for n in range(-6, 7)]
+TEMPOS = [("Original tempo" if t == 100 else f"{t}% ({'faster' if t > 100 else 'slower'})", t)
+          for t in (75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125)]
 
 
 class AudioSeparatorEngine(PythonEngine):
@@ -52,6 +67,13 @@ class SepOptions:
     stems: str = "instrumental"  # instrumental | vocals | both
     model: str = MODELS[0][1]
     format: str = "WAV"
+    semitones: int = 0       # key change, done afterwards with FFmpeg (Rubber Band)
+    tempo: int = 100         # percent
+    analyze: bool = True     # detect tempo (BPM) and key
+
+    def changes(self) -> str:
+        """"+2 st · 90%" – empty when key and tempo stay as they are."""
+        return audio_fx.change_suffix(self.semitones, self.tempo).strip(" []")
 
 
 # ====================================================================== engine process
@@ -128,8 +150,7 @@ class EngineWorker(QObject):
         self.ready = False
         job, self.current = self.current, None
         if job and not job.state.finished:
-            hint = next((t for t in reversed(self.tail) if "Error" in t or "error" in t), "")
-            job.fail(f"AI engine quit unexpectedly{': ' + hint[:160] if hint else ''}")
+            job.fail(errors.crash("The AI engine", code, self.tail))
 
     def kill(self) -> None:
         if self.proc:
@@ -154,9 +175,11 @@ class SeparationJob(Job):
     def __init__(self, module: "InstrumentlerModule", file: Path, opts: SepOptions) -> None:
         stem_txt = {"instrumental": "Instrumental", "vocals": "Vocals", "both": "Instrumental + vocals"}[opts.stems]
         model_txt = next((t for t, v in MODELS if v == opts.model), opts.model).split(" – ")[0]
-        super().__init__(module.id, file.stem, f"{stem_txt} · {opts.format} · {model_txt}")
+        sub = f"{stem_txt} · {opts.format} · {model_txt}" + (f" · {opts.changes()}" if opts.changes() else "")
+        super().__init__(module.id, file.stem, sub)
         self.module, self.file, self.opts = module, file, opts
         self.id = uuid.uuid4().hex
+        self.analysis: dict = {}
 
     def clone(self) -> "Job":
         return SeparationJob(self.module, self.file, self.opts)
@@ -165,11 +188,11 @@ class SeparationJob(Job):
         if not self.file.exists():
             self.fail("File not found")
             return
-        out_dir = self.module.ctx.settings.get_path("instrumentler.output_dir") or OUTPUT_DIR
+        out_dir = self.module.ctx.settings.get_path("instrumentler.output_dir") or output_root()
         model_dir = self.module.ctx.settings.get_path("instrumentler.model_dir") or MODELS_DIR
         cmd = {"cmd": "separate", "id": self.id, "file": str(self.file), "out_dir": str(out_dir),
                "model": self.opts.model, "model_dir": str(model_dir), "format": self.opts.format,
-               "stems": self.opts.stems}
+               "stems": self.opts.stems, "analyze": self.opts.analyze}
         self.log.section("Separation")
         self.log.write(f"File: {self.file}")
         self.log.write(f"Model: {self.opts.model}  Format: {self.opts.format}  Result: {self.opts.stems}")
@@ -184,10 +207,47 @@ class SeparationJob(Job):
         elif kind == "done":
             self.outputs = [Path(p) for p in ev.get("outputs", [])]
             self.module.worker.job_finished(self)
-            self.succeed(f"Done · {len(self.outputs)} file(s)")
+            self.analysis = ev.get("analysis") or {}
+            if self.analysis:
+                self.log.write(f"Tempo: {self.analysis.get('bpm')} BPM · Key: {self.analysis.get('key')} "
+                               f"(confidence {self.analysis.get('key_confidence')})")
+            if not (self.opts.changes() or self.analysis):
+                self._finish()
+                return
+            ff = self.module.ctx.components.get("ffmpeg").locate()
+            self.update(None, "Changing key and tempo …" if self.opts.changes() else "Saving tempo and key …")
+            run_in_thread(lambda: self._post(ff), lambda _: self._finish(),
+                          lambda e: self.fail_error(e, "Couldn't change key/tempo"))
         elif kind == "error":
             self.module.worker.job_finished(self)
-            self.fail(ev.get("message", "Error"))
+            self.fail(errors.friendly(ev.get("message", "")))
+
+    def _post(self, ffmpeg: Path | None) -> None:
+        """Worker thread: key/tempo change, then BPM + key tags (as they are after the change)."""
+        o = self.opts
+        if o.changes():
+            if ffmpeg is None:
+                raise RuntimeError("FFmpeg is missing (Settings › Updates)")
+            self.outputs = [audio_fx.change(ffmpeg, f, o.semitones, o.tempo, self.log.write) for f in self.outputs]
+        bpm, key = self.result_tempo_key()
+        for f in self.outputs:
+            try:
+                audio_fx.write_bpm_key(f, bpm, key)
+            except Exception as e:  # noqa: BLE001 - tags are a bonus
+                self.log.write(f"Couldn't write BPM/key tags to {f.name}: {e}")
+
+    def result_tempo_key(self) -> tuple[float, str]:
+        """Tempo and key of the result (a key/tempo change moves them too)."""
+        bpm = float(self.analysis.get("bpm") or 0) * self.opts.tempo / 100
+        key = audio_fx.transpose_key(self.analysis.get("key") or "", self.opts.semitones)
+        return bpm, key
+
+    def _finish(self) -> None:
+        if self.state.finished:  # canceled meanwhile
+            return
+        bpm, key = self.result_tempo_key()
+        extra = (f" · {round(bpm)} BPM" if bpm else "") + (f" · {key}" if key else "")
+        self.succeed(f"Done · {len(self.outputs)} file(s){extra}")
 
     def _cancel(self) -> None:
         # the model can't be interrupted mid-song -> restart the engine
@@ -216,7 +276,7 @@ class InstrumentlerModule(ToolModule):
     def settings_fields(self) -> list[Field]:
         return [
             Field("instrumentler.output_dir", "Output folder", "folder", section="Save locations",
-                  default_factory=lambda: str(OUTPUT_DIR / "Instrumentals")),
+                  default_factory=lambda: str(output_root() / "Instrumentals")),
             Field("instrumentler.model_dir", "AI model folder", "folder", section="Save locations",
                   default_factory=lambda: str(MODELS_DIR),
                   help="AI models are downloaded here automatically on first use (0.2–1 GB each)."),
@@ -253,26 +313,56 @@ class InstrumentlerModule(ToolModule):
         card = Card(padding=18, spacing=12)
         self.stems = Segmented([("Instrumental", "instrumental", "music"), ("Vocals only", "vocals", "mic"),
                                 ("Both", "both", None)])
-        self.model = QComboBox()
-        self.fmt = QComboBox()
+        self.model = ElidedCombo(9)  # the choices on the left never get cut off; these two give way instead
+        self.fmt = ElidedCombo(6)
         for t, v in FORMATS:
             self.fmt.addItem(t, v)
         self.target = button("", "folder", kind="ghost", tooltip="Open output folder",
                              on_click=lambda: open_in_explorer(
-                                 self.ctx.settings.get_path("instrumentler.output_dir") or OUTPUT_DIR))
-        card.add(hbox(self.stems, self.model, self.fmt, "stretch", self.target))
-        self.drop = DropZone("Drop songs here", "",
-                             AUDIO_EXT, "music")
+                                 self.ctx.settings.get_path("instrumentler.output_dir") or output_root()))
+        self.fx_note = label("", "muted")  # "+2 st · 90%" – a reminder while the options are closed
+        self.more_btn = button("Options", "sliders")
+        self.more_btn.setCheckable(True)
+        self.more_btn.setFixedWidth(T.OPTIONS_BTN_W)
+        self.more_btn.toggled.connect(lambda on: self.more.setVisible(on))
+        card.add(hbox(self.stems, self.model, self.fmt, "stretch", self.fx_note, self.target, self.more_btn))
+
+        self.more = QWidget()
+        self.more.setObjectName("Transparent")
+        g = QGridLayout(self.more)
+        g.setContentsMargins(2, 4, 0, 0)
+        g.setHorizontalSpacing(32)
+        g.setVerticalSpacing(8)
+        self.key = QComboBox()
+        for t, v in KEYS:
+            self.key.addItem(t, v)
+        self.tempo = QComboBox()
+        for t, v in TEMPOS:
+            self.tempo.addItem(t, v)
+        for c in (self.key, self.tempo):
+            c.setMinimumWidth(240)
+        self.cb_analyze = QCheckBox("Detect tempo and key")
+        rows = [("Key", self.key, "Higher or lower, same speed – e.g. to fit your voice."),
+                ("Tempo", self.tempo, "Faster or slower, same key."),
+                ("Analysis", self.cb_analyze, "Shown in the list and saved in the file (BPM and key tags).")]
+        for r, (name, w, hint) in enumerate(rows):
+            g.addWidget(label(name, "formlabel"), r, 0)
+            g.addLayout(hbox(w, label(hint, "faint"), "stretch"), r, 1)
+        g.setColumnStretch(1, 1)
+        self.more.setVisible(False)
+        card.add(self.more)
+        self.drop = DropZone("Drop songs here", "or click to choose", AUDIO_EXT, "music")
         self.drop.files_dropped.connect(self.receive_files)
         card.add(self.drop)
         lay.addWidget(card)
 
         lay.addWidget(label("Queue", "h2"))
-        lay.addWidget(JobList(q, "music", "No songs yet", ""), 1)
+        lay.addWidget(JobList(q, "music", "No songs yet", "Drop songs above, or click there to choose them."), 1)
 
         self._fill_models()
         self._load_options()
-        for sig in (self.stems.changed, self.model.currentIndexChanged, self.fmt.currentIndexChanged):
+        for sig in (self.stems.changed, self.model.currentIndexChanged, self.fmt.currentIndexChanged,
+                    self.key.currentIndexChanged, self.tempo.currentIndexChanged, self.cb_analyze.toggled):
             sig.connect(lambda *_: self._save_options())
         self.ctx.settings.changed.connect(self._on_setting)
         self.engine.status_changed.connect(self._update_engine_banner)
@@ -285,7 +375,7 @@ class InstrumentlerModule(ToolModule):
         if key in ("instrumentler.python", "instrumentler.device"):
             self.worker.stop()
             self.engine.refresh(online=False)
-        if key == "instrumentler.output_dir":
+        if key in ("instrumentler.output_dir", OUTPUT_KEY):
             self._update_target()
 
     def _fill_models(self) -> None:
@@ -310,7 +400,8 @@ class InstrumentlerModule(ToolModule):
             raw = self.ctx.settings.get("instrumentler.last_options") or {}
             return SepOptions(**{k: v for k, v in raw.items() if k in SepOptions.__dataclass_fields__})
         return SepOptions(stems=self.stems.value() or "instrumental", model=self.model.currentData(),
-                          format=self.fmt.currentData())
+                          format=self.fmt.currentData(), semitones=self.key.currentData(),
+                          tempo=self.tempo.currentData(), analyze=self.cb_analyze.isChecked())
 
     def _load_options(self) -> None:
         raw = self.ctx.settings.get("instrumentler.last_options") or {}
@@ -318,10 +409,21 @@ class InstrumentlerModule(ToolModule):
         self.stems.set_value(o.stems)
         self.model.setCurrentIndex(max(0, self.model.findData(o.model)))
         self.fmt.setCurrentIndex(max(0, self.fmt.findData(o.format)))
+        self.key.setCurrentIndex(max(0, self.key.findData(o.semitones)))
+        self.tempo.setCurrentIndex(max(0, self.tempo.findData(o.tempo)))
+        self.cb_analyze.setChecked(o.analyze)
         self._update_target()
+        self._update_fx_note()
 
     def _save_options(self) -> None:
         self.ctx.settings.set("instrumentler.last_options", asdict(self.current_options()))
+        self._update_fx_note()
+
+    def _update_fx_note(self) -> None:
+        ch = self.current_options().changes()
+        self.fx_note.setText(ch)
+        self.fx_note.setToolTip("Key/tempo change for the next songs (Options)" if ch else "")
+        self.fx_note.setVisible(bool(ch))
 
     def _update_engine_banner(self) -> None:
         b = self.engine_banner

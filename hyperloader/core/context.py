@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from PySide6.QtCore import QObject, Signal
 
+from . import integration
 from .components import Component, components, set_restart_after_update
 from .history import history
 from .jobs import Job, JobQueue, JobState, ThreadJob
@@ -16,6 +18,7 @@ from .theme import ACCENT_BLUE, theme
 if TYPE_CHECKING:
     from .module import ToolModule
 
+LINK_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
 log = logging.getLogger("hyperloader")
 
 
@@ -23,6 +26,7 @@ class AppContext(QObject):
     notify = Signal(str, str, str)   # title, message, level (info|success|error|warning)
     navigate = Signal(str)           # module id (or "settings[:section]")
     component_jobs_changed = Signal()  # an install/update of a component started or ended
+    choose_tool = Signal(list, list)   # files that several tools can take: paths, module ids -> the window asks
 
     def __init__(self) -> None:
         super().__init__()
@@ -57,20 +61,63 @@ class AppContext(QObject):
 
     def handle_arguments(self, args: list[str]) -> None:
         """Command-line args / second-instance args: files and URLs are routed to the right module."""
-        files: dict[str, list[Path]] = {}
+        found: list[tuple[Path, list[str]]] = []
         for a in args:
+            if a.lower().startswith(integration.SCHEME + ":"):  # from the browser: filled in, never started
+                link = integration.link_from_arg(a)
+                if link:
+                    self.offer_link(link)
+                continue
             p = Path(a)
             if p.exists():
-                targets = self.modules_accepting(p)
+                targets = [m.id for m in self.modules_accepting(p)]
                 if targets:
-                    files.setdefault(targets[0].id, []).append(p)
+                    found.append((p, targets))
                 continue
             for m in self.modules:
                 if m.receive_text(a):
                     self.navigate.emit(m.id)
                     break
+        if not found:
+            return
+        # several tools take all of these files (e.g. audio: Instrumentler, Converter, Transcribe): ask which one
+        common = [mid for mid in found[0][1] if all(mid in t for _, t in found)]
+        if len(common) > 1 and self.window is not None:
+            self.choose_tool.emit([p for p, _ in found], common)
+            return
+        files: dict[str, list[Path]] = {}
+        for p, targets in found:
+            files.setdefault(common[0] if common else targets[0], []).append(p)
         for mid, paths in files.items():
             self.send_files(mid, paths)
+
+    def route_text(self, text: str) -> list[str]:
+        """Links pasted or dropped anywhere in the app: every tab gets its links filled in (nothing starts by
+        itself – options stay the user's choice) and the first of them opens. Returns the titles of those tabs."""
+        urls = list(dict.fromkeys(u.rstrip(".,;:!?)]}>'\"") for u in LINK_RE.findall(text or "")))
+        groups: dict[str, list[str]] = {}
+        fallback = self.module("web")
+        for u in urls:
+            owner = next((m for m in self.modules if m.claims_url(u)), fallback)
+            if owner is not None:
+                groups.setdefault(owner.id, []).append(u)
+        opened: list[str] = []
+        for mid, links in groups.items():
+            m = self.module(mid)
+            if m is not None and m.offer_link(" ".join(links)):
+                if not opened:
+                    self.navigate.emit(m.id)
+                opened.append(m.title)
+        return opened
+
+    def offer_link(self, url: str) -> bool:
+        """The tab that owns the link gets it filled in ("Other sites" takes the rest)."""
+        owners = [m for m in self.modules if m.claims_url(url)]
+        for m in owners + [m for m in self.modules if m not in owners]:
+            if m.offer_link(url):
+                self.navigate.emit(m.id)
+                return True
+        return False
 
     # ---------------------------------------------------------------- jobs
     def on_job_finished(self, job: Job) -> None:
