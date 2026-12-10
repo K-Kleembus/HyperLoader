@@ -97,6 +97,15 @@ holds a link, since they depend on the site; the folder button stays usable. Wit
 sites drift by as chips (`ui/marquee.Marquee`: two copies of the chips for a seamless loop, pauses on hover, runs only
 while visible, stands still when Windows' animation effects are off) along the bottom edge; it hides (keeping its space) once there is a link. Empty states have a title only – no instructions.
 
+### Motion
+`ui/motion.py`: short animations for state changes only (100–140 ms, progress 180 ms, OutCubic in / InCubic out),
+never blocking input: the new state is usable at once, a new action interrupts or retargets a running one, all skipped when Windows' animation effects are off or the widget isn't on screen.
+`crossfade(stack)` before a page switch (main tabs, Settings sections): the old page's snapshot fades out over the
+new, already clickable page. `reveal(w, show)` grows/shrinks a block (every `Banner` does this in `setVisible`, the
+options panels, job cards); `Burst` lets only a few through at once, so a playlist or "Clear all" doesn't animate.
+`smooth_value(bar, v)` glides progress forward. `Segmented` draws its selection as one pill (`QFrame#SegmentPill`)
+that glides to the chosen segment. Not animated: typing, text, menus, dialogs, scrolling.
+
 ### Sign in to YouTube
 Settings › Download › YouTube starts with an account card (`ToolModule.settings_header()` → `youtube.AccountCard`).
 "Sign in" runs `workers/youtube_signin.py` as its own process (pythonw of the app runtime): a pywebview window on Edge

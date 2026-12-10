@@ -7,27 +7,15 @@ The edges fade out instead of cutting chips off.
 """
 from __future__ import annotations
 
-import ctypes
-import sys
 from typing import Callable
 
 from PySide6.QtCore import QElapsedTimer, QPointF, Qt, QTimer
 from PySide6.QtGui import QBrush, QLinearGradient
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QHBoxLayout, QWidget
 
+from . import motion
+
 FADE = 64  # px of fade at each edge
-
-
-def animations_enabled() -> bool:
-    """Windows' "Animation effects" (Settings › Accessibility › Visual effects)."""
-    if sys.platform != "win32":
-        return True
-    on = ctypes.c_bool(True)
-    try:
-        ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)  # SPI_GETCLIENTAREAANIMATION
-    except (AttributeError, OSError):
-        return True
-    return bool(on.value)
 
 
 class Marquee(QWidget):
@@ -45,7 +33,7 @@ class Marquee(QWidget):
         self.setFixedHeight(self.strip.sizeHint().height())
         self.offset = 0.0
         self.paused = False
-        self.moving = animations_enabled()
+        self.moving = motion.enabled()
         self._clock = QElapsedTimer()
         self._timer = QTimer(self, interval=16, timerType=Qt.PreciseTimer, timeout=self._tick)
         self._fx = QGraphicsOpacityEffect(self)

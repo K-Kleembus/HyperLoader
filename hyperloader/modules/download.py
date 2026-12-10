@@ -36,6 +36,7 @@ from ..core.paths import OUTPUT_KEY, open_in_explorer, output_root
 from ..core.tasks import run_in_thread
 from ..ui.job_list import JobList
 from ..ui.sync_bar import SyncBar
+from ..ui import motion
 from ..ui.marquee import Marquee
 from ..ui.widgets import (
     Banner, Card, IconTile, PageHeader, Segmented, button, hbox, label, page_container, retain_size,
@@ -619,8 +620,8 @@ class DownloaderView(QObject):
     def _show_more(self) -> None:
         on = self.more_btn.isChecked() and self.more_btn.isEnabled()
         music = self._music_site() is not None
-        self.video_more.setVisible(on and not music)
-        self.music_more.setVisible(on and music)
+        motion.reveal(self.video_more, on and not music)
+        motion.reveal(self.music_more, on and music)
 
     def _layout_options(self, mode: str) -> None:
         """Lays out the checkboxes that matter for this mode and site without gaps."""

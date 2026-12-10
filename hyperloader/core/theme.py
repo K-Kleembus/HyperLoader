@@ -182,7 +182,8 @@ QPushButton[kind="segment"] {{
     min-height: {CONTROL_H - 8}px; max-height: {CONTROL_H - 8}px; color: {TEXT_MUTED};
 }}
 QPushButton[kind="segment"]:hover {{ background: {HOVER}; color: {TEXT}; }}
-QPushButton[kind="segment"]:checked {{ background: {brush}; color: {a.on_accent}; }}
+QPushButton[kind="segment"]:checked, QPushButton[kind="segment"]:checked:hover {{ background: transparent; color: {a.on_accent}; }}
+QFrame#SegmentPill {{ background: {brush}; border: none; border-radius: {RADIUS - 1}px; }}
 
 /* ---------- inputs ---------- */
 QLineEdit, QSpinBox, QComboBox {{

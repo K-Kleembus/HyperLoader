@@ -24,6 +24,7 @@ from .core.paths import (
 from .core.settings import settings
 from .core.theme import TEXT_MUTED, theme
 from .modules import MODULES
+from .ui import motion
 from .ui.after_done import AfterDone
 from .ui.backdrop import Backdrop
 from .ui.header import AccentLine, Header
@@ -209,7 +210,10 @@ class MainWindow(QMainWindow):
         animate = self.isVisible()
         theme.set_current(m.current_accent(), animate)  # page carries its own stylesheet -> instant; the frame shifts
         self.header.set_current(self._tab_for(mid), animate)
-        self.stack.setCurrentIndex(self._page_index(m))
+        idx = self._page_index(m)
+        if animate and idx != self.stack.currentIndex():
+            motion.crossfade(self.stack)
+        self.stack.setCurrentIndex(idx)
         settings.set("general.last_tab", mid)
         m.on_activated()
 

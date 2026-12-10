@@ -11,6 +11,7 @@ from ..core.icons import icon
 from ..core.jobs import Job, JobQueue, JobState
 from ..core.paths import open_file, open_in_explorer
 from .widgets import EmptyState, GlyphLabel, button, icon_button, label, scroll
+from . import motion
 
 CHUNK = 25  # cards built per event-loop pass: a 1000-song playlist fills in quickly without freezing the window
 
@@ -162,8 +163,11 @@ class JobCard(QFrame):
         if j.progress is None and running:
             self.bar.setRange(0, 0)
         else:
-            self.bar.setRange(0, 1000)
-            self.bar.setValue(int((j.progress or 0) * 10))
+            if self.bar.maximum() == 0:  # from "busy" to a real value: no glide from 0
+                self.bar.setRange(0, 1000)
+                self.bar.setValue(int((j.progress or 0) * 10))
+            else:
+                motion.smooth_value(self.bar, int((j.progress or 0) * 10))
 
         ic, color = STATE_STYLE[j.state]
         self.glyph.set_glyph(ic or j.kind_icon, color or self.accent.light())
@@ -247,6 +251,7 @@ class JobList(QWidget):
         self.only = only or (lambda j: True)
         self.cards: dict[int, JobCard] = {}
         self._pending: list[Job] = []  # added, card not built yet
+        self._burst = motion.Burst()
         self._flush_scheduled = False
         self.inner = QWidget()
         self.inner.setObjectName("Transparent")
@@ -304,7 +309,12 @@ class JobList(QWidget):
                 mine = keys[id(job)]
                 pos = bisect.bisect_left(placed, mine)
                 placed.insert(pos, mine)
+                card.setVisible(False)
                 self.list_lay.insertWidget(pos, card)
+                if self._burst.allow():
+                    motion.reveal(card, True)  # a new job glides in
+                else:
+                    card.setVisible(True)
         if self._pending:
             self._flush_scheduled = True
             QTimer.singleShot(0, self._flush)
@@ -315,8 +325,14 @@ class JobList(QWidget):
             self._pending.remove(job)
         card = self.cards.pop(id(job), None)
         if card:
-            card.setParent(None)
-            card.deleteLater()
+            def drop(visible: bool, card=card) -> None:
+                if not visible:
+                    card.setParent(None)
+                    card.deleteLater()
+            if self._burst.allow() and card.isVisible():
+                motion.reveal(card, False, apply=drop)  # folds away; "Clear all" just clears
+            else:
+                drop(False)
         self._update_empty()
 
     def _update_empty(self) -> None:

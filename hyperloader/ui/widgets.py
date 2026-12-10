@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal, QTimer, QPropertyAnimation
+from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, Signal, QTimer, QPropertyAnimation
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
@@ -208,6 +208,14 @@ class Segmented(QFrame):
         self._values: list[object] = []
         self._icons: list[str | None] = []
         self._accent = T.theme.accent
+        # the selection is one pill under the buttons that glides to the chosen one (like the tab underline)
+        self.pill = QFrame(self)
+        self.pill.setObjectName("SegmentPill")
+        self.pill.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.pill.hide()
+        self._pill_anim = QPropertyAnimation(self.pill, b"geometry", self)
+        self._pill_anim.setDuration(130)
+        self._pill_anim.setEasingCurve(QEasingCurve.OutCubic)
         for i, (text, value, ic) in enumerate(options):
             b = QPushButton(text)
             b.setCheckable(True)
@@ -220,7 +228,42 @@ class Segmented(QFrame):
             self._icons.append(ic)
         self.group.idClicked.connect(lambda i: self.changed.emit(self._values[i]))
         self.group.idToggled.connect(lambda *_: self._paint_icons())
+        self.group.idToggled.connect(lambda _i, on: on and self._place_pill(True))
         self._paint_icons()
+
+    def _place_pill(self, animate: bool) -> None:
+        b = self.group.checkedButton()
+        if b is None or b.isHidden():
+            self.pill.hide()
+            return
+        to = b.geometry()
+        from . import motion
+        if not animate and self._pill_anim.state() == QPropertyAnimation.Running:
+            self._pill_anim.setEndValue(to)  # a relayout while gliding: keep gliding, to the new place
+            return
+        self._pill_anim.stop()
+        if animate and self.pill.isVisible() and self.isVisible() and motion.enabled() and motion.on_screen(self):
+            self._pill_anim.setStartValue(self.pill.geometry())
+            self._pill_anim.setEndValue(to)
+            self._pill_anim.start()
+        else:
+            self.pill.setGeometry(to)
+        self.pill.show()
+        self.pill.lower()
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._place_pill(False)
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        super().showEvent(e)
+        QTimer.singleShot(0, self._settle)  # buttons have their places after the layout ran
+
+    def _settle(self) -> None:
+        try:
+            self._place_pill(False)
+        except RuntimeError:  # deleted meanwhile
+            pass
 
     def _paint_icons(self) -> None:
         for i, ic in enumerate(self._icons):
@@ -406,6 +449,10 @@ class Banner(QFrame):
         lay.addWidget(self.text, 1)
         lay.addLayout(self.actions)
         self.set(text, level)
+
+    def setVisible(self, visible: bool) -> None:  # noqa: N802 - grows in / folds away instead of jumping
+        from . import motion
+        motion.reveal(self, visible, apply=lambda v: QFrame.setVisible(self, v))
 
     def set(self, text: str, level: str = "info") -> None:
         c = QColor(self.COLORS.get(level, "#5B8DEF"))
