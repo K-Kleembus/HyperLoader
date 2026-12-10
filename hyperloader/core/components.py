@@ -19,7 +19,7 @@ from PySide6.QtCore import QObject, Signal
 
 from ..version import APP_NAME, UPDATE_REPO, VERSION
 from . import net
-from .paths import APP_DIR, BIN_DIR, CACHE_DIR, FROZEN, LOG_DIR, SYSTEM_DIR
+from .paths import APP_DIR, BIN_DIR, CACHE_DIR, FROZEN, LOG_DIR, SYSTEM_DIR, YTDLP_PLUGINS_DIR
 from .process import run_capture, run_streaming
 from .settings import Field, settings
 from .tasks import run_in_thread
@@ -174,6 +174,14 @@ class YtDlpTool(BinaryTool):
         if code != 0:
             raise RuntimeError("yt-dlp update failed (see log)")
         return f"yt-dlp is up to date ({self.read_version()})"
+
+
+def ytdlp_speed_args() -> list[str]:
+    """yt-dlp options for every download: HLS/DASH fragments over 8 connections, and YouTube's single files
+    (throttled per connection) in pieces over 8 connections by our plugin (ytdlp_plugins/…/hl_parallel_http.py,
+    falls back to yt-dlp's own download on any problem). Same files as before, only faster.
+    --no-plugin-dirs first: plugins the user installed for their own yt-dlp stay out."""
+    return ["--concurrent-fragments", "8", "--no-plugin-dirs", "--plugin-dirs", str(YTDLP_PLUGINS_DIR)]
 
 
 class DenoTool(BinaryTool):

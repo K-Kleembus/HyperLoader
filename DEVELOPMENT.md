@@ -28,8 +28,9 @@ hyperloader/
     icons.py, net.py, paths.py, tasks.py
   ui/                 reusable widgets, job list, header, backdrop (accent glow behind the pages),
                       component_progress (install/update progress next to a component)
-  modules/            the tabs (home, youtube, tiktok, spotify, apple_music, instrumentler, settings)
-                      ytdlp_base.py = shared yt-dlp tab, music_base.py = shared music-link tab
+  modules/            the tabs (home, download, instrumentler, converter, transcribe, more, settings) and the sites
+                      the Download tab hands links to (youtube, tiktok, sites.py, spotify, apple_music)
+                      ytdlp_base.py = shared yt-dlp site, music_base.py = shared music-link site
   music/              music pipeline (Spotify/Apple Music links → search → download → tags)
   workers/            scripts that run in other Pythons (AI engine, updater)
 ```
@@ -59,11 +60,59 @@ hyperloader/
   must fit the minimum window width (940 px) with the combos at their minimum.
 - Every list that can be empty gets an `EmptyState` with a sentence that says what to do.
 
+## Download tab and sites
+There is one **Download** tab (`modules/download.py`) for every link. Sites (`is_site = True`: YouTube, TikTok, Instagram,
+X, Twitch, Reddit, Facebook, Spotify, Apple Music, SoundCloud, Bandcamp, Other sites) are listed one by one under More
+and can be pinned like any tool (none is by default). The page is `DownloaderView`: the Download tab's view takes any
+link, a site's own tab is the same view `locked` to that site – fixed accent and options (its own
+`<site>.last_options`), only its jobs in the list (`JobList(only=…)`), and links of other sites get a banner with
+"Open in Download" (or in that site's tab when it's pinned). On the Download tab, while you type or paste, `DownloadModule.groups()` asks each site `claims_url()` (first match in `MODULES` order, "Other sites"
+takes the rest) and the page takes the first link's site: accent (`current_accent()`; the header + input card get that
+site's stylesheet, the window frame shifts through `theme.set_current`), logo, title and the options row – video/audio/
+subtitles for `YtDlpModule` sites, format and sources for `MusicLinkModule` services. No link: neutral accent
+(`ACCENT_DOWNLOAD`) and every video option. Links without `https://` ("youtu.be/…") count too (`find_links`).
+
+Video options are shared by all yt-dlp sites (setting `download.video_options`, first taken from the old
+`youtube.last_options`); `YtDlpModule.restrict()` switches off what a site can't do (`modes()`, `hidden_options`) for its
+downloads only, so the choice comes back for the next site. Music options are bound to the service's own settings.
+Several links of different sites at once: each site gets its links (`_queue`), the subtitle says "and links of N more
+sites". Sites keep their settings, cookies, folders and synced links (Settings › Download lists them; a pinned site also gets an entry
+of its own, an unpinned site's page has a "‹ Download" breadcrumb, `navigate("settings:youtube")` works either way). `navigate("<site>")` and links from the browser, a drop
+or Ctrl+V (`AppContext.route_text` → `DownloadModule.target_for`) go to the site tab you're on if they're its links, else
+the Download tab if you're on it, else the site's tab if it's pinned, else the Download tab – filled in, never started.
+
+One queue for everything (`make_queue(lane_limit=…)`): a job's `module_id` is its lane, each site's "Max. parallel
+downloads" is that lane's limit, so a long playlist never holds up another site's video. Sites point `self.queue` at it
+(`MusicLinkModule.attach()` also expands read links into songs); jobs carry their site's `accent`, so each card and
+progress bar has the site's color. A site's `busy_jobs()` / badge counts its own jobs (`lane_jobs()`); `ctx.busy()` skips sites (the Download tab counts
+them), and "More" doesn't light up for site jobs while the Download tab is in the bar.
+
+A tab bar saved before the Download tab existed gets it once, in front of its first site tab (`tabs.migrate()`).
+Sections under More and in the tab bar editor: `ui/tab_bar_editor.SECTIONS` – Download, Video & social, Music,
+Audio & video tools (Instrumentler, Converter, Transcribe).
+
+
+On the Download tab the option row (`opts_row`) and "Options" are greyed out (disabled + opacity) until the field
+holds a link, since they depend on the site; the folder button stays usable. With an empty queue and no link, the
+sites drift by as chips (`ui/marquee.Marquee`: two copies of the chips for a seamless loop, pauses on hover, runs only
+while visible, stands still when Windows' animation effects are off) along the bottom edge; it hides (keeping its space) once there is a link. Empty states have a title only – no instructions.
+
+### Sign in to YouTube
+Settings › Download › YouTube starts with an account card (`ToolModule.settings_header()` → `youtube.AccountCard`).
+"Sign in" runs `workers/youtube_signin.py` as its own process (pythonw of the app runtime): a pywebview window on Edge
+WebView2 (part of Windows 11, pywebview is ~4 MB in requirements.txt), in a private session that is deleted when the
+window closes. As soon as YouTube sets `LOGIN_INFO`, the page goes to robots.txt (no scripts), the cookies are written
+to `data/youtube_cookies.txt` and the window closes; `youtube.cookies_file` then points there. Nothing else ever uses
+that session, so the browser can't rotate the cookies away (why exported cookies kept dying) – yt-dlp writes the rotated
+ones back into the file itself. When yt-dlp reports "cookies are no longer valid", the card switches to "sign-in
+expired" and a notification says so once. Reading cookies straight from installed browsers isn't possible: Chrome/Edge
+encrypt them per app (App-Bound Encryption) and Opera locks the database while it runs. Test without an account:
+`python hyperloader/workers/youtube_signin.py out.txt --probe`.
 ## Tab bar and "More"
-Every module with `show_in_tabs = True` is a tool. All tools are listed under **More** (`modules/more.py`), grouped
+Every module with `show_in_tabs = True` is a tool (sites included). All tools are listed under **More** (`modules/more.py`), grouped
 by `category` (`"video"`, `"music"`, `"tools"`). The tab bar shows Home, the *pinned* tools and More; the home page
 shows the same pinned tools as cards. Which tools are pinned and in which order lives in one setting,
-`general.tabs` (`core/tabs.py`, default: YouTube, TikTok, Spotify, Apple Music, Instrumentler); it is changed by the pin
+`general.tabs` (`core/tabs.py`, default: Download, Instrumentler, Converter, Transcribe); it is changed by the pin
 on a More card (`ui/tool_tile.py`), by right-clicking a tab and in Settings › Tab bar (`ui/tab_bar_editor.py`: a pinned
 list – drag, arrows or Alt+Up/Down to sort, "Unpin" – and a "Not pinned" list with a "Pin" button each; no checkboxes).
 Header, home page and the settings navigation all listen to that key and rebuild themselves.
@@ -96,29 +145,37 @@ icons only (names as tooltips), and with very many pinned tools the logo drops i
 2. Add it to `MODULES` in `modules/__init__.py`. Done – card under More, color, settings, logs,
    history and badge work automatically; pin it to get a tab.
 
-## New yt-dlp downloader (e.g. SoundCloud)
+## New yt-dlp site (e.g. SoundCloud)
 ```python
 class SoundCloudModule(YtDlpModule):
     id = "soundcloud"; title = "SoundCloud"; accent = Accent("#FF5500", "#FFAA00")
     url_regex = r"soundcloud\.com/"; supports_video = False
     description = "Tracks and playlists from SoundCloud"
 ```
-UI, options, cookies, error messages, logs – all inherited from `ytdlp_base.py`.
-The site tabs in `modules/sites.py` (Instagram, X, Twitch, Reddit, Facebook, SoundCloud, Bandcamp) are exactly that.
+Options, cookies, error messages, logs – all inherited from `ytdlp_base.py`; the Download tab recognizes its links.
+The sites in `modules/sites.py` (Instagram, X, Twitch, Reddit, Facebook, SoundCloud, Bandcamp) are exactly that.
 `OtherSitesModule` (id `web`) takes any link; it must stay after every other site in `MODULES`, because links go to the
-first module whose `receive_text()` accepts them, and its clipboard suggestion skips links another tab `claims_url()`.
-Vimeo has no tab: yt-dlp needs a signed-in account for vimeo.com links (they still work under "Other sites" with cookies).
+first site that `claims_url()` them (it claims none itself, it's the fallback).
+Vimeo is no site of its own: yt-dlp needs a signed-in account for vimeo.com links (they still work under "Other sites" with cookies).
 
-Audio tracks and subtitles: when one link is in the field, `ytdlp_info.probe()` reads it in the background
+Audio tracks and subtitles: when one link of a yt-dlp site is in the Download field, `ytdlp_info.probe()` reads it in the background
 (`yt-dlp -J`, first video of a playlist). The audio-track combo only appears when the video has several
 languages; the subtitle-language combo (mode "Subtitles") lists real subtitles, then auto-generated, then
 auto-translated ones. These choices only apply to the analyzed link – other links get the original audio and
 the preferred subtitle language (the last one picked by hand). Subtitles are written as `name.hl-part-<id>.<lang>.srt`
-and then cleaned up and converted by `core/subtitles.py` (SRT, VTT or plain text). The mode is offered on every
-tab that supports video and doesn't hide `"subs"`.
+and then cleaned up and converted by `core/subtitles.py` (SRT, VTT or plain text). The mode is offered for every
+site that supports video and doesn't hide `"subs"`.
 Per site: `hidden_options` (options that make no sense there), `default_filename`,
 `collection_regex` (links that always download everything into a subfolder, e.g. TikTok profiles)
 and `compat_before_res` (see `modules/tiktok.py`).
+
+Download speed: every yt-dlp download gets `components.ytdlp_speed_args()` – `--concurrent-fragments 8` (HLS/DASH)
+and our yt-dlp plugin `ytdlp_plugins/hyperloader/yt_dlp_plugins/postprocessor/hl_parallel_http.py` (loaded by
+yt-dlp.exe through `--plugin-dirs`, never imported by the app). YouTube throttles each connection of the clients that
+still work without a PO token to a few dozen KiB/s; the plugin wraps `HttpFD.real_download` and fetches YouTube https
+formats of known size in 256 KiB pieces over 8 connections into yt-dlp's normal `.part` file (same bytes, file names,
+progress lines and cancel cleanup). On any error it deletes its `.part` and lets yt-dlp download as usual (a warning in
+the job log). If a yt-dlp update changes the internals it relies on, it silently does nothing.
 
 ## Synced links and repeat downloads
 `core/sync.py` keeps the synced links (setting `sync.items`: id, module, link, title, options, last sync). A module
@@ -190,7 +247,7 @@ subtitle cues (≤ 2 lines × 42 characters, ≤ 6 s) and `render()` writes SRT,
 - `tagging.py` writes tags + cover + lyrics (mp3/m4a/opus/ogg/flac, via mutagen).
 
 A new importer (e.g. Deezer playlists) only needs a reader that returns a `Collection`
-and a small tab class: subclass `MusicLinkModule` (`modules/music_base.py`), set `service` and
+and a small site class: subclass `MusicLinkModule` (`modules/music_base.py`), set `service` and
 `url_re`, implement `read_link()` – search, download, tags, .m3u8 and the version picker are
 shared (see `modules/apple_music.py`).
 
@@ -214,8 +271,7 @@ list), `quiet` (no toast) and `no_history` (one history entry per playlist inste
 ## Links from anywhere
 `MainWindow.take_links(text, files)`: the home page's link field, Ctrl+V outside a text field (`paste_anywhere`) and
 drops on the window. Files → `ctx.handle_arguments` (asks via `choose_tool` when several tools fit); links →
-`ctx.route_text`, which groups them by the tab that `claims_url` them ("Other sites" takes the rest) and calls each
-tab's `offer_link` with its links – filled in, never started. Ctrl+1…9 = the n-th tab, Ctrl+, = Settings (the
+`ctx.route_text`, which fills them in on the Download tab (it picks the site of each) – never started. Ctrl+1…9 = the n-th tab, Ctrl+, = Settings (the
 tab tooltips show them).
 
 ## When all tasks are done
@@ -229,7 +285,7 @@ the arguments and may hibernate instead), shutdown = `shutdown /s /t 0` without 
 `MainWindow._on_integration_setting`, re-applied on every start because the portable folder can move).
 - `hyperloader:` links: HKCU `Software\Classes\hyperloader`, command = the launcher (or pythonw + main.py in
   development). The bookmarklet sends `hyperloader:<encoded page URL>`. `link_from_arg()` lets only http(s) links
-  through; `AppContext.offer_link()` hands it to the owning tab's `offer_link()`, which fills the field and never
+  through; `AppContext.offer_link()` fills it in on the Download tab and never
   starts a download (any website can open such links). A second instance forwards it over the local socket.
 - "Send to": `%APPDATA%\Microsoft\Windows\SendTo\HyperLoader.lnk` (via `QFile.link`). Files several tools accept
   go through `AppContext.choose_tool` → `ui/tool_chooser.py`.

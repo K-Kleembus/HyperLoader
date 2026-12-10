@@ -290,7 +290,10 @@ class SettingsModule(ToolModule):
         row.addWidget(self.nav)
         row.addWidget(self.stack, 1)
 
-        self.tool_modules = {m.id: m for m in self.ctx.modules if m is not self and m.settings_fields()}
+        self.tool_modules = {m.id: m for m in self.ctx.modules
+                             if m is not self and not m.is_site and (m.settings_fields() or m.id == "download")}
+        # sites (YouTube, Spotify …) are listed on the Download page, each with a page of its own below it
+        self.site_modules = {m.id: m for m in self.ctx.modules if m.is_site and m.settings_fields()}
         self.pages: dict[str, QWidget] = {}         # built on first visit: opening Settings stays fast
         self.back_buttons: dict[str, QWidget] = {}  # "‹ More tools" on pages of tools that aren't pinned
         self.current = "general"
@@ -302,8 +305,9 @@ class SettingsModule(ToolModule):
 
     # ---------------------------------------------------------------- navigation
     def _nav_tools(self) -> tuple[list[ToolModule], list[ToolModule]]:
-        """(tools with settings in the tab bar – in its order, the other tools with settings – catalog order)"""
-        pinned = [m for m in tabs.pinned(self.ctx.modules) if m.id in self.tool_modules]
+        """(tools and sites with settings in the tab bar – in its order, the other tools with settings – catalog order;
+        sites that aren't pinned are listed on the Download page)"""
+        pinned = [m for m in tabs.pinned(self.ctx.modules) if m.id in self.tool_modules or m.id in self.site_modules]
         listed = {m.id for m in tabs.tools(self.ctx.modules)}
         pinned += [m for m in self.tool_modules.values() if m.id not in listed]  # not pinnable: always listed
         rest = [m for m in self.tool_modules.values() if m not in pinned]
@@ -337,10 +341,20 @@ class SettingsModule(ToolModule):
         self.nav.addItem(it)
 
     def _nav_id(self, sid: str) -> str:
-        """The navigation entry a page belongs to: tools that aren't pinned live under "More tools"."""
-        if sid in self.tool_modules and sid not in {m.id for m in self._nav_tools()[0]}:
+        """The navigation entry a page belongs to: tools that aren't pinned live under "More tools",
+        sites under Download."""
+        pinned = {m.id for m in self._nav_tools()[0]}
+        if sid in self.site_modules and sid not in pinned:
+            sid = "download"
+        if sid in self.tool_modules and sid not in pinned:
             return self.MORE_TOOLS
         return sid
+
+    def _update_back(self, sid: str) -> None:
+        """The breadcrumb above a page shows while the page has no navigation entry of its own."""
+        b = self.back_buttons.get(sid)
+        if b is not None:
+            b.setVisible(self._nav_id(sid) != sid)
 
     def _select_nav(self) -> None:
         want = self._nav_id(self.current)
@@ -364,8 +378,7 @@ class SettingsModule(ToolModule):
             self.pages[sid] = w
             self.stack.addWidget(w)
         self.current = sid
-        if sid in self.back_buttons:
-            self.back_buttons[sid].setVisible(self._nav_id(sid) == self.MORE_TOOLS)
+        self._update_back(sid)
         self.stack.setCurrentWidget(w)
         self._select_nav()
 
@@ -374,6 +387,10 @@ class SettingsModule(ToolModule):
                     "about": self._about_page, self.MORE_TOOLS: self._more_tools_page}
         if sid in builders:
             return builders[sid]()
+        if sid == "download" and sid in self.tool_modules:
+            return self._download_page(self.tool_modules[sid])
+        if sid in self.site_modules:
+            return self._site_page(self.site_modules[sid])
         m = self.tool_modules.get(sid)
         return self._tool_page(m) if m else None
 
@@ -396,8 +413,7 @@ class SettingsModule(ToolModule):
             else:
                 self.stack.removeWidget(old)
                 old.deleteLater()
-        if self.current in self.back_buttons:
-            self.back_buttons[self.current].setVisible(self._nav_id(self.current) == self.MORE_TOOLS)
+        self._update_back(self.current)
 
     def show_section(self, sid: str) -> None:
         self.page()
@@ -422,7 +438,51 @@ class SettingsModule(ToolModule):
         back = button("More tools", "back", kind="ghost", on_click=lambda: self._open(self.MORE_TOOLS))
         self.back_buttons[m.id] = back
         open_btn = button(f"Open {m.title}", "open", kind="ghost", on_click=lambda: self.ctx.navigate.emit(m.id))
-        return self._wrap(m.title, build_form(self.ctx, m.settings_fields()), open_btn, back=back)
+        return self._wrap(m.title, self._form(m), open_btn, back=back)
+
+    def _form(self, m: ToolModule) -> QWidget:
+        """The module's settings, below its own header widget if it has one."""
+        form = build_form(self.ctx, m.settings_fields())
+        head = m.settings_header()
+        if head is None:
+            return form
+        host = QWidget()
+        host.setObjectName("Transparent")
+        host.setLayout(vbox(head, form, spacing=16))
+        return host
+
+    def _download_page(self, m: ToolModule) -> QWidget:
+        """The sites the Download tab hands links to – each with its own folders, cookies and options."""
+        back = button("More tools", "back", kind="ghost", on_click=lambda: self._open(self.MORE_TOOLS))
+        self.back_buttons[m.id] = back
+        open_btn = button(f"Open {m.title}", "open", kind="ghost", on_click=lambda: self.ctx.navigate.emit(m.id))
+        host = QWidget()
+        host.setObjectName("Transparent")
+        lay = vbox(spacing=T.GAP)
+        host.setLayout(lay)
+        lay.addWidget(label("The Download tab picks the site from the link. Every site keeps its own folders, "
+                            "cookies and download settings. Sites pinned to the tab bar also have an entry of their "
+                            "own on the left.", "muted", wrap=True))
+        sites = list(self.site_modules.values())
+        for cat, title in (("video", "Video & social"), ("music", "Music")):
+            items = [s for s in sites if s.category == cat and s.id != "web"]
+            if items:
+                lay.addSpacing(8)
+                lay.addWidget(label(title, "h3"))
+                for s in items:
+                    lay.addWidget(self._tool_row(s))
+        if "web" in self.site_modules:
+            lay.addSpacing(8)
+            lay.addWidget(label("Everything else", "h3"))
+            lay.addWidget(self._tool_row(self.site_modules["web"]))
+        lay.addStretch(1)
+        return self._wrap(m.title, host, open_btn, back=back)
+
+    def _site_page(self, m: ToolModule) -> QWidget:
+        back = button("Download", "back", kind="ghost", on_click=lambda: self._open("download"))
+        self.back_buttons[m.id] = back
+        open_btn = button(f"Open {m.title}", "open", kind="ghost", on_click=lambda: self.ctx.navigate.emit(m.id))
+        return self._wrap(m.title, self._form(m), open_btn, back=back)
 
     def _more_tools_page(self) -> QWidget:
         host = QWidget()

@@ -175,7 +175,10 @@ class MainWindow(QMainWindow):
     def _update_more_badge(self) -> None:
         more = self.header.tabs.get("more")
         if more is not None:
-            more.set_badge(sum(n for mid, n in self._badges.items() if mid not in self.header.tabs))
+            # a site's jobs already light up the Download tab when that one is in the bar
+            hub_shown = "download" in self.header.tabs
+            more.set_badge(sum(n for mid, n in self._badges.items() if mid not in self.header.tabs
+                               and not (hub_shown and (m := self.ctx.module(mid)) is not None and m.is_site)))
 
     def _tab_menu(self, mid: str, pos) -> None:
         if mid == "settings":
@@ -204,7 +207,7 @@ class MainWindow(QMainWindow):
             return
         self.current = mid
         animate = self.isVisible()
-        theme.set_current(m.accent, animate)  # page carries its own stylesheet -> instant; the frame shifts
+        theme.set_current(m.current_accent(), animate)  # page carries its own stylesheet -> instant; the frame shifts
         self.header.set_current(self._tab_for(mid), animate)
         self.stack.setCurrentIndex(self._page_index(m))
         settings.set("general.last_tab", mid)
@@ -399,6 +402,7 @@ def run() -> int:
     except Exception:  # noqa: BLE001
         pass
 
+    tabs.migrate()  # tab bar / start tab from before the Download tab
     ctx = AppContext()
     for cls in MODULES:
         m = cls(ctx)

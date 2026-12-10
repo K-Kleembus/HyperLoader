@@ -33,6 +33,9 @@ class ToolModule(QObject):
     description: str = ""
     show_in_tabs: bool = True    # False: not a tool (settings); everything else is listed under "More"
     category: str = "tools"      # section under "More": "video", "music" or "tools"
+    # a site the Download tab hands links to (YouTube, Spotify ...). Its own settings, accent, cookies and synced
+    # links; it can be pinned as a tab of its own (a Download page for just this site), but isn't by default
+    is_site: bool = False
 
     def __init__(self, ctx: "AppContext") -> None:
         super().__init__()
@@ -44,6 +47,10 @@ class ToolModule(QObject):
     def settings_fields(self) -> list[Field]:
         """Declarative settings; rendered automatically on the settings page."""
         return []
+
+    def settings_header(self) -> QWidget | None:
+        """Optional widget above the settings form (e.g. the YouTube account)."""
+        return None
 
     def components(self) -> list[Component]:
         """External tools/runtimes this module brings along (shown under Components)."""
@@ -81,6 +88,10 @@ class ToolModule(QObject):
         for it in sync.items(self.id):
             self.sync_item(it)
 
+    def current_accent(self) -> Accent:
+        """The accent the window shows while this page is open (the Download tab: the site of the link)."""
+        return self.accent
+
     def on_activated(self) -> None:
         """Tab became visible."""
 
@@ -88,8 +99,12 @@ class ToolModule(QObject):
         """App window got focus while this tab is visible (e.g. check clipboard)."""
 
     def shutdown(self) -> None:
-        if self.queue:
+        if self.queue and not self.is_site:  # a site's queue is the Download tab's
             self.queue.cancel_all()
+
+    def lane_jobs(self) -> list:
+        """A site's unfinished jobs in the Download tab's shared queue."""
+        return [j for j in self.queue.active if j.module_id == self.id] if self.queue else []
 
     # ---------------------------------------------------------------- helpers
     def page(self) -> QWidget:
@@ -104,9 +119,9 @@ class ToolModule(QObject):
             theme.style_page(self._page, self.accent)
         return self._page
 
-    def make_queue(self, max_parallel=lambda: 1) -> JobQueue:
+    def make_queue(self, max_parallel=lambda: 1, lane_limit=None) -> JobQueue:
         """Create this module's job queue, hooked into history and notifications."""
-        q = JobQueue(self.id, max_parallel)
+        q = JobQueue(self.id, max_parallel, lane_limit)
         q.accent = self.accent
         q.activity_changed.connect(self.badge_changed)
         q.job_finished.connect(self.ctx.on_job_finished)
@@ -114,4 +129,6 @@ class ToolModule(QObject):
         return q
 
     def busy_jobs(self) -> int:
+        if self.is_site:
+            return len(self.lane_jobs())
         return len(self.queue.active) if self.queue else 0

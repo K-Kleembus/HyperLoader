@@ -38,4 +38,4 @@ class SpotifyModule(MusicLinkModule):
 
     def truncated_notice(self, col: Collection) -> tuple[str, str]:
         return ("Only the first 100 songs were added",
-                "Longer playlists need your own Spotify access (client ID and secret). Add it under Settings › Spotify.")
+                "Longer playlists need your own Spotify access (client ID and secret). Add it under Settings › Download › Spotify.")

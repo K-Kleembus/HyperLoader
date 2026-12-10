@@ -216,10 +216,14 @@ class JobQueue(QObject):
     job_finished = Signal(object)
     activity_changed = Signal(int)  # number of running + queued jobs
 
-    def __init__(self, module_id: str, max_parallel: Callable[[], int] = lambda: 1) -> None:
+    def __init__(self, module_id: str, max_parallel: Callable[[], int] = lambda: 1,
+                 lane_limit: Callable[[str], int] | None = None) -> None:
         super().__init__()
         self.module_id = module_id
         self.max_parallel = max_parallel
+        # one queue for several sites (the Download tab): each job's module_id is its own lane with its own
+        # limit, so a 300-song playlist never holds up a single video of another site
+        self.lane_limit = lane_limit
         self.jobs: list[Job] = []
         self.actions: list[JobAction] = []  # extra context-menu actions for jobs of this queue
         self._pump_timer = QTimer(self, singleShot=True, interval=0)
@@ -277,6 +281,9 @@ class JobQueue(QObject):
         self._pump_timer.start()
 
     def _pump(self) -> None:
+        if self.lane_limit is not None:
+            self._pump_lanes()
+            return
         limit = max(1, int(self.max_parallel()))
         running = len(self.running)
         for j in self.jobs:
@@ -284,6 +291,22 @@ class JobQueue(QObject):
                 break
             if j.state == JobState.QUEUED:
                 running += 1
+                j.start()
+        self._emit_activity()
+
+    def _pump_lanes(self) -> None:
+        running: dict[str, int] = {}
+        for j in self.running:
+            running[j.module_id] = running.get(j.module_id, 0) + 1
+        limits: dict[str, int] = {}
+        for j in self.jobs:
+            if j.state != JobState.QUEUED:
+                continue
+            lane = j.module_id
+            if lane not in limits:
+                limits[lane] = max(1, int(self.lane_limit(lane) or 1))
+            if running.get(lane, 0) < limits[lane]:
+                running[lane] = running.get(lane, 0) + 1
                 j.start()
         self._emit_activity()
 

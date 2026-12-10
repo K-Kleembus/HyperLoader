@@ -40,10 +40,13 @@ class JobCard(QFrame):
     DETAIL_W = 330
     BAR_W = 240
 
-    def __init__(self, job: Job, queue: JobQueue) -> None:
+    def __init__(self, job: Job, queue: JobQueue, scope=None) -> None:
         super().__init__()
         self.job, self.queue = job, queue
-        self.accent = getattr(queue, "accent", None) or T.theme.accent
+        # the jobs "all" means in the menu (a site's tab: only its own jobs of the shared queue)
+        self.scope = scope or (lambda: list(queue.jobs))
+        # a job may bring its own color (the Download tab's list: each site's), else the queue's
+        self.accent = getattr(job, "accent", None) or getattr(queue, "accent", None) or T.theme.accent
         self.setObjectName("Card")
         self.setFixedHeight(self.HEIGHT)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -59,6 +62,8 @@ class JobCard(QFrame):
         self.bar.setRange(0, 1000)
         self.bar.setTextVisible(False)
         self.bar.setFixedWidth(self.BAR_W)
+        if getattr(job, "accent", None) is not None:
+            self.bar.setStyleSheet(f"QProgressBar::chunk {{ background: {self.accent.qss_brush()}; border-radius: 2px; }}")
         self._bar_shown: bool | None = None
 
         self.btn_open = icon_button("play", "Open", self._open)
@@ -212,26 +217,34 @@ class JobCard(QFrame):
             m.addAction(icon("cancel"), "Cancel", j.cancel)
         # whole list (the list also empties itself on every restart)
         q = self.queue
-        failed = [x for x in q.jobs if x.state == JobState.FAILED and x.retryable]
+        jobs = self.scope()
+        failed = [x for x in jobs if x.state == JobState.FAILED and x.retryable]
         if len(failed) > 1:  # e.g. a playlist after the connection dropped
             m.addAction(icon("retry"), f"Run all failed again ({len(failed)})", lambda: [q.retry(x) for x in failed])
-        if sum(1 for x in q.jobs if x.state.finished) > 1:
-            m.addAction(icon("clear"), "Clear all finished", q.clear_finished)
-        if len(q.active) > 1:
+        finished = [x for x in jobs if x.state.finished]
+        if len(finished) > 1:
+            m.addAction(icon("clear"), "Clear all finished", lambda: [q.remove(x) for x in finished])
+        if sum(1 for x in jobs if not x.state.finished) > 1:
             m.addAction(icon("cancel"), "Cancel all", self._cancel_all)
         m.exec(self.mapToGlobal(pos))
 
     def _cancel_all(self) -> None:
         if QMessageBox.question(self, "Cancel all", "Cancel all running and queued tasks?") == QMessageBox.Yes:
-            self.queue.cancel_all()
+            for j in self.scope():
+                if not j.state.finished:
+                    j.cancel()
 
 
 class JobList(QWidget):
-    """Scrollable list of all jobs of a queue (newest on top) with an empty state."""
+    """Scrollable list of all jobs of a queue (newest on top) with an empty state.
 
-    def __init__(self, queue: JobQueue, empty_icon: str, empty_title: str, empty_text: str) -> None:
+    ``only``: show just the jobs it accepts (a site's tab shows its own jobs of the Download tab's queue)."""
+
+    def __init__(self, queue: JobQueue, empty_icon: str, empty_title: str, empty_text: str, only=None,
+                 empty_extra: QWidget | None = None) -> None:
         super().__init__()
         self.queue = queue
+        self.only = only or (lambda j: True)
         self.cards: dict[int, JobCard] = {}
         self._pending: list[Job] = []  # added, card not built yet
         self._flush_scheduled = False
@@ -241,7 +254,7 @@ class JobList(QWidget):
         self.list_lay.setContentsMargins(0, 0, 0, 0)
         self.list_lay.setSpacing(T.GAP)
         self.list_lay.addStretch(1)
-        self.empty = EmptyState(empty_icon, empty_title, empty_text)
+        self.empty = EmptyState(empty_icon, empty_title, empty_text, empty_extra)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.empty)
@@ -257,13 +270,18 @@ class JobList(QWidget):
         """Visual order: newest first, but jobs of one group (a playlist) in their own order."""
         first: dict[int, int] = {}
         keys = {}
-        for i, j in enumerate(self.queue.jobs):
+        for i, j in enumerate(j for j in self.queue.jobs if self.only(j)):
             g = id(j.group) if j.group is not None else None
             start = first.setdefault(g, i) if g is not None else i
             keys[id(j)] = (-start, i)
         return keys
 
+    def _scope(self) -> list[Job]:
+        return [j for j in self.queue.jobs if self.only(j)]
+
     def _add(self, job: Job) -> None:
+        if not self.only(job):
+            return
         self._pending.append(job)
         if not self._flush_scheduled:
             self._flush_scheduled = True
@@ -281,7 +299,7 @@ class JobList(QWidget):
             for job in batch:
                 if id(job) not in keys or id(job) in self.cards:  # removed again meanwhile / already shown
                     continue
-                card = JobCard(job, self.queue)
+                card = JobCard(job, self.queue, self._scope)
                 self.cards[id(job)] = card
                 mine = keys[id(job)]
                 pos = bisect.bisect_left(placed, mine)

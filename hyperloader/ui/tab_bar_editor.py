@@ -12,7 +12,9 @@ from ..core import tabs
 from ..core import theme as T
 from .widgets import Card, GlyphLabel, IconTile, button, hbox, icon_button, label, retain_size, vbox
 
-SECTIONS = [("video", "Video & social"), ("music", "Music"), ("tools", "Tools")]
+# sections of the tools under "More" and in the editor's "Not pinned" list (``ToolModule.category``)
+SECTIONS = [("download", "Download"), ("video", "Video & social"), ("music", "Music"),
+            ("tools", "Audio & video tools")]
 ROW_H = 50
 
 

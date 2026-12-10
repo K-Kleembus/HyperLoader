@@ -1,8 +1,10 @@
-"""The "synced links" row on a download page: how many, when last synced, "Sync now" and a menu to manage them."""
+"""The "synced links" row on a download page: how many, when last synced, "Sync now" and a menu to manage them.
+
+``module`` is a module with synced links, or the Download tab (``synced_items()``: the links of every site)."""
 from __future__ import annotations
 
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QTimer, QUrl
 from PySide6.QtWidgets import QFrame, QMenu
 
 from ..core import sync
@@ -25,14 +27,19 @@ class SyncBar(QFrame):
                    spacing=10, margins=(14, 6, 8, 6))
         self.setLayout(lay)
         module.ctx.settings.changed.connect(self._on_setting)
-        self.refresh()
+        self.hide()
+        QTimer.singleShot(0, self.refresh)  # once it sits in the page (shown before that, it'd flash as a window)
 
     def _on_setting(self, key: str, _v) -> None:
         if key == sync.KEY:
             self.refresh()
 
+    def _items(self) -> list[dict]:
+        own = getattr(self.module, "synced_items", None)
+        return own() if own is not None else sync.items(self.module.id)
+
     def refresh(self) -> None:
-        its = sync.items(self.module.id)
+        its = self._items()
         if not its:
             self.hide()
             return
@@ -45,7 +52,7 @@ class SyncBar(QFrame):
 
     def _menu(self) -> None:
         m = QMenu(self)
-        for it in sync.items(self.module.id):
+        for it in self._items():
             title = it.get("title") or it["url"]
             sub = m.addMenu(title if len(title) < 60 else title[:57] + "…")
             sub.addAction(icon("retry", T.TEXT_MUTED), "Sync now", lambda i=it: self.module.sync_item(i))

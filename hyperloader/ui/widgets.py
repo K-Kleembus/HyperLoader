@@ -429,7 +429,7 @@ class Banner(QFrame):
 
 
 class EmptyState(QWidget):
-    def __init__(self, icon_name: str, title: str, text: str) -> None:
+    def __init__(self, icon_name: str, title: str, text: str, extra: QWidget | None = None) -> None:
         super().__init__()
         g = GlyphLabel(icon_name, 34, T.TEXT_FAINT)
         t = label(title, "h3")
@@ -438,7 +438,8 @@ class EmptyState(QWidget):
             s.hide()
         for w in (t, s):
             w.setAlignment(Qt.AlignCenter)
-        lay = vbox("stretch", g, t, s, "stretch", spacing=6, margins=(20, 30, 20, 30))
+        # extra (e.g. a marquee) sits at the bottom edge, the icon and title stay centered above it
+        lay = vbox("stretch", g, t, s, "stretch", extra, spacing=6, margins=(20, 30, 20, 30 if extra is None else 8))
         self.setLayout(lay)
 
 

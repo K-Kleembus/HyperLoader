@@ -313,7 +313,7 @@ class TranscribeModule(ToolModule):
         card.add(self.drop)
         lay.addWidget(card)
         lay.addWidget(label("Queue", "h2"))
-        lay.addWidget(JobList(q, "subtitles", "Nothing transcribed yet", "Drop files above, or click there to choose them."), 1)
+        lay.addWidget(JobList(q, "subtitles", "Nothing transcribed yet", ""), 1)
 
         self._load_options()
         self.task.changed.connect(lambda *_: self._save_options())

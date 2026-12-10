@@ -389,7 +389,7 @@ class ConverterModule(ToolModule):
         card.add(self.drop)
         lay.addWidget(card)
         lay.addWidget(label("Queue", "h2"))
-        lay.addWidget(JobList(q, "convert", "Nothing converted yet", "Drop files above, or click there to choose them."), 1)
+        lay.addWidget(JobList(q, "convert", "Nothing converted yet", ""), 1)
 
         self._load_options()
         self.mode.changed.connect(lambda *_: self._sync())

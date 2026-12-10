@@ -1,4 +1,4 @@
-"""Base for music tabs that take links of a streaming service (Spotify, Apple Music).
+"""Base for music services whose links the Download tab takes (Spotify, Apple Music).
 
 The service's own audio is DRM protected, so it is never touched. Only the song list
 (title, artist, album, cover ...) comes from the service; every song is then looked up
@@ -6,7 +6,7 @@ on DRM-free sources (YouTube Music, YouTube, SoundCloud), the best match in the
 best available quality is downloaded with yt-dlp and tagged with the service's info.
 The shared pipeline lives in ``hyperloader/music``.
 
-A new service tab subclasses ``MusicLinkModule`` and sets ``service`` and ``url_re``
+A new service subclasses ``MusicLinkModule`` and sets ``service`` and ``url_re``
 and implements ``read_link()`` (see ``modules/spotify.py``).
 """
 from __future__ import annotations
@@ -21,26 +21,23 @@ from types import SimpleNamespace
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QGridLayout, QHeaderView, QLineEdit, QMessageBox, QTreeWidget,
-    QTreeWidgetItem, QVBoxLayout, QWidget,
+    QDialog, QHeaderView, QLineEdit, QMessageBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..core import errors, loudness, sync
+from ..core.components import ytdlp_speed_args
 from ..core import theme as T
-from ..core.jobs import Job, JobAction, JobState, ThreadJob
+from ..core.jobs import Job, JobState, ThreadJob
 from ..core.module import ToolModule
-from ..core.paths import CACHE_DIR, OUTPUT_KEY, open_in_explorer, output_root
+from ..core.paths import CACHE_DIR, output_root
 from ..core.process import ProcessRunner
 from ..core.settings import Field
 from ..core.tasks import run_in_thread
 from ..music import enrich, lyrics, tagging
 from ..music.model import UA, Collection, TrackMeta, safe_name
 from ..music.sources import GOOD_MATCH, Candidate, SearchSettings, find
-from ..ui.job_list import JobList
-from ..ui.sync_bar import SyncBar
-from ..ui.widgets import Banner, Card, button, hbox, label, page_container, page_header
+from ..ui.widgets import button, hbox, label
 from .ytdlp_base import friendly_error
 
 FORMATS = [("Best quality (original, no conversion)", "best"),
@@ -125,6 +122,7 @@ class MusicTrackJob(Job):
                  replaces: list[Path] | None = None) -> None:
         sub = f"{run.col.name} · {index}/{len(run.col.tracks)}" if run and run.col.kind != "track" else opts.label()
         super().__init__(module.id, meta.display, sub)
+        self.accent = module.accent  # the card in the Download tab's list takes its service's color
         self.module, self.meta, self.opts, self.folder = module, meta, opts, folder
         self.run, self.index, self.forced, self.replaces = run, index, forced, replaces or []
         self.candidates: list[Candidate] = [forced] if forced else []
@@ -305,6 +303,7 @@ class MusicTrackJob(Job):
         deno = mod.ctx.components.get("deno").locate()
         if deno:
             args += ["--js-runtimes", f"deno:{deno}"]
+        args += ytdlp_speed_args()
         if c.source in ("ytmusic", "youtube") and (self.opts.search.premium or with_cookies):
             cookies = self._youtube_cookies()
             args += cookies
@@ -422,6 +421,7 @@ class ResolveJob(ThreadJob):
     def __init__(self, module: "MusicLinkModule", link: str, opts: MusicOptions) -> None:
         self.link, self.opts, self.module = link, opts, module
         super().__init__(module.id, f"Reading {module.service} link …", self._work, subtitle=link, icon="link")
+        self.accent = module.accent
         self.is_maintenance = True
         self.col: Collection | None = None
 
@@ -529,6 +529,11 @@ class VersionDialog(QDialog):
 
 # ====================================================================== module
 class MusicLinkModule(ToolModule):
+    """A streaming service whose links are read into song lists. The Download tab takes its links (``hub``);
+    pinned, it has a tab of its own."""
+
+    is_site = True
+    view = None  # its own tab's page (DownloaderView), once opened
     icon = "album"
     service = "Music"                       # name shown in texts ("Paste a Spotify link")
     category = "music"
@@ -580,7 +585,7 @@ class MusicLinkModule(ToolModule):
             Field(f"{p}.src_soundcloud", "SoundCloud", "choice", "fallback", choices=SOUNDCLOUD,
                   section="Sources & quality"),
             Field(f"{p}.premium", "Use YouTube Premium", "bool", False, section="Sources & quality",
-                  help="With a Premium account up to 256 kbit/s instead of ~130. Uses the cookies from the YouTube settings."),
+                  help="With a Premium account up to 256 kbit/s instead of ~130. Uses your YouTube sign-in (Settings › Download › YouTube)."),
             Field(f"{p}.parallel", "Max. parallel downloads", "int", 3, minimum=1, maximum=6, section="Downloads"),
             Field(f"{p}.skip_existing", "Skip songs that already exist", "bool", True, section="Downloads"),
             Field(f"{p}.clipboard", "Suggest links from clipboard", "bool", True, section="Downloads"),
@@ -594,19 +599,28 @@ class MusicLinkModule(ToolModule):
         return self.ctx.settings.get(f"{self.id}.{name}", default)
 
     # ---------------------------------------------------------------- routing
+    @property
+    def hub(self):
+        """The Download tab: the queue every site shares."""
+        return self.ctx.module("download")
+
+    def build_page(self) -> QWidget:
+        """This site's own tab (when pinned or opened under More): the Download page, just for this site."""
+        from .download import DownloaderView
+        self.hub.page()  # the shared queue
+        self.view = DownloaderView(self, locked=self)
+        return self.view.page
+
+    def offer_link(self, url: str) -> bool:
+        self.page()
+        self.view.fill(url)
+        return True
+
     def extract_urls(self, text: str) -> list[str]:
         return [u.rstrip(").,;\"'") for u in self.url_re.findall(text or "")]
 
     def claims_url(self, url: str) -> bool:
         return bool(self.url_re.search(url))
-
-    def offer_link(self, url: str) -> bool:
-        if not self.claims_url(url):
-            return False
-        self.page()
-        self.url_edit.setText(url)
-        self.url_edit.setFocus()
-        return True
 
     def receive_text(self, text: str) -> bool:
         urls = self.extract_urls(text)
@@ -626,144 +640,11 @@ class MusicLinkModule(ToolModule):
     def base_dir(self) -> Path:
         return self.ctx.settings.get_path(f"{self.id}.dir") or output_root() / self.title
 
-    # ---------------------------------------------------------------- page
-    def build_page(self) -> QWidget:
-        q = self.make_queue(lambda: self.s("parallel") or 3)
-        q.actions.append(JobAction("Choose another version …", "list", self._choose_version,
-                                   lambda j: isinstance(j, MusicTrackJob) and j.state.finished
-                                   and j.state != JobState.CANCELED,
-                                   inline=lambda j: getattr(j, "no_match", False) and j.state == JobState.FAILED,
-                                   inline_label="Choose version"))
-        q.job_finished.connect(self._on_job_finished)
-        self._seen_clipboard: set[str] = set()
-
-        page, lay = page_container()
-        lay.addLayout(page_header(self.icon, f"{self.service} Downloader",
-                                  "Songs, albums & playlists", accent=self.accent))
-
-        card = Card(padding=18, spacing=14)
-        self.url_edit = QLineEdit()
-        self.url_edit.setProperty("size", "big")
-        self.url_edit.setPlaceholderText(f"Paste {self.a_service} link")
-        self.url_edit.setClearButtonEnabled(True)
-        self.url_edit.returnPressed.connect(self._submit)
-        paste = button("Paste", "paste", on_click=self._paste, tooltip="Paste links from clipboard", big=True)
-        go = button("Download", "download", "primary", on_click=self._submit, big=True)
-        card.add(hbox(self.url_edit, paste, go))
-
-        self.fmt = QComboBox()
-        for t, v in FORMATS:
-            self.fmt.addItem(t, v)
-        self.fmt.setMinimumWidth(330)
-        self.fmt.setCurrentIndex(max(0, self.fmt.findData(self.s("format"))))
-        self.fmt.currentIndexChanged.connect(lambda *_: self.ctx.settings.set(f"{self.id}.format", self.fmt.currentData()))
-        self.src_btn = button("Options", "sliders", tooltip="Where songs are searched")
-        self.src_btn.setCheckable(True)
-        self.src_btn.setFixedWidth(T.OPTIONS_BTN_W)
-        self.src_btn.toggled.connect(lambda on: self.src_panel.setVisible(on))
-        self.target = button("", "folder", kind="ghost", on_click=lambda: open_in_explorer(self.base_dir),
-                             tooltip="Open target folder")
-        # same spot as on the yt-dlp pages: options button at the right edge, folder left of it
-        card.add(hbox(self.fmt, "stretch", self.target, self.src_btn))
-
-        # sources panel (bound to the same settings as the settings page)
-        self.src_panel = QWidget()
-        self.src_panel.setObjectName("Transparent")
-        g = QGridLayout(self.src_panel)
-        g.setContentsMargins(2, 4, 0, 0)
-        g.setHorizontalSpacing(32)
-        g.setVerticalSpacing(2)
-        self._bool_boxes = {}
-        for i, (key, text, tip) in enumerate([
-                ("src_ytmusic", "YouTube Music", "Official audio tracks (Opus, ~130 kbit/s)"),
-                ("src_youtube", "YouTube videos (fallback)", "When a song isn't on YouTube Music"),
-                ("premium", "YouTube Premium cookies (up to 256 kbit/s)",
-                 "Premium account only. Uses cookies.txt from YouTube settings."),
-                ("skip_existing", "Skip existing", "Don't download songs that are already saved")]):
-            cb = QCheckBox(text)
-            cb.setToolTip(tip)
-            cb.setChecked(bool(self.s(key)))
-            cb.toggled.connect(lambda v, k=key: self.ctx.settings.set(f"{self.id}.{k}", v))
-            self._bool_boxes[key] = cb
-            g.addWidget(cb, i // 2, i % 2)
-        self.sc = QComboBox()
-        for t, v in SOUNDCLOUD:
-            self.sc.addItem(t, v)
-        self.sc.setCurrentIndex(max(0, self.sc.findData(self.s("src_soundcloud"))))
-        self.sc.currentIndexChanged.connect(lambda *_: self.ctx.settings.set(f"{self.id}.src_soundcloud", self.sc.currentData()))
-        g.addWidget(label("SoundCloud", "formlabel"), 2, 0)
-        g.addLayout(hbox(self.sc, "stretch"), 2, 1)
-        self.cb_sync = QCheckBox("Keep in sync")
-        self.cb_sync.setToolTip("For playlists and artists: downloads everything now, and later only new songs – "
-                                "when HyperLoader starts or with “Sync now”.")
-        g.addWidget(self.cb_sync, 3, 0)
-        g.setColumnStretch(0, 1)
-        g.setColumnStretch(1, 1)
-        self.src_panel.setVisible(False)
-        card.add(self.src_panel)
-        lay.addWidget(card)
-
-        self.sync_bar = SyncBar(self)
-        lay.addWidget(self.sync_bar)
-        self.clip_banner = Banner("", "info")
-        self.clip_banner.setVisible(False)
-        lay.addWidget(self.clip_banner)
-
-        self.count_lbl = label("", "muted")
-        lay.addLayout(hbox(label("Queue", "h2"), self.count_lbl, "stretch"))
-        lay.addWidget(JobList(q, self.icon, "Nothing downloaded yet",
-                              f"Paste {self.a_service} link above."), 1)
-        q.activity_changed.connect(lambda *_: self._update_count())
-        q.job_removed.connect(lambda *_: self._update_count())
-        self._update_count()
-        self._sync_target()
-        self.ctx.settings.changed.connect(self._on_setting)
-        QGuiApplication.clipboard().dataChanged.connect(self._check_clipboard)
-        return page
-
-    def _on_setting(self, key: str, value) -> None:
-        if key == OUTPUT_KEY and self._page is not None:
-            self._sync_target()
-            return
-        if not key.startswith(f"{self.id}.") or self._page is None:
-            return
-        k = key.split(".", 1)[1]
-        if k in self._bool_boxes and self._bool_boxes[k].isChecked() != bool(value):
-            self._bool_boxes[k].setChecked(bool(value))
-        elif k == "src_soundcloud":
-            self.sc.setCurrentIndex(max(0, self.sc.findData(value)))
-        elif k == "format":
-            self.fmt.setCurrentIndex(max(0, self.fmt.findData(value)))
-        elif k == "dir":
-            self._sync_target()
-
-    def _sync_target(self) -> None:
-        self.target.setText(self.base_dir.name)
-
-    def _update_count(self) -> None:
-        n = len([j for j in self.queue.active if isinstance(j, MusicTrackJob)])
-        self.count_lbl.setText(f"{n} active" if n else "")
-
-    # ---------------------------------------------------------------- actions
-    def _paste(self) -> None:
-        urls = self.extract_urls(QGuiApplication.clipboard().text())
-        if urls:
-            self.url_edit.setText(" ".join(urls))
-            self.url_edit.setFocus()
-        else:
-            self.ctx.notify.emit(f"No {self.service} link in clipboard", "", "warning")
-
-    def _submit(self) -> None:
-        urls = self.extract_urls(self.url_edit.text())
-        if not urls:
-            self.ctx.notify.emit(f"Not a valid {self.service} link", "", "warning")
-            return
-        if self.cb_sync.isChecked():
-            for u in urls:
-                sync.add(self.id, u)
-            self.cb_sync.setChecked(False)  # per link, not remembered
-        self.add_links(urls)
-        self.url_edit.clear()
+    # ---------------------------------------------------------------- queue (the Download tab's)
+    def attach(self, queue) -> None:
+        """Called by the Download tab once its queue exists: a read link becomes one job per song."""
+        self.queue = queue
+        queue.job_finished.connect(self._on_job_finished)
 
     # ---------------------------------------------------------------- synced links (existing songs are skipped)
     supports_sync = True
@@ -773,14 +654,15 @@ class MusicLinkModule(ToolModule):
         sync.update(item["id"], last_sync=time.time())
 
     def add_links(self, urls: list[str]) -> None:
-        self.page()
+        hub = self.hub
+        hub.page()  # makes sure the queue exists
         for u in urls:
-            self._seen_clipboard.add(u)
-            self.queue.add(ResolveJob(self, u, self.current_options()))
-        self.clip_banner.setVisible(False)
+            hub.queue.add(ResolveJob(self, u, self.current_options()))
+        hub.links_queued(urls)
 
     def _on_job_finished(self, job: Job) -> None:
-        if not isinstance(job, ResolveJob) or job.state != JobState.DONE or not job.col:
+        if (not isinstance(job, ResolveJob) or job.module is not self or job.state != JobState.DONE
+                or not job.col):
             return
         col = job.col
         folder = self.base_dir
@@ -799,33 +681,11 @@ class MusicLinkModule(ToolModule):
         if col.truncated:
             self.ctx.notify.emit(*self.truncated_notice(col), "warning")
 
-    def _choose_version(self, job: Job) -> None:
+    def choose_version(self, job: Job) -> None:
         if not isinstance(job, MusicTrackJob):
             return
-        dlg = VersionDialog(self.page(), job)
+        dlg = VersionDialog(self.ctx.window, job)
         if dlg.exec() == QDialog.Accepted and dlg.result_cand is not None:
             new = job.clone(forced=dlg.result_cand)
             new.candidates = [dlg.result_cand] + [c for c in job.candidates if c is not dlg.result_cand]
             self.queue.replace(job, new)
-
-    # ---------------------------------------------------------------- clipboard suggestion
-    def on_app_activated(self) -> None:
-        self._check_clipboard()
-
-    def on_activated(self) -> None:
-        self._check_clipboard()
-
-    def _check_clipboard(self) -> None:
-        if self._page is None or not self.s("clipboard") or not self._page.isVisible():
-            return
-        urls = [u for u in self.extract_urls(QGuiApplication.clipboard().text()) if u not in self._seen_clipboard]
-        if not urls:
-            return
-        self._seen_clipboard.update(urls)
-        b = self.clip_banner
-        short = urls[0] if len(urls[0]) < 70 else urls[0][:67] + "…"
-        b.set(f"{self.service} link in clipboard: {short}" + (f"  (+{len(urls) - 1} more)" if len(urls) > 1 else ""), "info")
-        b.clear_actions()
-        b.add_action("Download", lambda: self.add_links(urls), kind="primary")
-        b.add_action("✕", lambda: b.setVisible(False), kind="ghost")
-        b.setVisible(True)

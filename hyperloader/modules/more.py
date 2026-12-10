@@ -6,10 +6,10 @@ from PySide6.QtWidgets import QGridLayout, QWidget
 from ..core import tabs
 from ..core.module import ToolModule
 from ..core.theme import ACCENT_BLUE
+from ..ui.tab_bar_editor import SECTIONS
 from ..ui.tool_tile import ToolTile
 from ..ui.widgets import button, label, page_container, page_header, scroll
 
-SECTIONS = [("video", "Video & social"), ("music", "Music"), ("tools", "Tools")]
 COLUMNS = 3
 
 

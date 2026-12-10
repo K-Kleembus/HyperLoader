@@ -1,13 +1,14 @@
-"""Shared base for every yt-dlp powered downloader tab.
+"""Shared base for every site yt-dlp downloads from.
 
-A new downloader (SoundCloud, Twitch, Instagram ...) is a ~15 line subclass:
+Sites have no page of their own: the Download tab (``download.py``) recognizes the link, shows the options and
+hands the link to the site. A new site (SoundCloud, Twitch, Instagram ...) is a ~15 line subclass:
 
     class SoundCloudModule(YtDlpModule):
         id = "soundcloud"; title = "SoundCloud"; accent = Accent("#FF5500", "#FF8800")
         url_regex = r"soundcloud\\.com/"
         supports_video = False
 
-Everything else - UI, options, queue, cookies, logs, error messages - is shared.
+Everything else - options, queue, cookies, logs, error messages - is shared.
 Options that make no sense for a site are listed in ``hidden_options``.
 """
 from __future__ import annotations
@@ -20,28 +21,19 @@ from dataclasses import asdict, dataclass, replace
 from glob import escape as glob_escape
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QSize, Qt, QTimer
-from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QGridLayout, QLineEdit, QWidget,
-)
+from PySide6.QtCore import QLocale
+from PySide6.QtWidgets import QWidget
 
 from ..core import errors, loudness, subtitles, sync
-from ..core import theme as T
-from ..core.history import ago, url_key
-from ..core.icons import icon
-from ..core.jobs import Job, JobAction
+from ..core.components import ytdlp_speed_args
+from ..core.history import url_key
+from ..core.jobs import Job
 from ..core.module import ToolModule
-from ..core.paths import APP_DIR, CACHE_DIR, open_in_explorer, output_root
+from ..core.paths import APP_DIR, CACHE_DIR, output_root
 from ..core.process import ProcessRunner
 from ..core.settings import Field
 from ..core.tasks import run_in_thread
-from ..ui.job_list import JobList
-from ..ui.sync_bar import SyncBar
-from ..ui.widgets import (
-    Banner, Card, Segmented, button, hbox, label, page_container, page_header,
-)
-from .ytdlp_info import MediaInfo, base_lang, language_name, pick_subtitle, probe
+from .ytdlp_info import base_lang, language_name
 
 log = logging.getLogger("hyperloader.ytdlp")
 URL_RE = re.compile(r"https?://\S+", re.I)
@@ -56,11 +48,12 @@ BROWSERS = [("Firefox", "firefox"), ("Chrome", "chrome"), ("Edge", "edge"), ("Br
 
 FRIENDLY_ERRORS = [
     (r"Sign in to confirm (your age|you.re not a bot)|age-restricted|inappropriate for some users",
-     "Sign-in required (age restriction/bot check). Set a current cookies.txt in the settings."),
+     "Sign-in required (age restriction/bot check). Sign in or set a current cookies.txt "
+     "(Settings › Download › {site})."),
     (r"Account authentication is required|only works when logged.in|empty media response|login required"
      r"|requires? (?:a )?(?:login|sign.?in)|Use --cookies",
      "{site} only shows this when you're signed in. Sign in to {site} in your browser and set "
-     "“Use cookies” to “Always (read from browser)” (Settings › {site})."),
+     "“Use cookies” to “Always (read from browser)” (Settings › Download › {site})."),
     (r"Private video", "The video is private."),
     (r"Video unavailable|This video is not available|removed by the uploader", "The video is not available anymore."),
     (r"not available in your country|geo.?restrict", "The video is blocked in your country."),
@@ -169,6 +162,7 @@ class YtDlpJob(Job):
     def __init__(self, module: "YtDlpModule", url: str, opts: DownloadOptions) -> None:
         super().__init__(module.id, url, opts.summary())
         self.module, self.url, self.opts = module, url, opts
+        self.accent = module.accent  # the card in the Download tab's list takes its site's color
         self.kind_icon = {"audio": "audio", "subtitles": "subtitles"}.get(opts.mode, "video")
         self.runner: ProcessRunner | None = None
         self.used_cookies = False
@@ -247,6 +241,8 @@ class YtDlpJob(Job):
             self._on_progress(line[6:])
             return
         self.log.write(line)
+        if "cookies are no longer valid" in line and hasattr(self.module, "cookies_rejected"):
+            self.module.cookies_rejected()  # YouTube rotated or revoked the sign-in
         if line.startswith("[HL:T]"):
             idx, total, fmt, pl_title, title = (line[6:].split("|", 4) + [""] * 5)[:5]
             self.item_idx = int(idx) if idx.isdigit() else 1
@@ -414,7 +410,17 @@ def dir_key(mode: str) -> str:
 
 
 # ====================================================================== module
+# option name on the Download tab -> field of DownloadOptions (see YtDlpModule.restrict)
+OPTION_ATTRS = {"thumb": "embed_thumbnail", "thumbfile": "save_thumbnail", "meta": "embed_metadata",
+                "chapters": "embed_chapters", "split": "split_chapters", "sponsor": "sponsorblock",
+                "compat": "compat", "subs": "embed_subs", "normalize": "normalize", "playlist": "playlist"}
+
+
 class YtDlpModule(ToolModule):
+    """One site yt-dlp downloads from. The Download tab takes its links (``hub``); pinned, it has a tab of its own."""
+
+    is_site = True
+    view = None  # its own tab's page (DownloaderView), once opened
     icon = "download"
     url_regex = r"https?://"
     url_placeholder = "Paste a link …"
@@ -489,7 +495,7 @@ class YtDlpModule(ToolModule):
     def build_args(self, url: str, o: DownloadOptions, out_dir: Path, part_tag: str = SUB_PART) -> list[str]:
         comps = self.ctx.components
         template = self.s("filename") or self.default_filename
-        collection = bool(self.collection_regex and re.search(self.collection_regex, url, re.I))
+        collection = self.is_collection(url)
         if collection:
             template = "%(playlist_title)s/" + template
         elif o.playlist:
@@ -515,6 +521,7 @@ class YtDlpModule(ToolModule):
         deno = comps.get("deno").locate()
         if deno:
             a += ["--js-runtimes", f"deno:{deno}"]
+        a += ytdlp_speed_args()
 
         # audio track: the chosen language, else the same language in another region, else the original
         langs = []
@@ -575,20 +582,57 @@ class YtDlpModule(ToolModule):
             a += shlex.split(extra, posix=False)
         return a
 
+    # ---------------------------------------------------------------- options for this site
+    def option_hidden(self, name: str) -> bool:
+        """Hidden for this site – "split" goes with "chapters", "thumbfile" with "thumb"."""
+        parent = {"split": "chapters", "thumbfile": "thumb"}.get(name, name)
+        return name in self.hidden_options or parent in self.hidden_options
+
+    def modes(self) -> list[str]:
+        if not self.supports_video:
+            return ["audio"]
+        return ["video", "audio"] + (["subtitles"] if self.supports_subtitles else [])
+
+    def restrict(self, o: DownloadOptions) -> DownloadOptions:
+        """The options as this site can use them: what it can't do is switched off (the choice itself is kept on
+        the Download tab, so the next link of another site gets it again)."""
+        o = replace(o)
+        if o.mode not in self.modes():
+            o.mode = self.modes()[0]
+        for name, attr in OPTION_ATTRS.items():
+            if self.option_hidden(name):
+                setattr(o, attr, False)
+        if self.option_hidden("clip") or o.mode == "subtitles":
+            o.clip_start = o.clip_end = ""
+        return o
+
+    def is_collection(self, url: str) -> bool:
+        return bool(self.collection_regex and re.search(self.collection_regex, url, re.I))
+
     # ---------------------------------------------------------------- routing
-    def receive_text(self, text: str) -> bool:
-        if re.search(self.url_regex, text, re.I):
-            self.add_urls([text])
-            return True
-        return False
+    @property
+    def hub(self):
+        """The Download tab: the queue every site shares."""
+        return self.ctx.module("download")
+
+    def build_page(self) -> QWidget:
+        """This site's own tab (when pinned or opened under More): the Download page, just for this site."""
+        from .download import DownloaderView
+        self.hub.page()  # the shared queue
+        self.view = DownloaderView(self, locked=self)
+        return self.view.page
 
     def offer_link(self, url: str) -> bool:
-        if not re.search(self.url_regex, url, re.I):
-            return False
         self.page()
-        self.url_edit.setText(url)
-        self.url_edit.setFocus()
+        self.view.fill(url)
         return True
+
+    def receive_text(self, text: str) -> bool:
+        urls = self.extract_urls(text)
+        if urls:
+            self.add_urls(urls)
+            return True
+        return False
 
     def extract_urls(self, text: str) -> list[str]:
         return [u.rstrip(").,;\"'") for u in URL_RE.findall(text or "") if re.search(self.url_regex, u, re.I)]
@@ -596,427 +640,16 @@ class YtDlpModule(ToolModule):
     def claims_url(self, url: str) -> bool:
         return bool(re.search(self.url_regex, url, re.I))
 
-    # ---------------------------------------------------------------- page
-    def build_page(self) -> QWidget:
-        self.make_queue(lambda: self.s("parallel") or 2)
-        for m in self.ctx.modules:
-            if m is not self and m.file_extensions():
-                self.queue.actions.append(JobAction(
-                    f"Send to {m.title}", m.icon,
-                    lambda j, m=m: self.ctx.send_files(m.id, [o for o in j.outputs if o.exists()]),
-                    lambda j, m=m: any(o.suffix.lower() in m.file_extensions() for o in j.outputs)))
-        self._seen_clipboard: set[str] = set()
-
-        page, lay = page_container()
-        lay.addLayout(page_header(self.icon, self.page_title, self.page_subtitle, accent=self.accent))
-
-        # ---- input card
-        card = Card(padding=18, spacing=14)
-        self.url_edit = QLineEdit()
-        self.url_edit.setProperty("size", "big")
-        self.url_edit.setPlaceholderText(self.url_placeholder)
-        self.url_edit.setClearButtonEnabled(True)
-        self.url_edit.returnPressed.connect(self._submit)
-        paste = button("Paste", "paste", on_click=self._paste, tooltip="Paste links from clipboard", big=True)
-        self.go = button("Download", "download", "primary", on_click=self._submit, big=True)
-        card.add(hbox(self.url_edit, paste, self.go))
-
-        # mode / quality row
-        modes = [("Video", "video", "video"), ("Audio", "audio", "audio")]
-        if self.supports_subtitles:
-            modes.append(("Subtitles", "subtitles", "subtitles"))
-        self.mode = Segmented(modes)
-        if not self.supports_video:  # never setVisible(True) before it sits in a layout: it would flash as its own window
-            self.mode.hide()
-        self.mode.changed.connect(lambda *_: self._sync_mode())
-        self.vq = QComboBox()
-        for t, v in VIDEO_QUALITIES:
-            self.vq.addItem(t, v)
-        self.vq.setMinimumWidth(170)
-        self.af = QComboBox()
-        for t, v in AUDIO_FORMATS:
-            self.af.addItem(t, v)
-        self.af.setMinimumWidth(190)
-        self.aq = QComboBox()
-        for t, v in AUDIO_QUALITIES:
-            self.aq.addItem(t, v)
-        self.aq.setMinimumWidth(150)
-        self.af.currentIndexChanged.connect(lambda *_: self._sync_mode())
-        # subtitles: format + language
-        self.sf = QComboBox()
-        for t, v in SUBTITLE_FORMATS:
-            self.sf.addItem(t, v)
-        self.sf.setItemData(0, "Subtitles with timing, plays in every video player", Qt.ToolTipRole)
-        self.sf.setItemData(1, "Subtitles with timing, for web players", Qt.ToolTipRole)
-        self.sf.setItemData(2, "Only the spoken text, as a readable transcript", Qt.ToolTipRole)
-        self.sf.setMinimumWidth(150)
-        self.sl = QComboBox()
-        self.sl.setToolTip("Subtitle language")
-        self.sl.setMinimumWidth(250)
-        self.sl.setMaxVisibleItems(18)
-        self.sl.activated.connect(self._sub_picked)
-        # audio track: only shown when the pasted video has several languages
-        self.al = QComboBox()
-        self.al.setToolTip("Audio track (language)")
-        self.al.setMinimumWidth(200)
-        self.al.setMaxVisibleItems(18)
-        self.al.activated.connect(self._audio_picked)
-        self.al.hide()
-        for c in (self.sl, self.al):
-            c.setIconSize(QSize(16, 16))
-        self.more_btn = button("Options", "sliders")
-        self.more_btn.setCheckable(True)
-        self.more_btn.setFixedWidth(T.OPTIONS_BTN_W)
-        self.more_btn.toggled.connect(lambda on: self.more.setVisible(on))
-        self.target = button("", "folder", kind="ghost", on_click=self._open_target, tooltip="Open target folder")
-        # options button at the right edge (same spot on every download page, also in audio mode)
-        card.add(hbox(self.mode, self.vq, self.af, self.aq, self.sf, self.sl, self.al,
-                      "stretch", self.target, self.more_btn))
-
-        # advanced options (only the ones that matter for the current mode are shown)
-        self.more = QWidget()
-        self.more.setObjectName("Transparent")
-        self.more_grid = g = QGridLayout(self.more)
-        g.setContentsMargins(2, 4, 0, 0)
-        g.setHorizontalSpacing(32)
-        g.setVerticalSpacing(2)
-        self.cb_thumb = QCheckBox("Embed thumbnail")
-        self.cb_meta = QCheckBox("Embed metadata")
-        self.cb_chap = QCheckBox("Embed chapters")
-        self.cb_subs = QCheckBox("Embed subtitles")
-        self.cb_compat = QCheckBox("Maximum compatibility (H.264)")
-        self.cb_compat.setToolTip("Plays everywhere (Windows, phones, video editors). Off = sometimes higher quality (VP9/AV1).")
-        self.cb_playlist = QCheckBox("Download whole playlist")
-        self.cb_sponsor = QCheckBox("Remove sponsor segments")
-        self.cb_sponsor.setToolTip("Removes sponsors, self-promotion and “subscribe” reminders through SponsorBlock.")
-        self.cb_split = QCheckBox("Split by chapters")
-        self.cb_split.setToolTip("One file per chapter, e.g. the songs of a full album video – in a folder named "
-                                 "after the video. Videos without chapters stay one file.")
-        self.cb_thumbfile = QCheckBox("Save thumbnail as image")
-        self.cb_thumbfile.setToolTip("Also saves the thumbnail as a .jpg next to the file.")
-        self.cb_norm = QCheckBox("Normalize volume")
-        self.cb_norm.setToolTip("All downloads play about equally loud (-14 LUFS, like the streaming services). "
-                                "Re-encodes files that are too quiet or too loud.")
-        self.cb_sync = QCheckBox("Keep in sync")
-        self.cb_sync.setToolTip("For playlists, channels and profiles: downloads everything now, and later only what's "
-                                "new – when HyperLoader starts or with “Sync now”.")
-        self.clip_from = QLineEdit()
-        self.clip_from.setPlaceholderText("from  0:00")
-        self.clip_to = QLineEdit()
-        self.clip_to.setPlaceholderText("to  end")
-        for e in (self.clip_from, self.clip_to):
-            e.setFixedWidth(120)
-        self.clip_lbl = label("Clip only", "formlabel")
-        self.clip_fields = QWidget()
-        self.clip_fields.setObjectName("Transparent")
-        cl = hbox(self.clip_from, label("–", "muted"), self.clip_to, "stretch")
-        cl.setContentsMargins(0, 0, 0, 0)
-        self.clip_fields.setLayout(cl)
-        # name -> (checkbox, modes it applies to)
-        # related boxes sit next to each other (3 per row): thumbnail, chapters, then playlist + sync last
-        self._opt_boxes = [
-            ("thumb", self.cb_thumb, ("video", "audio")), ("thumbfile", self.cb_thumbfile, ("video", "audio")),
-            ("meta", self.cb_meta, ("video", "audio")), ("chapters", self.cb_chap, ("video", "audio")),
-            ("split", self.cb_split, ("video", "audio")), ("sponsor", self.cb_sponsor, ("video", "audio")),
-            ("compat", self.cb_compat, ("video",)), ("subs", self.cb_subs, ("video",)),
-            ("normalize", self.cb_norm, ("audio",)), ("playlist", self.cb_playlist, ("video", "audio", "subtitles")),
-        ] + ([("sync", self.cb_sync, ("video", "audio"))] if self.supports_sync else [])
-        boxes = [b for _, b, _ in self._opt_boxes]
-        for col in range(3):
-            g.setColumnStretch(col, 1)
-        self.more.setVisible(False)
-        card.add(self.more)
-        lay.addWidget(card)
-
-        # clipboard suggestion
-        self.clip_banner = Banner("", "info")
-        self.clip_banner.setVisible(False)
-        lay.addWidget(self.clip_banner)
-        self.sync_bar = SyncBar(self)
-        lay.addWidget(self.sync_bar)
-        self.dup_banner = Banner("", "info")  # "already downloaded" - nothing is queued until you decide
-        self.dup_banner.setVisible(False)
-        lay.addWidget(self.dup_banner)
-
-        # ---- queue
-        self.count_lbl = label("", "muted")
-        lay.addLayout(hbox(label("Queue", "h2"), self.count_lbl, "stretch"))
-        lay.addWidget(JobList(self.queue, "download", "Nothing downloaded yet", "Paste a link above and press Download."), 1)
-        self.queue.activity_changed.connect(lambda *_: self._update_count())
-        self.queue.job_removed.connect(lambda *_: self._update_count())
-        self._update_count()
-
-        # languages of the pasted link are read in the background (never blocks the Download button)
-        self._info: MediaInfo | None = None
-        self._info_url = ""
-        self._probing = ""
-        self._info_cache: dict[str, MediaInfo | None] = {}
-        self._probe_timer = QTimer(self)
-        self._probe_timer.setSingleShot(True)
-        self._probe_timer.setInterval(450)
-        self._probe_timer.timeout.connect(self._probe_url)
-        self.url_edit.textChanged.connect(lambda *_: self._probe_timer.start())
-
-        self._load_options()
-        for w in (self.vq, self.af, self.aq, self.sf):
-            w.currentIndexChanged.connect(lambda *_: self._save_options())
-        for b in boxes:
-            b.toggled.connect(lambda *_: self._save_options())
-        self.mode.changed.connect(lambda *_: self._save_options())
-        self.ctx.settings.changed.connect(lambda k, v: k.endswith(("_dir",)) and self._sync_mode())
-        QGuiApplication.clipboard().dataChanged.connect(self._check_clipboard)
-        return page
-
-    # ---------------------------------------------------------------- options persistence
-    def _opts_key(self) -> str:
-        return f"{self.id}.last_options"
-
-    def _load_options(self) -> None:
-        raw = self.ctx.settings.get(self._opts_key()) or {}
-        o = DownloadOptions(**{k: v for k, v in raw.items() if k in DownloadOptions.__dataclass_fields__})
-        if not self.supports_video:
-            o.mode = "audio"
-        elif o.mode == "subtitles" and not self.supports_subtitles:
-            o.mode = "video"
-        # preferred languages: the last ones picked by hand
-        self._audio_pref = raw.get("audio_pref") or ""
-        self._sub_pref = raw.get("sub_pref") or system_lang()
-        self.mode.set_value(o.mode)
-        self.vq.setCurrentIndex(max(0, self.vq.findData(o.video_quality)))
-        self.af.setCurrentIndex(max(0, self.af.findData(o.audio_format)))
-        self.aq.setCurrentIndex(max(0, self.aq.findData(o.audio_quality)))
-        self.sf.setCurrentIndex(max(0, self.sf.findData(o.sub_format)))
-        for cb, n, v in ((self.cb_thumb, "thumb", o.embed_thumbnail), (self.cb_meta, "meta", o.embed_metadata),
-                         (self.cb_chap, "chapters", o.embed_chapters), (self.cb_subs, "subs", o.embed_subs),
-                         (self.cb_compat, "compat", o.compat), (self.cb_playlist, "playlist", o.playlist),
-                         (self.cb_sponsor, "sponsor", o.sponsorblock), (self.cb_split, "split", o.split_chapters),
-                         (self.cb_thumbfile, "thumbfile", o.save_thumbnail), (self.cb_norm, "normalize", o.normalize)):
-            cb.setChecked(v and not self._option_hidden(n))
-        self._fill_languages()
-        self._sync_mode()
-
-    def current_options(self, url: str | None = None) -> DownloadOptions:
-        """The options as shown. Track choices only count for the analyzed link (``url``);
-        other links get the original audio and the preferred subtitle language."""
-        mode = self.mode.value() or "audio"
-        o = DownloadOptions(
-            mode=mode, video_quality=self.vq.currentData(), compat=self.cb_compat.isChecked(),
-            audio_format=self.af.currentData(), audio_quality=self.aq.currentData(),
-            embed_thumbnail=self.cb_thumb.isChecked(), embed_metadata=self.cb_meta.isChecked(),
-            embed_chapters=self.cb_chap.isChecked(), embed_subs=self.cb_subs.isChecked(),
-            playlist=self.cb_playlist.isChecked(), sponsorblock=self.cb_sponsor.isChecked(),
-            split_chapters=self.cb_split.isChecked(), save_thumbnail=self.cb_thumbfile.isChecked(),
-            normalize=self.cb_norm.isChecked(),
-            clip_start=self.clip_from.text().strip(), clip_end=self.clip_to.text().strip(),
-            sub_format=self.sf.currentData() or "srt")
-        analyzed = url is not None and url == self._info_url and self._info is not None
-        if analyzed and mode != "subtitles" and not self.al.isHidden():
-            code, original, name = self.al.currentData() or ("", True, "")
-            if not original:
-                o.audio_lang, o.audio_name = code, name
-        if mode == "subtitles":
-            data = self.sl.currentData() if analyzed else None
-            if data:
-                o.sub_lang, o.sub_kind, o.sub_name = data
-            else:
-                o.sub_lang, o.sub_name = self._sub_pref, language_name(self._sub_pref)
-        return o
-
-    def _save_options(self) -> None:
-        o = asdict(self.current_options())
-        for k in ("clip_start", "clip_end", "audio_lang", "audio_name", "sub_lang", "sub_kind", "sub_name", "sync_id"):
-            o.pop(k)  # per download, not remembered
-        o["audio_pref"], o["sub_pref"] = self._audio_pref, self._sub_pref
-        self.ctx.settings.set(self._opts_key(), o)
-
-    def _sync_mode(self) -> None:
-        mode = self.mode.value() or "audio"
-        self.vq.setVisible(mode == "video")
-        self.af.setVisible(mode == "audio")
-        self.aq.setVisible(mode == "audio" and self.af.currentData() in ("mp3", "m4a", "opus"))
-        self.sf.setVisible(mode == "subtitles")
-        self.sl.setVisible(mode == "subtitles")
-        self.al.setVisible(mode != "subtitles" and self.al.count() > 1)
-        self._layout_options(mode)
-        d = self.ctx.settings.get_path(f"{self.id}.{dir_key(mode)}")
-        self.target.setText(d.name if d else "")
-
-    def _option_hidden(self, name: str) -> bool:
-        """Hidden for this site – "split" goes with "chapters", "thumbfile" with "thumb"."""
-        parent = {"split": "chapters", "thumbfile": "thumb"}.get(name, name)
-        return name in self.hidden_options or parent in self.hidden_options
-
-    def _layout_options(self, mode: str) -> None:
-        """Lays out the checkboxes that matter in this mode without gaps."""
-        g = self.more_grid
-        for _, w, _ in self._opt_boxes:
-            g.removeWidget(w)
-        g.removeWidget(self.clip_lbl)
-        g.removeWidget(self.clip_fields)
-        shown = [w for n, w, modes in self._opt_boxes if mode in modes and not self._option_hidden(n)]
-        for i, w in enumerate(shown):
-            g.addWidget(w, i // 3, i % 3)
-        for n, w, modes in self._opt_boxes:
-            w.setVisible(w in shown)
-        clip = mode != "subtitles" and "clip" not in self.hidden_options
-        if clip:
-            row = (len(shown) + 2) // 3
-            g.addWidget(self.clip_lbl, row, 0)
-            g.addWidget(self.clip_fields, row, 1, 1, 2)
-        self.clip_lbl.setVisible(clip)
-        self.clip_fields.setVisible(clip)
-
-    def _open_target(self) -> None:
-        d = self.ctx.settings.get_path(f"{self.id}.{dir_key(self.mode.value() or 'audio')}")
-        if d:
-            open_in_explorer(d)
-
-    # ---------------------------------------------------------------- languages of the pasted link
-    def _probe_url(self) -> None:
-        urls = self.extract_urls(self.url_edit.text())
-        url = urls[0] if len(urls) == 1 else ""
-        if url == self._info_url and (self._info is not None or url == self._probing):
-            return
-        if not url:
-            self._set_info("", None)
-            return
-        if url in self._info_cache:
-            self._set_info(url, self._info_cache[url])
-            return
-        exe = self.ctx.components.get("ytdlp").locate()
-        if not exe:
-            return
-        extra = []
-        deno = self.ctx.components.get("deno").locate()
-        if deno:
-            extra += ["--js-runtimes", f"deno:{deno}"]
-        extra += self.cookie_args(force=False)
-        self._probing = url
-        self._set_info(url, None)
-        run_in_thread(lambda: probe(exe, url, extra),
-                      lambda info: self._probed(url, info), lambda e: self._probed(url, None, e))
-
-    def _probed(self, url: str, info: MediaInfo | None, error: Exception | None = None) -> None:
-        if error:
-            log.info("could not read the languages of %s: %s", url, error)
-        if len(self._info_cache) > 30:
-            self._info_cache.pop(next(iter(self._info_cache)))
-        self._info_cache[url] = info
-        if url == self._probing:
-            self._probing = ""
-        if url == self._info_url:
-            self._set_info(url, info)
-
-    def _set_info(self, url: str, info: MediaInfo | None) -> None:
-        self._info_url, self._info = url, info
-        self._fill_languages()
-        self._sync_mode()
-
-    def _fill_languages(self) -> None:
-        info, loading = self._info, bool(self._info_url) and self._probing == self._info_url
-        sub_icon = icon("subtitles", T.TEXT_MUTED, 32)
-        # ---- audio tracks
-        self.al.clear()
-        if info and len(info.audio) > 1:
-            spk = icon("speaker", T.TEXT_MUTED, 32)
-            for t in info.audio:
-                self.al.addItem(spk, f"{t.name} (original)" if t.original else t.name, (t.code, t.original, t.name))
-            pref = [i for i, t in enumerate(info.audio) if self._audio_pref and base_lang(t.code) == self._audio_pref]
-            self.al.setCurrentIndex(pref[0] if pref else 0)
-        # ---- subtitle languages
-        self.sl.clear()
-        self.sl.setEnabled(True)
-        if loading:
-            self.sl.addItem(sub_icon, "Checking languages …")
-            self.sl.setEnabled(False)
-        elif info is not None and not info.subtitles:
-            self.sl.addItem(sub_icon, "No subtitles available")
-            self.sl.setEnabled(False)
-        elif info is not None:
-            translated = False
-            for s in info.subtitles:
-                if s.kind == "translated" and not translated:
-                    translated = True
-                    self.sl.insertSeparator(self.sl.count())
-                self.sl.addItem(sub_icon, s.label, (s.key, s.kind, s.label))
-            best = pick_subtitle(info.subtitles, self._sub_pref, info.language)
-            for i in range(self.sl.count()):
-                if best and (self.sl.itemData(i) or ("",))[0] == best.key and self.sl.itemData(i)[1] == best.kind:
-                    self.sl.setCurrentIndex(i)
-                    break
-        else:  # nothing analyzed (no link, several links, or it failed): languages to prefer
-            codes = sorted({self._sub_pref, system_lang(), *COMMON_LANGS}, key=lambda c: language_name(c).lower())
-            for c in codes:
-                self.sl.addItem(sub_icon, language_name(c), None)
-                self.sl.setItemData(self.sl.count() - 1, c, Qt.UserRole + 1)
-            self.sl.setCurrentIndex(max(0, codes.index(self._sub_pref) if self._sub_pref in codes else 0))
-
-    def _sub_picked(self, index: int) -> None:
-        data = self.sl.itemData(index)
-        code = data[0] if data else self.sl.itemData(index, Qt.UserRole + 1)
-        if code:
-            self._sub_pref = base_lang(code)
-            self._save_options()
-
-    def _audio_picked(self, index: int) -> None:
-        code, original, _ = self.al.itemData(index) or ("", True, "")
-        self._audio_pref = "" if original else base_lang(code)
-        self._save_options()
-
-    def _update_count(self) -> None:
-        active = len(self.queue.active)
-        self.count_lbl.setText(f"{active} active" if active else "")
-
-    # ---------------------------------------------------------------- actions
-    def _paste(self) -> None:
-        text = QGuiApplication.clipboard().text()
-        urls = self.extract_urls(text)
-        if urls:
-            self.url_edit.setText(" ".join(urls))
-            self.url_edit.setFocus()
-        else:
-            self.ctx.notify.emit("No matching link in clipboard", "", "warning")
-
-    def _submit(self) -> None:
-        urls = self.extract_urls(self.url_edit.text())
-        if not urls:
-            self.ctx.notify.emit(f"Not a valid {self.title} link", "", "warning")
-            return
-        o = self.current_options(urls[0] if len(urls) == 1 else None)
-        if (o.mode == "subtitles" and len(urls) == 1 and urls[0] == self._info_url and self._info is not None
-                and not self._info.subtitles and not o.playlist):
-            self.ctx.notify.emit("This video has no subtitles", "", "warning")
-            return
-        for t in (o.clip_start, o.clip_end):
-            if parse_time(t) is None:
-                self.ctx.notify.emit("Enter clip times as 1:23 or 1:02:03", "", "warning")
-                return
-        if self.supports_sync and self.cb_sync.isChecked():
-            for u in urls:
-                self.keep_in_sync(u, o)
-            self.cb_sync.setChecked(False)  # per link, not remembered
-            self.url_edit.clear()
-            return
-        dupes = self._downloaded_before(urls, o)
-        fresh = [u for u in urls if u not in dupes]
-        if fresh:
-            self.add_urls(fresh, o)
-        self.url_edit.clear()
-        self.clip_from.clear()
-        self.clip_to.clear()
-        self._show_dupes(dupes, o)
-
     # ---------------------------------------------------------------- synced links
     @property
     def supports_sync(self) -> bool:  # playlists/channels/profiles exist on this site
         return "playlist" not in self.hidden_options or bool(self.collection_regex)
 
-    def keep_in_sync(self, url: str, o: DownloadOptions) -> None:
+    def keep_in_sync(self, url: str, o: DownloadOptions, title: str = "") -> None:
         """Remember the link and download it now; later syncs only fetch what's new."""
         keep = {k: v for k, v in asdict(o).items() if k not in ("clip_start", "clip_end", "sync_id", "sub_lang",
                                                                  "sub_kind", "sub_name", "audio_lang", "audio_name")}
-        title = self._info.title if url == self._info_url and self._info is not None else url
-        item = sync.add(self.id, url, title, keep)
+        item = sync.add(self.id, url, title or url, keep)
         self.sync_item(item)
 
     def sync_item(self, item: dict) -> None:
@@ -1025,67 +658,24 @@ class YtDlpModule(ToolModule):
         o = replace(o, playlist=True, sync_id=item["id"], clip_start="", clip_end="")
         self.add_urls([item["url"]], o)
 
-    def _downloaded_before(self, urls: list[str], o: DownloadOptions) -> dict[str, object]:
+    def downloaded_before(self, urls: list[str], o: DownloadOptions) -> dict[str, object]:
         """Single videos that were downloaded the same way before and whose files still exist."""
         if o.playlist or not self.ctx.settings.get("general.warn_duplicates"):
             return {}
         out = {}
         for u in urls:
-            if self.collection_regex and re.search(self.collection_regex, u, re.I):
+            if self.is_collection(u):
                 continue
             e = self.ctx.history.find(url_key(u), download_variant(o))
             if e is not None:
                 out[u] = e
         return out
 
-    def _show_dupes(self, dupes: dict, o: DownloadOptions) -> None:
-        b = self.dup_banner
-        if not dupes:
-            b.setVisible(False)
-            return
-        b.clear_actions()
-        urls = list(dupes)
-
-        def again() -> None:
-            b.setVisible(False)
-            self.add_urls(urls, o)
-        if len(urls) == 1:
-            e = dupes[urls[0]]
-            files = [p for p in e.output_paths() if p.exists()]
-            b.set(f"Already downloaded {ago(e.time)}: {e.title}", "info")
-            b.add_action("Show file", lambda: open_in_explorer(files[-1], True))
-        else:
-            b.set(f"{len(urls)} of the links were downloaded before – they were skipped.", "info")
-        b.add_action("Download again", again, kind="primary")
-        b.add_action("✕", lambda: b.setVisible(False), kind="ghost")
-        b.setVisible(True)
-
     def add_urls(self, urls: list[str], opts: DownloadOptions | None = None) -> None:
-        self.page()  # make sure the queue exists
-        opts = opts or self.current_options()
+        """Queue downloads (``opts`` None: the options shown on the Download tab, as this site can use them)."""
+        hub = self.hub
+        hub.page()  # makes sure the queue exists
+        o = self.restrict(opts if opts is not None else hub.video_options(self))
         for u in urls:
-            self._seen_clipboard.add(u)
-            self.queue.add(YtDlpJob(self, u, opts))
-        self.clip_banner.setVisible(False)
-
-    # ---------------------------------------------------------------- clipboard suggestion
-    def on_app_activated(self) -> None:
-        self._check_clipboard()
-
-    def on_activated(self) -> None:
-        self._check_clipboard()
-
-    def _check_clipboard(self) -> None:
-        if self._page is None or not self.s("clipboard") or not self._page.isVisible():
-            return
-        urls = [u for u in self.extract_urls(QGuiApplication.clipboard().text()) if u not in self._seen_clipboard]
-        if not urls:
-            return
-        self._seen_clipboard.update(urls)
-        b = self.clip_banner
-        short = urls[0] if len(urls[0]) < 70 else urls[0][:67] + "…"
-        b.set(f"Link in clipboard: {short}" + (f"  (+{len(urls) - 1} more)" if len(urls) > 1 else ""), "info")
-        b.clear_actions()
-        b.add_action("Download", lambda: self.add_urls(urls), kind="primary")
-        b.add_action("✕", lambda: b.setVisible(False), kind="ghost")
-        b.setVisible(True)
+            hub.queue.add(YtDlpJob(self, u, o))
+        hub.links_queued(urls)

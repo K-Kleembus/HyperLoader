@@ -31,6 +31,7 @@ else:
 PACKAGE_DIR = Path(__file__).resolve().parents[1]  # .../hyperloader
 WORKERS_DIR = PACKAGE_DIR / "workers"
 ASSETS_DIR = PACKAGE_DIR / "assets"
+YTDLP_PLUGINS_DIR = PACKAGE_DIR / "ytdlp_plugins"  # loaded by yt-dlp.exe, see ytdlp_speed_args()
 
 PERSONAL = ("data", "engines", "models")     # moved, never replaced
 CODE = ("runtime", "app", "bin")             # shipped with every release

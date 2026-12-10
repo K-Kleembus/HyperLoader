@@ -13,15 +13,32 @@ if TYPE_CHECKING:
     from .module import ToolModule
 
 KEY = "general.tabs"
-DEFAULT = ["youtube", "tiktok", "spotify", "applemusic", "instrumentler"]
+DEFAULT = ["download", "instrumentler", "converter", "transcribe"]
 FIXED = ("home", "more", "settings")
 
 FIELD = Field(KEY, "Tab bar", "list", default_factory=lambda: list(DEFAULT), section="App")
 
 
+MIGRATED_KEY = "general.download_tab_added"
+
+
 def tools(modules: list["ToolModule"]) -> list["ToolModule"]:
-    """Every tool that can be pinned, in catalog order."""
+    """Every tool (and site) that can be pinned, in catalog order."""
     return [m for m in modules if m.show_in_tabs and m.id not in FIXED]
+
+
+def migrate() -> None:
+    """Once: a tab bar saved before the Download tab existed gets it in front of its first site tab
+    (the site tabs stay - they were pinned on purpose)."""
+    if settings.get(MIGRATED_KEY):
+        return
+    raw = settings.get(KEY)
+    if isinstance(raw, list) and raw and "download" not in raw:
+        sites = ("youtube", "tiktok", "instagram", "x", "twitch", "reddit", "facebook", "spotify", "applemusic",
+                 "soundcloud", "bandcamp", "web")
+        at = next((i for i, mid in enumerate(raw) if mid in sites), 0)
+        settings.set(KEY, raw[:at] + ["download"] + raw[at:])
+    settings.set(MIGRATED_KEY, True)
 
 
 def pinned_ids(modules: list["ToolModule"]) -> list[str]:

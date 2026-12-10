@@ -104,6 +104,7 @@ ACCENT_FACEBOOK = Accent("#0866FF", "#4D93FF")
 ACCENT_SOUNDCLOUD = Accent("#FF5500", "#FF8C1A")
 ACCENT_BANDCAMP = Accent("#3F8C9E", "#62B3C4")
 ACCENT_WEB = Accent("#2E9E8F", "#4ACFA0")  # any other site
+ACCENT_DOWNLOAD = Accent("#4F6BED", "#22B8E0")  # the Download tab while no link is in the field
 
 
 def with_alpha(color: str, alpha: int) -> str:

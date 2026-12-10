@@ -75,8 +75,9 @@ class AppContext(QObject):
                     found.append((p, targets))
                 continue
             for m in self.modules:
-                if m.receive_text(a):
-                    self.navigate.emit(m.id)
+                if m.receive_text(a):  # a site queues it right away; its tab if pinned, else Download opens
+                    hub = self.module("download")
+                    self.navigate.emit(hub.target_for([a]).id if m.is_site and hub is not None else m.id)
                     break
         if not found:
             return
@@ -92,32 +93,22 @@ class AppContext(QObject):
             self.send_files(mid, paths)
 
     def route_text(self, text: str) -> list[str]:
-        """Links pasted or dropped anywhere in the app: every tab gets its links filled in (nothing starts by
-        itself – options stay the user's choice) and the first of them opens. Returns the titles of those tabs."""
+        """Links pasted or dropped anywhere in the app: filled in (nothing starts by itself – options stay the user's
+        choice) on the Download tab, or on a site's own tab (``DownloadModule.target_for``), which opens.
+        Returns the titles of the tabs that got links."""
         urls = list(dict.fromkeys(u.rstrip(".,;:!?)]}>'\"") for u in LINK_RE.findall(text or "")))
-        groups: dict[str, list[str]] = {}
-        fallback = self.module("web")
-        for u in urls:
-            owner = next((m for m in self.modules if m.claims_url(u)), fallback)
-            if owner is not None:
-                groups.setdefault(owner.id, []).append(u)
-        opened: list[str] = []
-        for mid, links in groups.items():
-            m = self.module(mid)
-            if m is not None and m.offer_link(" ".join(links)):
-                if not opened:
-                    self.navigate.emit(m.id)
-                opened.append(m.title)
-        return opened
+        hub = self.module("download")
+        if not urls or hub is None:
+            return []
+        target = hub.target_for(urls, self.window.current if self.window is not None else "")
+        if target.offer_link(" ".join(urls)):
+            self.navigate.emit(target.id)
+            return [target.title]
+        return []
 
     def offer_link(self, url: str) -> bool:
-        """The tab that owns the link gets it filled in ("Other sites" takes the rest)."""
-        owners = [m for m in self.modules if m.claims_url(url)]
-        for m in owners + [m for m in self.modules if m not in owners]:
-            if m.offer_link(url):
-                self.navigate.emit(m.id)
-                return True
-        return False
+        """A link from the browser: filled in on the Download tab (it picks the site), never started."""
+        return bool(self.route_text(url))
 
     # ---------------------------------------------------------------- jobs
     def on_job_finished(self, job: Job) -> None:
@@ -170,7 +161,7 @@ class AppContext(QObject):
         return job
 
     def busy(self) -> int:
-        n = sum(m.busy_jobs() for m in self.modules)
+        n = sum(m.busy_jobs() for m in self.modules if not m.is_site)  # site jobs: counted by the Download tab
         return n + len(self.system_queue.active)
 
 

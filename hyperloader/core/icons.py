@@ -28,7 +28,7 @@ GLYPHS = {
     "eye": "\ue890", "eye_off": "\ued1a", "phone": "\ue8ea", "notes": "\ue8d6",
     "subtitles": "\ue7f0", "speaker": "\ue767",
     "apps": "\ue8a9", "pin": "\ue718", "pinned": "\ue842", "power": "\ue7e8", "copy": "\ue8c8",
-    "convert": "\ue8ab", "shrink": "\ue73f", "grip": "\ue76f", "back": "\ue72b", "chevron_up": "\ue70e",
+    "convert": "\ue8ab", "shrink": "\ue73f", "grip": "\ue76f", "back": "\ue72b", "account": "\ue77b", "chevron_up": "\ue70e",
 }
 
 

@@ -357,7 +357,7 @@ class InstrumentlerModule(ToolModule):
         lay.addWidget(card)
 
         lay.addWidget(label("Queue", "h2"))
-        lay.addWidget(JobList(q, "music", "No songs yet", "Drop songs above, or click there to choose them."), 1)
+        lay.addWidget(JobList(q, "music", "No songs yet", ""), 1)
 
         self._fill_models()
         self._load_options()

@@ -74,10 +74,10 @@ class HomeModule(ToolModule):
         lay.addWidget(label("Your download toolbox.",
                             "muted", wrap=True))
 
-        # one place for any link: it opens in the right tab, filled in (Download and options stay there)
+        # one place for any link: it opens on the Download tab, filled in (Download and options stay there)
         self.link_edit = QLineEdit()
         self.link_edit.setPlaceholderText("Paste a link from YouTube, Spotify, TikTok, Instagram … – it opens in "
-                                          "the right tab")
+                                          "Download")
         self.link_edit.setClearButtonEnabled(True)
         self.link_edit.returnPressed.connect(self._open_link)
         link_bar = Card(padding=14, spacing=0).add(hbox(

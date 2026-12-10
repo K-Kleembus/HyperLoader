@@ -24,6 +24,12 @@ class TabButton(QAbstractButton):
         self.font_ = QFont("Segoe UI Variable Text", 10)
         self.font_.setWeight(QFont.DemiBold)
         self._resize()
+        # the selected tab's icon follows the window's accent (the Download tab takes the color of each link's site)
+        T.theme.accent_frame.connect(self._on_accent)  # bound method: dropped when the tab is deleted
+
+    def _on_accent(self, _a) -> None:
+        if self.isChecked():
+            self.update()
 
     def set_shortcut(self, keys: str) -> None:
         self.shortcut = keys
@@ -71,7 +77,7 @@ class TabButton(QAbstractButton):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(255, 255, 255, 9))
             p.drawRoundedRect(QRectF(r).adjusted(2, 6, -2, -6), T.RADIUS, T.RADIUS)
-        color = QColor(self.accent.start).lighter(130) if on else QColor(T.TEXT if self._hover else T.TEXT_MUTED)
+        color = QColor(T.theme.shown.start).lighter(130) if on else QColor(T.TEXT if self._hover else T.TEXT_MUTED)
         icon_rect = QRectF(13 if not self.icon_only else 0, 0, 24 if not self.icon_only else r.width(), r.height())
         if is_brand(self.icon_name):  # service logo in its own colors, a bit dimmed when not selected
             pm = brand_pixmap(self.icon_name, 22, screen_ratio())
