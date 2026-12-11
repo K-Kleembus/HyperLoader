@@ -100,8 +100,9 @@ while visible, stands still when Windows' animation effects are off) along the b
 ### Motion
 `ui/motion.py`: short animations for state changes only (100–140 ms, progress 180 ms, OutCubic in / InCubic out),
 never blocking input: the new state is usable at once, a new action interrupts or retargets a running one, all skipped when Windows' animation effects are off or the widget isn't on screen.
-Page switches (main tabs, Settings sections) are instant on purpose – a fading snapshot of the old page read as
-flicker. `reveal(w, show)` grows/shrinks a block (every `Banner` does this in `setVisible`, the
+Page switches (main tabs, Settings sections) are instant on purpose – page, tab underline and accent color change
+in the same frame (a fading snapshot, a sliding underline or a color fade trailing behind the page read as flicker
+and lag). The accent only shifts (140 ms) when a pasted link changes the Download tab's site. `reveal(w, show)` grows/shrinks a block (every `Banner` does this in `setVisible`, the
 options panels, job cards); `Burst` lets only a few through at once, so a playlist or "Clear all" doesn't animate.
 `smooth_value(bar, v)` glides progress forward. `Segmented` draws its selection as one pill (`QFrame#SegmentPill`)
 that glides to the chosen segment. Not animated: page switches, typing, text, menus, dialogs, scrolling.

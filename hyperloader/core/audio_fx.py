@@ -107,7 +107,11 @@ def write_bpm_key(path: Path, bpm: float, key: str) -> None:
             tags.add(TBPM(encoding=3, text=tempo))
         if k:
             tags.add(TKEY(encoding=3, text=k))
-        f.save() if ext == ".wav" else tags.save(path)
+        if ext == ".wav":
+            f.save()
+        else:
+            tags.update_to_v23()  # Windows can't read ID3v2.4 (no cover in Explorer)
+            tags.save(path, v2_version=3)
     elif ext == ".flac":
         from mutagen.flac import FLAC
         f = FLAC(path)

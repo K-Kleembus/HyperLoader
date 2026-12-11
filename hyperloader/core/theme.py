@@ -287,7 +287,7 @@ class ThemeManager(QObject):
 
     accent_changed = Signal(object)  # Accent: the new target, emitted once
     accent_frame = Signal(object)    # Accent: the color shown right now, emitted every animation frame
-    SHIFT_MS = 260
+    SHIFT_MS = 140
 
     def __init__(self) -> None:
         super().__init__()

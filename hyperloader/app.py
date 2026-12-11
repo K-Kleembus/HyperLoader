@@ -206,9 +206,10 @@ class MainWindow(QMainWindow):
         if not m or mid == self.current:
             return
         self.current = mid
-        animate = self.isVisible()
-        theme.set_current(m.current_accent(), animate)  # page carries its own stylesheet -> instant; the frame shifts
-        self.header.set_current(self._tab_for(mid), animate)
+        # a tab switch is instant everywhere: page, underline and accent color change in the same frame
+        # (a sliding underline or a color fade trailing behind the page reads as lag)
+        theme.set_current(m.current_accent(), animate=False)
+        self.header.set_current(self._tab_for(mid), animate=False)
         idx = self._page_index(m)
         self.stack.setCurrentIndex(idx)
         settings.set("general.last_tab", mid)

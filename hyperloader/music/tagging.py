@@ -42,7 +42,9 @@ def tag_file(path: Path, m: TrackMeta, cover: bytes | None, lyrics: str = "") ->
             tags.add(APIC(encoding=3, mime=_mime(cover), type=3, desc="Cover", data=cover))
         if lyrics:
             tags.add(USLT(encoding=3, lang="XXX", desc="", text=lyrics))
-        tags.save(path, v2_version=4)
+        # ID3v2.3: Windows (Explorer thumbnails, properties) can't read v2.4 – the cover wouldn't show
+        tags.update_to_v23()
+        tags.save(path, v2_version=3)
     elif ext in (".m4a", ".mp4", ".aac"):
         from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
         f = MP4(path)
