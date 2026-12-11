@@ -3,12 +3,16 @@ HyperLoader
 
 Start: double-click HyperLoader.exe. Nothing to install.
 
-YouTube
-  Paste a link (or just copy it – HyperLoader suggests it automatically),
-  pick Video or Audio, click "Download". Under "Options": quality,
-  playlists, only a clip, remove sponsor segments and more.
-  Finished files go to "Output\YouTube Video" or "Output\YouTube Audio"
-  (can be changed in Settings).
+Download
+  One tab for every site: paste a link (or just copy it – HyperLoader
+  suggests it automatically). The tab recognizes the site and shows its
+  options; pick Video or Audio and click "Download". Under "Options":
+  quality, playlists, only a clip, remove sponsor segments and more.
+  Finished files go to "Output\YouTube Video", "Output\YouTube Audio" and
+  so on, one folder per site (can be changed in Settings).
+  Age-restricted or members-only videos: sign in to YouTube once under
+  Settings › Download › YouTube – a sign-in window opens right in
+  HyperLoader, no cookie files needed.
   More under "Options":
   - "Split by chapters": one file per chapter (e.g. the songs of a full
     album video), in a folder named after the video.
@@ -81,15 +85,17 @@ Transcribe (under More)
   language (e.g. "Interview.en.srt") so video players pick them up.
 
 More
-  Every tool and site in one place: Instagram, X, Twitch, Reddit, Facebook,
-  SoundCloud, Bandcamp and "Other sites" (links from more than 1000 other
-  sites). Click the pin on a tile to put it into the tab bar and onto the
-  home page; Settings › Tab bar sorts them (drag a row, or the arrows)
+  Every site and tool in one place: the sites the Download tab handles
+  (YouTube, TikTok, Instagram, X, Twitch, Reddit, Facebook, SoundCloud,
+  Bandcamp, Spotify and more than 1000 other sites) and the audio & video
+  tools (Instrumentler, Transcribe, Converter). Click the pin on a tile to
+  put it into the tab bar and onto the home page (a pinned site gets its
+  own tab that only handles its links); Settings › Tab bar sorts them (drag a row, or the arrows)
   and pins or unpins them. Right-click a tab: "Remove from tab bar".
   Instagram, Reddit & co. often only show posts when you're signed in:
   sign in to the site in your browser and set "Use cookies" to "Always
-  (read from browser)" in that site's settings (Settings › More tools ›
-  the site; pinned tools have their own entry in Settings).
+  (read from browser)" in that site's settings (Settings › Download ›
+  the site).
 
 When all tasks are done
   While something runs, a power button shows up next to the settings
@@ -120,7 +126,7 @@ Keyboard
 If something doesn't work
   - YouTube downloads suddenly fail: Settings › Updates › yt-dlp
     "Update" (normally happens automatically on start).
-  - Age-restricted videos: Settings › YouTube › Cookies.
+  - Age-restricted videos: Settings › Download › YouTube › "Sign in".
   - Every task has a log (icon on the right of the list), all logs are under
     Settings › General › Folders › Logs.
   - Windows warning "Windows protected your PC": "More info" ›
