@@ -458,7 +458,6 @@ class YtDlpModule(ToolModule):
                   help="Empty = unlimited. Example: 5M (5 MB/s) or 500K"),
             Field(f"{p}.sub_langs", "Subtitle languages", "text", "de.*,en.*", section="Downloads",
                   help="Used by “Embed subtitles” in video downloads"),
-            Field(f"{p}.clipboard", "Suggest links from clipboard", "bool", True, section="Downloads"),
             Field(f"{p}.cookies_mode", "Use cookies", "choice", "on_error", section="Cookies",
                   choices=[("Never", "never"), ("Only when a download fails", "on_error"),
                            ("Always (cookies.txt)", "always"), ("Always (read from browser)", "browser")],
@@ -678,4 +677,3 @@ class YtDlpModule(ToolModule):
         o = self.restrict(opts if opts is not None else hub.video_options(self))
         for u in urls:
             hub.queue.add(YtDlpJob(self, u, o))
-        hub.links_queued(urls)

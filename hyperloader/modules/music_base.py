@@ -48,6 +48,9 @@ FILENAMES = [("Artist - Title", "{artist} - {title}"), ("Title - Artist", "{titl
 SOUNDCLOUD = [("Off", "off"), ("Only if YouTube has no good match", "fallback"),
               ("Always compare", "always")]
 AUDIO_EXTS = (".opus", ".m4a", ".mp3", ".ogg", ".flac", ".wav", ".webm", ".aac")
+# files that count as "already downloaded" for each format (an MP3 is never the original)
+FORMAT_EXTS = {"m4a": (".m4a",), "mp3": (".mp3",),
+               "best": tuple(e for e in AUDIO_EXTS if e not in (".mp3", ".wav"))}
 
 
 def songs(n: int) -> str:
@@ -169,8 +172,9 @@ class MusicTrackJob(Job):
         return safe_name(name, 150)
 
     def existing(self) -> Path | None:
+        """The file of this song in the chosen format – another format doesn't count."""
         base = self.folder / self.final_name()
-        for ext in AUDIO_EXTS:
+        for ext in FORMAT_EXTS.get(self.opts.fmt, AUDIO_EXTS):
             p = base.with_name(base.name + ext)
             if p.exists():
                 return p
@@ -588,7 +592,6 @@ class MusicLinkModule(ToolModule):
                   help="With a Premium account up to 256 kbit/s instead of ~130. Uses your YouTube sign-in (Settings › Download › YouTube)."),
             Field(f"{p}.parallel", "Max. parallel downloads", "int", 3, minimum=1, maximum=6, section="Downloads"),
             Field(f"{p}.skip_existing", "Skip songs that already exist", "bool", True, section="Downloads"),
-            Field(f"{p}.clipboard", "Suggest links from clipboard", "bool", True, section="Downloads"),
             Field(f"{p}.rate_limit", "Max. download speed", "text", "", section="Downloads",
                   help="Empty = unlimited. Example: 5M (5 MB/s) or 500K"),
             *self.access_fields(),
@@ -658,7 +661,6 @@ class MusicLinkModule(ToolModule):
         hub.page()  # makes sure the queue exists
         for u in urls:
             hub.queue.add(ResolveJob(self, u, self.current_options()))
-        hub.links_queued(urls)
 
     def _on_job_finished(self, job: Job) -> None:
         if (not isinstance(job, ResolveJob) or job.module is not self or job.state != JobState.DONE

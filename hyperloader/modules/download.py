@@ -128,12 +128,6 @@ class DownloadModule(ToolModule):
     def views(self) -> list["DownloaderView"]:
         return [m.view for m in [self, *self.sites()] if getattr(m, "view", None) is not None]
 
-    def links_queued(self, urls: list[str]) -> None:
-        """A site queued these links: the clipboard suggestions for them are done."""
-        for v in self.views():
-            v._seen_clipboard.update(urls)
-            v.clip_banner.setVisible(False)
-
     def video_options(self, site: ToolModule | None = None) -> DownloadOptions:
         """Options for a download that comes from outside a page (command line): the site's own tab if it has
         one open, else the Download tab's."""
@@ -236,8 +230,6 @@ class DownloaderView(QObject):
         self.url_edit.setFocus()
 
     def _build(self, q) -> None:
-        self._seen_clipboard: set[str] = set()
-
         page, lay = page_container()
         self.page = page
         # header + input card take the accent of the link's site (their own stylesheet: restyled in a blink,
@@ -257,7 +249,8 @@ class DownloaderView(QObject):
         self.url_edit.setClearButtonEnabled(True)
         self.url_edit.returnPressed.connect(self._submit)
         paste = button("Paste", "paste", on_click=self._paste, tooltip="Paste links from clipboard", big=True)
-        self.go = button("Download", "download", "primary", on_click=self._submit, big=True)
+        self.go = button("Download", "download", "primary", on_click=self._submit, big=True,
+                         tooltip="Empty field: downloads the link you copied, with your last settings")
         card.add(hbox(self.url_edit, paste, self.go))
 
         self._build_video_controls()
@@ -285,10 +278,7 @@ class DownloaderView(QObject):
         tl.addWidget(card)
         lay.addWidget(self.top)
 
-        # clipboard suggestion, synced links, "already downloaded"
-        self.clip_banner = Banner("", "info")
-        self.clip_banner.setVisible(False)
-        lay.addWidget(self.clip_banner)
+        # links of other sites, synced links, "already downloaded"
         self.foreign_banner = Banner("", "info")  # a site's tab: links of other sites go elsewhere
         self.foreign_banner.setVisible(False)
         lay.addWidget(self.foreign_banner)
@@ -321,7 +311,6 @@ class DownloaderView(QObject):
         self._apply_site(self.locked, force=True)
         self._set_ready(self.locked is not None)
         self.ctx.settings.changed.connect(self._on_setting)
-        QGuiApplication.clipboard().dataChanged.connect(self._check_clipboard)
 
     # ---------------------------------------------------------------- video controls (yt-dlp sites)
     def _build_video_controls(self) -> None:
@@ -839,6 +828,17 @@ class DownloaderView(QObject):
                                  "warning")
 
     def _submit(self) -> None:
+        if not self.url_edit.text().strip():
+            # nothing typed: take the copied link (the controls still hold the last settings)
+            links = find_links(QGuiApplication.clipboard().text())
+            if not links:
+                self.ctx.notify.emit("No link to download", "Paste a link, or copy one and click Download.",
+                                     "warning")
+                self.url_edit.setFocus()
+                return
+            self.url_edit.setText(" ".join(links))  # picks the site's options like a pasted link
+            if not self.groups(self.url_edit.text()):
+                return  # a site's tab got another site's link: its banner says where it goes
         text = self.url_edit.text()
         groups = self.groups(text)
         if not groups:
@@ -909,36 +909,5 @@ class DownloaderView(QObject):
         else:
             b.set(f"{len(dupes)} of the links were downloaded before – they were skipped.", "info")
         b.add_action("Download again", again, kind="primary")
-        b.add_action("✕", lambda: b.setVisible(False), kind="ghost")
-        b.setVisible(True)
-
-    # ---------------------------------------------------------------- clipboard suggestion
-    def on_app_activated(self) -> None:
-        self._check_clipboard()
-
-    def on_activated(self) -> None:
-        self._check_clipboard()
-
-    def _check_clipboard(self) -> None:
-        if not self.page.isVisible():
-            return
-        links = [u for u in find_links(QGuiApplication.clipboard().text()) if u not in self._seen_clipboard]
-        if not links:
-            return
-        self._seen_clipboard.update(links)
-        links = [u for u in links if (s := self.hub.site_for(u)) is not None and s.s("clipboard")
-                 and (self.locked is None or s is self.locked)]
-        if not links or set(links) <= set(find_links(self.url_edit.text())):
-            return
-        b = self.clip_banner
-        short = links[0] if len(links[0]) < 70 else links[0][:67] + "…"
-        site = self.hub.site_for(links[0])
-        what = f"{site.title} link" if site is not None and site.id != "web" else "Link"
-        b.set(f"{what} in clipboard: {short}" + (f"  (+{len(links) - 1} more)" if len(links) > 1 else ""), "info")
-        b.clear_actions()
-        b.add_action("Paste", lambda: (self.url_edit.setText(" ".join(links)), self.url_edit.setFocus(),
-                                       b.setVisible(False)))
-        b.add_action("Download", lambda: self._queue(self.groups(" ".join(links)), self.video_options()),
-                     kind="primary")
         b.add_action("✕", lambda: b.setVisible(False), kind="ghost")
         b.setVisible(True)

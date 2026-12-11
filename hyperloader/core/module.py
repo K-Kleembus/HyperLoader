@@ -96,7 +96,7 @@ class ToolModule(QObject):
         """Tab became visible."""
 
     def on_app_activated(self) -> None:
-        """App window got focus while this tab is visible (e.g. check clipboard)."""
+        """App window got focus while this tab is visible."""
 
     def shutdown(self) -> None:
         if self.queue and not self.is_site:  # a site's queue is the Download tab's

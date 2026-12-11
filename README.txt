@@ -4,9 +4,10 @@ HyperLoader
 Start: double-click HyperLoader.exe. Nothing to install.
 
 Download
-  One tab for every site: paste a link (or just copy it – HyperLoader
-  suggests it automatically). The tab recognizes the site and shows its
-  options; pick Video or Audio and click "Download". Under "Options":
+  One tab for every site: paste a link and the tab recognizes the site
+  and shows its options; pick Video or Audio and click "Download". Even
+  quicker: copy a link and click "Download" with the field empty – it
+  downloads the copied link with your last settings. Under "Options":
   quality, playlists, only a clip, remove sponsor segments and more.
   Finished files go to "Output\YouTube Video", "Output\YouTube Audio" and
   so on, one folder per site (can be changed in Settings).

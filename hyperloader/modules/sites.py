@@ -138,6 +138,6 @@ class OtherSitesModule(YtDlpModule):
         return False  # the fallback, never "the" place for a link
 
     def extract_urls(self, text: str) -> list[str]:
-        # the clipboard suggestion leaves links that have their own tab to that tab
+        # links that another site claims belong to that site
         return [u for u in super().extract_urls(text)
                 if not any(m is not self and m.claims_url(u) for m in self.ctx.modules)]
