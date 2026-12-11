@@ -263,6 +263,20 @@ def _mix_hex(a: str, b: str, t: float) -> str:
                            ca.blueF() + (cb.blueF() - ca.blueF()) * t).name()
 
 
+def _mix_hue(a: str, b: str, t: float) -> str:
+    """Like _mix_hex, but around the color wheel (shortest way): blue → violet → pink instead of blue → gray → pink,
+    so a color shift never passes through a washed-out gray."""
+    ha, sa, va, _ = QColor(a).getHsvF()
+    hb, sb, vb, _ = QColor(b).getHsvF()
+    if ha < 0 or sa < 0.08:  # gray has no hue: take the other one's
+        ha = hb
+    if hb < 0 or sb < 0.08:
+        hb = ha
+    ha, hb = max(ha, 0.0), max(hb, 0.0)
+    d = (hb - ha + 0.5) % 1.0 - 0.5
+    return QColor.fromHsvF((ha + d * t) % 1.0, sa + (sb - sa) * t, va + (vb - va) * t).name()
+
+
 def mix_accents(a: Accent, b: Accent, t: float) -> Accent:
     """Accent between a (t=0) and b (t=1) - used for the color shift between tabs."""
     if t <= 0:
@@ -271,8 +285,8 @@ def mix_accents(a: Accent, b: Accent, t: float) -> Accent:
         return b
     a_mid = a.mid or _mix_hex(a.start, a.stop, 0.5)
     b_mid = b.mid or _mix_hex(b.start, b.stop, 0.5)
-    mid = _mix_hex(a_mid, b_mid, t) if (a.mid or b.mid) else None
-    return Accent(_mix_hex(a.start, b.start, t), _mix_hex(a.stop, b.stop, t),
+    mid = _mix_hue(a_mid, b_mid, t) if (a.mid or b.mid) else None
+    return Accent(_mix_hue(a.start, b.start, t), _mix_hue(a.stop, b.stop, t),
                   b.on_accent if t >= 0.5 else a.on_accent, mid)
 
 
