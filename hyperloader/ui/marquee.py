@@ -19,7 +19,7 @@ FADE = 64  # px of fade at each edge
 
 
 class Marquee(QWidget):
-    def __init__(self, make_chips: Callable[[], list[QWidget]], speed: float = 38, gap: int = 10) -> None:
+    def __init__(self, make_chips: Callable[[], list[QWidget]], speed: float = 19, gap: int = 10) -> None:
         super().__init__()
         self.speed, self.gap = speed, gap
         self.strip = QWidget(self)

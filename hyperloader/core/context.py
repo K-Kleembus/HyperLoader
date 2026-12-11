@@ -164,5 +164,10 @@ class AppContext(QObject):
         n = sum(m.busy_jobs() for m in self.modules if not m.is_site)  # site jobs: counted by the Download tab
         return n + len(self.system_queue.active)
 
+    def user_busy(self) -> int:
+        """Tasks the user started (downloads, conversions …) – not app or tool updates in the background."""
+        queues = {id(m.queue): m.queue for m in self.modules if m.queue is not None}
+        return sum(1 for q in queues.values() for j in q.active if not getattr(j, "is_maintenance", False))
+
 
 ctx: AppContext | None = None

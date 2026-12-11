@@ -17,7 +17,6 @@ from ..core.module import ToolModule
 from ..core.paths import APP_DIR, DATA_DIR, DEFAULT_OUTPUT_DIR, LOG_DIR, OUTPUT_KEY, open_in_explorer
 from ..core.settings import Field
 from ..core.theme import ACCENT_BLUE
-from ..ui import motion
 from ..ui.component_progress import ComponentProgress
 from ..ui.job_list import open_log
 from ..ui.tab_bar_editor import SECTIONS as TOOL_SECTIONS, TabBarEditor
@@ -380,8 +379,6 @@ class SettingsModule(ToolModule):
             self.stack.addWidget(w)
         self.current = sid
         self._update_back(sid)
-        if self.stack.currentWidget() is not w:
-            motion.crossfade(self.stack)
         self.stack.setCurrentWidget(w)
         self._select_nav()
 

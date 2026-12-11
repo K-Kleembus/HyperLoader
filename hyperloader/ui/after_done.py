@@ -1,6 +1,7 @@
 """"When all tasks are done: sleep / shut down" – the power button in the header.
 
-Only visible while something runs (or an action is chosen). The choice is never saved: it applies to the tasks
+Only visible while tasks of the user run (or an action is chosen) – a tool update in the background doesn't
+count. The countdown still waits for everything, updates included. The choice is never saved: it applies to the tasks
 running now, so the PC can't shut down by surprise on another day. Before anything happens a 60-second countdown
 can be canceled; a task started during the countdown cancels it too (the choice stays).
 """
@@ -24,6 +25,7 @@ log = logging.getLogger(__name__)
 
 ACTIONS = {"sleep": ("Sleep", "Going to sleep"), "shutdown": ("Shut down", "Shutting down")}
 COUNTDOWN = 60   # seconds
+TIP = "Sleep or shut down the PC when all tasks are done"
 SETTLE_MS = 3000  # between two tasks the queue is briefly empty: wait a moment before calling it "done"
 
 
@@ -43,7 +45,7 @@ class AfterDone(QObject):
         self.ctx, self.window = ctx, window
         self.action = ""  # "" | "sleep" | "shutdown"
         self.perform = {"sleep": do_sleep, "shutdown": do_shutdown}  # replaceable in tests
-        self.button = icon_button("power", "When all tasks are done …", self._menu)
+        self.button = icon_button("power", TIP, self._menu)
         self.button.setVisible(False)
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS, timeout=self._maybe_start)
         self._tick = QTimer(self, interval=1000, timeout=self._count)
@@ -67,14 +69,14 @@ class AfterDone(QObject):
         self._refresh()
 
     def _refresh(self) -> None:
-        self.button.setVisible(self._busy() or bool(self.action))
+        self.button.setVisible(self.ctx.user_busy() > 0 or bool(self.action))
         if self.action:
             what = ACTIONS[self.action][0]
             self.button.setIcon(icon("power", T.WARNING, 40))  # amber: something is going to happen
             self.button.setToolTip(f"{what} when all tasks are done (click to change)")
         else:
             self.button.setIcon(icon("power", T.TEXT_MUTED, 40))
-            self.button.setToolTip("When all tasks are done …")
+            self.button.setToolTip(TIP)
         self.window.header.tabs_changed()  # the button takes room from the tabs
 
     def set_action(self, action: str) -> None:

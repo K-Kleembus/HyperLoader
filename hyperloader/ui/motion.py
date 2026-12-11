@@ -1,6 +1,5 @@
 """Short, calm motion for state changes – never for typing, text or bulk changes, never blocking input.
 
-- ``crossfade(stack)`` before a page switch: the old page fades out over the new one, which is live at once.
 - ``reveal(widget, show)``: grows/shrinks a block (banner, options panel) instead of making the content jump.
 - ``smooth_value(bar, value)``: a progress bar glides to its new value.
 All of it is skipped when Windows' animation effects are off, the widget isn't on screen, or (``Burst``)
@@ -12,15 +11,13 @@ import ctypes
 import sys
 import time
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, Qt, QVariantAnimation
-from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
 
 # Spice, not a show: every animation is only a look – the new state is there (and clickable) at once, any new
 # action interrupts or retargets what is running, nothing ever waits for an animation to end.
 FAST = 100    # fades, things going away
 NORMAL = 140  # things that appear or change size
-PAGE = 110    # the old page fading out over the new one
 WIDGET_MAX = 16777215
 
 _enabled: tuple[float, bool] | None = None
@@ -63,42 +60,8 @@ class Burst:
         return len(self.times) <= self.limit
 
 
-# ---------------------------------------------------------------- page switch
-class _Snapshot(QWidget):
-    """The old page as a picture on top of the new one, fading out. Clicks go through to the new page."""
-
-    def __init__(self, host: QWidget, pix: QPixmap, rect: QRect) -> None:
-        super().__init__(host)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self.pix, self.opacity = pix, 1.0
-        self.setGeometry(rect)
-        self.anim = QVariantAnimation(self, startValue=1.0, endValue=0.0, duration=PAGE)
-        self.anim.setEasingCurve(QEasingCurve.OutCubic)
-        self.anim.valueChanged.connect(self._step)
-        self.anim.finished.connect(self.deleteLater)
-        self.show()
-        self.raise_()
-        self.anim.start()
-
-    def _step(self, v) -> None:
-        self.opacity = float(v)
-        self.update()
-
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setOpacity(self.opacity)
-        p.drawPixmap(0, 0, self.pix)
-
-
-def crossfade(stack: QWidget) -> None:
-    """Call right before switching the stack's page."""
-    old = getattr(stack, "currentWidget", lambda: None)()
-    if old is None or not enabled() or not on_screen(stack) or stack.width() < 2:
-        return
-    for prev in stack.parentWidget().findChildren(_Snapshot, options=Qt.FindDirectChildrenOnly):
-        prev.hide()  # quick clicks: only the latest switch fades
-        prev.deleteLater()
-    _Snapshot(stack.parentWidget(), stack.grab(), stack.geometry())
+# Page switches (tabs, Settings sections) are never animated: a fading picture of the old page over the new one
+# reads as flicker, so pages simply switch.
 
 
 # ---------------------------------------------------------------- grow / shrink
