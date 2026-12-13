@@ -218,13 +218,14 @@ class MusicTrackJob(Job):
         self.update_from_thread(None, "Fetching album info …")
         hint = good[0].album if good[0].source == "ytmusic" else ""
         enrich.enrich(m, hint, log)
-        if m.cover_url:
+        for url in full_size(m.cover_url) if m.cover_url else []:  # the original size, else the one given
             try:
-                req = urllib.request.Request(m.cover_url, headers={"User-Agent": UA})
-                with urllib.request.urlopen(req, timeout=20) as r:
+                req = urllib.request.Request(url, headers={"User-Agent": UA})
+                with urllib.request.urlopen(req, timeout=30) as r:
                     self.cover = r.read()
+                break
             except Exception as e:  # noqa: BLE001
-                log(f"Cover not loaded: {e}")
+                log(f"Cover not loaded ({url}): {e}")
         if (self.module.s("lyrics") or "off") != "off":
             self.update_from_thread(None, "Looking for lyrics …")
             try:
