@@ -26,6 +26,7 @@ from .core.theme import TEXT_MUTED, theme
 from .modules import MODULES
 from .ui.after_done import AfterDone
 from .ui.backdrop import Backdrop
+from .ui import motion
 from .ui.header import AccentLine, Header
 from .ui.tool_chooser import ToolChooser
 from .ui.widgets import ToastHost
@@ -206,12 +207,13 @@ class MainWindow(QMainWindow):
         if not m or mid == self.current:
             return
         self.current = mid
-        # a tab switch is instant everywhere: page, underline and accent color change in the same frame
-        # (a sliding underline or a color fade trailing behind the page reads as lag)
-        theme.set_current(m.current_accent(), animate=False)
-        self.header.set_current(self._tab_for(mid), animate=False)
+        # the page switches at once; then the glow shifts color and the underline slides over (140/150 ms).
+        # Page first, so both start with the new page on screen instead of trailing behind its build-up.
         idx = self._page_index(m)
         self.stack.setCurrentIndex(idx)
+        animate = self.isVisible() and motion.enabled()
+        theme.set_current(m.current_accent(), animate)
+        self.header.set_current(self._tab_for(mid), animate)
         settings.set("general.last_tab", mid)
         m.on_activated()
 

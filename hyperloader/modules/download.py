@@ -198,6 +198,7 @@ class DownloaderView(QObject):
         self.queue = q = self.hub.queue
         self.site: ToolModule | None = locked  # the site of the (first) link in the field
         self._first_link = ""
+        self._keep_site = False  # after a download the emptied field keeps that site (header, color, options)
         self._accent_now = module.accent
         self._build(q)
 
@@ -471,6 +472,10 @@ class DownloaderView(QObject):
     # ---------------------------------------------------------------- the site of the link
     def _on_text(self, text: str) -> None:
         links = find_links(text)
+        if not links and self._keep_site and self.locked is None:
+            self._probe_timer.start()  # forgets the analyzed link, the site stays
+            return
+        self._keep_site = False
         self._first_link = links[0] if links else ""
         if self.locked is not None:
             self._show_foreign([u for u in links if self.hub.site_for(u) is not self.locked])
@@ -869,6 +874,7 @@ class DownloaderView(QObject):
                 return
         self._queue(groups, o, keep_in_sync=True)
         foreign = [u for u in find_links(text) if u not in {x for _, us in groups for x in us}]
+        self._keep_site = True  # the next link of the same site needs no new look
         self.url_edit.setText(" ".join(foreign))  # links of other sites stay, with their banner
         self.clip_from.clear()
         self.clip_to.clear()
