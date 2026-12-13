@@ -11,6 +11,7 @@ and implements ``read_link()`` (see ``modules/spotify.py``).
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import time
@@ -42,7 +43,8 @@ from .ytdlp_base import friendly_error
 
 FORMATS = [("Best quality (original, no conversion)", "best"),
            ("M4A / AAC (plays everywhere, mostly no conversion)", "m4a"),
-           ("MP3 (converted, for old devices)", "mp3")]
+           ("MP3 (converted, for old devices)", "mp3"),
+           ("Cover only (JPG)", "cover")]
 FILENAMES = [("Artist - Title", "{artist} - {title}"), ("Title - Artist", "{title} - {artist}"),
              ("Title", "{title}")]
 SOUNDCLOUD = [("Off", "off"), ("Only if YouTube has no good match", "fallback"),
@@ -63,7 +65,7 @@ class MusicOptions:
     search: SearchSettings = None  # type: ignore[assignment]
 
     def label(self) -> str:
-        return {"best": "Best quality", "m4a": "M4A", "mp3": "MP3"}.get(self.fmt, self.fmt)
+        return {"best": "Best quality", "m4a": "M4A", "mp3": "MP3", "cover": "Cover"}.get(self.fmt, self.fmt)
 
 
 class CollectionRun:
@@ -440,6 +442,92 @@ class ResolveJob(ThreadJob):
         return ResolveJob(self.module, self.link, self.opts)
 
 
+# ====================================================================== "Cover only"
+def full_size(url: str) -> list[str]:
+    """The cover in its original size first, the given one as the fallback."""
+    big = re.sub(r"/\d+x\d+bb\.(jpg|png|webp)$", "/3000x3000bb.jpg", url)  # Apple: up to the original size
+    big = re.sub(r"/ab67616d0000(b273|1e02|4851)", "/ab67616d000082c1", big)  # Spotify: the original upload
+    return [big, url] if big != url else [url]
+
+
+class CoverJob(ThreadJob):
+    """A link set to "Cover only": one .jpg per album instead of the songs (an album: just its cover)."""
+
+    def __init__(self, module: "MusicLinkModule", col: Collection, folder: Path) -> None:
+        self.module, self.col, self.folder = module, col, folder
+        sub = f"Cover · {col.kind_label}" + (f" · {songs(len(col.tracks))}" if col.kind != "track" else "")
+        super().__init__(module.id, col.name, self._work, subtitle=sub, icon="image")
+        self.accent = module.accent
+
+    def clone(self) -> "Job | None":
+        return CoverJob(self.module, self.col, self.folder)
+
+    def _covers(self) -> list[tuple[str, str]]:
+        """(url, file name) per cover; songs of the same album share one."""
+        col = self.col
+        if col.kind == "album" and col.cover_url:
+            return [(col.cover_url, f"{col.owner} - {col.name}" if col.owner else col.name)]
+        missing = [t for t in col.tracks if not t.cover_url]
+        if missing:  # e.g. Spotify playlists without own access: the cover comes with each song's details
+            self.update_from_thread(None, "Reading song info …")
+            from concurrent.futures import ThreadPoolExecutor
+
+            def refine(t: TrackMeta) -> None:
+                if not self.cancel_requested:
+                    try:
+                        self.module.refine(t)
+                    except Exception as e:  # noqa: BLE001 - one song without cover never stops the others
+                        self.log.write(f"{t.display}: {e}")
+            with ThreadPoolExecutor(8) as pool:
+                list(pool.map(refine, missing))
+        out: dict[str, str] = {}
+        for t in col.tracks:
+            if t.cover_url and t.cover_url not in out:
+                name = (f"{t.album_artist or t.main_artist} - {t.album}" if t.album and col.kind != "track"
+                        else f"{t.main_artist} - {t.title}" if t.artists else t.title)
+                out[t.cover_url] = name
+        if not out and col.cover_url:
+            out[col.cover_url] = col.name
+        return list(out.items())
+
+    def _work(self, job) -> str:
+        covers = self._covers()
+        if not covers:
+            raise RuntimeError(f"{self.module.service} has no cover for this link.")
+        self.folder.mkdir(parents=True, exist_ok=True)
+        used: set[str] = set()
+        seen: set[bytes] = set()  # the same picture under another address (Spotify: one per song)
+        for i, (url, name) in enumerate(covers, 1):
+            if self.cancel_requested:
+                return "Canceled"
+            self.update_from_thread(i / len(covers) * 100, "Saving cover …" + (f"  ({i}/{len(covers)})" if len(covers) > 1 else ""))
+            data = b""
+            for u in full_size(url):
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=30) as r:
+                        data = r.read()
+                    self.log.write(f"{name}: {u}")
+                    break
+                except Exception as e:  # noqa: BLE001 - next size
+                    self.log.write(f"{u}: {e}")
+            if not data or hashlib.sha1(data).digest() in seen:
+                continue
+            seen.add(hashlib.sha1(data).digest())
+            ext = ".png" if data[:4] == b"\x89PNG" else ".jpg"
+            base = safe_name(name, 150) or "Cover"
+            stem, n = base, 2
+            while stem.lower() in used:  # two albums with the same name in one playlist
+                stem, n = f"{base} ({n})", n + 1
+            used.add(stem.lower())
+            p = self.folder / (stem + ext)
+            p.write_bytes(data)
+            self.outputs.append(p)
+        if not self.outputs:
+            raise RuntimeError("Couldn't load the cover. Check the connection and try again.")
+        n = len(self.outputs)
+        return f"Saved to {self.folder.name}" + (f" ({n} files)" if n > 1 else "")
+
+
 # ====================================================================== "choose another version"
 class VersionDialog(QDialog):
     def __init__(self, parent: QWidget, job: MusicTrackJob) -> None:
@@ -651,14 +739,18 @@ class MusicLinkModule(ToolModule):
     supports_sync = True
 
     def sync_item(self, item: dict) -> None:
-        self.add_links([item["url"]])
+        self.add_links([item["url"]], songs_only=True)
         sync.update(item["id"], last_sync=time.time())
 
-    def add_links(self, urls: list[str]) -> None:
+    def add_links(self, urls: list[str], songs_only: bool = False) -> None:
+        """``songs_only``: a synced link always gets its new songs, even while "Cover only" is chosen."""
         hub = self.hub
         hub.page()  # makes sure the queue exists
+        o = self.current_options()
+        if songs_only and o.fmt == "cover":
+            o.fmt = "best"
         for u in urls:
-            hub.queue.add(ResolveJob(self, u, self.current_options()))
+            hub.queue.add(ResolveJob(self, u, o))
 
     def _on_job_finished(self, job: Job) -> None:
         if (not isinstance(job, ResolveJob) or job.module is not self or job.state != JobState.DONE
@@ -666,6 +758,11 @@ class MusicLinkModule(ToolModule):
             return
         col = job.col
         folder = self.base_dir
+        if job.opts.fmt == "cover":  # the pictures only; several covers of a playlist get its folder
+            if self.s("subfolders") and col.kind in ("playlist", "artist"):
+                folder = folder / safe_name(col.name)
+            self.queue.replace(job, CoverJob(self, col, folder))
+            return
         if self.s("subfolders") and col.kind != "track":
             name = f"{col.owner} - {col.name}" if col.kind == "album" and col.owner else col.name
             folder = folder / safe_name(name)

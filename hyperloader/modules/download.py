@@ -44,7 +44,7 @@ from ..ui.widgets import (
 from .music_base import FORMATS, SOUNDCLOUD, MusicLinkModule, MusicTrackJob
 from .ytdlp_base import (
     AUDIO_FORMATS, AUDIO_QUALITIES, COMMON_LANGS, SUBTITLE_FORMATS, VIDEO_QUALITIES, DownloadOptions, YtDlpModule,
-    dir_key, parse_time, system_lang,
+    parse_time, system_lang,
 )
 from .ytdlp_info import MediaInfo, base_lang, language_name, pick_subtitle, probe
 
@@ -315,7 +315,7 @@ class DownloaderView(QObject):
     # ---------------------------------------------------------------- video controls (yt-dlp sites)
     def _build_video_controls(self) -> None:
         self.mode = Segmented([("Video", "video", "video"), ("Audio", "audio", "audio"),
-                               ("Subtitles", "subtitles", "subtitles")])
+                               ("Subtitles", "subtitles", "subtitles"), ("Thumbnail", "thumbnail", "image")])
         self.mode.changed.connect(self._mode_clicked)
         self.vq = QComboBox()
         for t, v in VIDEO_QUALITIES:
@@ -394,7 +394,7 @@ class DownloaderView(QObject):
             ("meta", self.cb_meta, ("video", "audio")), ("chapters", self.cb_chap, ("video", "audio")),
             ("split", self.cb_split, ("video", "audio")), ("sponsor", self.cb_sponsor, ("video", "audio")),
             ("compat", self.cb_compat, ("video",)), ("subs", self.cb_subs, ("video",)),
-            ("normalize", self.cb_norm, ("audio",)), ("playlist", self.cb_playlist, ("video", "audio", "subtitles")),
+            ("normalize", self.cb_norm, ("audio",)), ("playlist", self.cb_playlist, ("video", "audio", "subtitles", "thumbnail")),
             ("sync", self.cb_sync, ("video", "audio")),
         ]
         for col in range(3):
@@ -407,6 +407,7 @@ class DownloaderView(QObject):
             self.fmt.addItem(t, v)
         self.fmt.setMinimumWidth(330)
         self.fmt.currentIndexChanged.connect(lambda *_: self._music_set("format", self.fmt.currentData()))
+        self.fmt.currentIndexChanged.connect(lambda *_: self._sync_rows())
         self.music_more = QWidget()
         self.music_more.setObjectName("Transparent")
         g = QGridLayout(self.music_more)
@@ -489,10 +490,9 @@ class DownloaderView(QObject):
         self.opts_row.setEnabled(ready)
         if self.marquee is not None:
             self.marquee.setVisible(not ready)
-        self.more_btn.setEnabled(ready)
         tip = "" if ready else "Options depend on the site. Paste a link first."
         self.opts_row.setToolTip(tip)
-        self.more_btn.setToolTip(tip)
+        self._sync_more_btn()
         self._show_more()
         self._opts_anim.stop()
         self._opts_fx.setEnabled(True)
@@ -570,7 +570,7 @@ class DownloaderView(QObject):
 
     def _modes(self) -> list[str]:
         v = self._video_site()
-        return v.modes() if v is not None else ["video", "audio", "subtitles"]
+        return v.modes() if v is not None else ["video", "audio", "subtitles", "thumbnail"]
 
     def _shown_mode(self) -> str:
         modes = self._modes()
@@ -587,8 +587,12 @@ class DownloaderView(QObject):
         music = self._music_site() is not None
         mode = self._shown_mode()
         modes = self._modes()
+        site = self._video_site()
         for i, v in enumerate(self.mode._values):
-            self.mode.group.button(i).setVisible(v in modes)
+            b = self.mode.group.button(i)
+            b.setVisible(v in modes)
+            if v == "thumbnail":  # audio-only sites (SoundCloud, Bandcamp) have a cover, not a thumbnail
+                b.setText("Cover" if site is not None and not site.supports_video else "Thumbnail")
         self.mode.set_value(mode)
         self.mode.setVisible(not music and len(modes) > 1)
         self.vq.setVisible(not music and mode == "video")
@@ -596,11 +600,19 @@ class DownloaderView(QObject):
         self.aq.setVisible(not music and mode == "audio" and self.af.currentData() in ("mp3", "m4a", "opus"))
         self.sf.setVisible(not music and mode == "subtitles")
         self.sl.setVisible(not music and mode == "subtitles")
-        self.al.setVisible(not music and mode != "subtitles" and self.al.count() > 1)
+        self.al.setVisible(not music and mode in ("video", "audio") and self.al.count() > 1)
         self.fmt.setVisible(music)
+        self._sync_more_btn()
         self._layout_options(mode)
         self._show_more()
         self._sync_target()
+
+    def _sync_more_btn(self) -> None:
+        """Options need a known site; a music link set to "Cover only" has none."""
+        cover = self._music_site() is not None and self.fmt.currentData() == "cover"
+        self.more_btn.setEnabled(bool(self._ready) and not cover)
+        self.more_btn.setToolTip("Options depend on the site. Paste a link first." if not self._ready
+                                 else "Covers have no options" if cover else "")
 
     def _show_more(self) -> None:
         on = self.more_btn.isChecked() and self.more_btn.isEnabled()
@@ -620,7 +632,7 @@ class DownloaderView(QObject):
             g.addWidget(w, i // 3, i % 3)
         for _, w, _ in self._opt_boxes:
             w.setVisible(w in shown)
-        clip = mode != "subtitles" and not self._hidden("clip")
+        clip = mode in ("video", "audio") and not self._hidden("clip")
         if clip:
             row = (len(shown) + 2) // 3
             g.addWidget(self.clip_lbl, row, 0)
@@ -633,7 +645,7 @@ class DownloaderView(QObject):
         if isinstance(s, MusicLinkModule):
             return s.base_dir
         if isinstance(s, YtDlpModule):
-            return self.ctx.settings.get_path(f"{s.id}.{dir_key(self._shown_mode())}") or output_root()
+            return self.ctx.settings.get_path(s.folder_key(self._shown_mode())) or output_root()
         return output_root()  # no link yet: the folder every site saves into
 
     def _sync_target(self) -> None:
@@ -691,7 +703,7 @@ class DownloaderView(QObject):
             clip_start=self.clip_from.text().strip(), clip_end=self.clip_to.text().strip(),
             sub_format=self.sf.currentData() or "srt")
         analyzed = url is not None and url == self._info_url and self._info is not None
-        if analyzed and mode != "subtitles" and not self.al.isHidden():
+        if analyzed and mode in ("video", "audio") and not self.al.isHidden():
             code, original, name = self.al.currentData() or ("", True, "")
             if not original:
                 o.audio_lang, o.audio_name = code, name
@@ -868,7 +880,7 @@ class DownloaderView(QObject):
         dupes: list[tuple[YtDlpModule, str, DownloadOptions, object]] = []
         for site, urls in groups:
             if isinstance(site, MusicLinkModule):
-                if keep_in_sync and self.cb_music_sync.isChecked():
+                if keep_in_sync and self.cb_music_sync.isChecked() and site.current_options().fmt != "cover":
                     for u in urls:
                         sync.add(site.id, u)
                 site.add_links(urls)

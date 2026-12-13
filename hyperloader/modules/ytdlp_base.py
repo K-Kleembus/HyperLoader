@@ -103,7 +103,7 @@ def system_lang() -> str:
 
 @dataclass
 class DownloadOptions:
-    mode: str = "video"            # video | audio | subtitles
+    mode: str = "video"            # video | audio | subtitles | thumbnail (the picture only, as a .jpg)
     video_quality: int = 0
     compat: bool = True            # H.264/AAC MP4 that plays everywhere
     audio_format: str = "mp3"
@@ -128,6 +128,8 @@ class DownloadOptions:
     save_thumbnail: bool = False   # the thumbnail as a .jpg next to the file
 
     def summary(self) -> str:
+        if self.mode == "thumbnail":
+            return "Thumbnail · JPG" + (" · Playlist" if self.playlist else "")
         if self.mode == "subtitles":
             fmt = {v: t for t, v in SUBTITLE_FORMATS}.get(self.sub_format, self.sub_format)
             s = "Subtitles · " + fmt.replace(" file", "")
@@ -160,16 +162,20 @@ class YtDlpJob(Job):
     retryable = True
 
     def __init__(self, module: "YtDlpModule", url: str, opts: DownloadOptions) -> None:
-        super().__init__(module.id, url, opts.summary())
+        summary = opts.summary()
+        if opts.mode == "thumbnail" and not module.supports_video:
+            summary = summary.replace("Thumbnail", "Cover", 1)
+        super().__init__(module.id, url, summary)
         self.module, self.url, self.opts = module, url, opts
         self.accent = module.accent  # the card in the Download tab's list takes its site's color
-        self.kind_icon = {"audio": "audio", "subtitles": "subtitles"}.get(opts.mode, "video")
+        self.kind_icon = {"audio": "audio", "subtitles": "subtitles", "thumbnail": "image"}.get(opts.mode, "video")
         self.runner: ProcessRunner | None = None
         self.used_cookies = False
         self.last_error = ""
         self.item_idx, self.item_total = 1, 1
         self.stream_idx, self.stream_total = 0, 1
         self.sub_files: list[Path] = []  # raw subtitle files written by yt-dlp
+        self.thumb_files: list[Path] = []  # "thumbnail" mode: pictures written by yt-dlp (before the .jpg conversion)
         self.streams: list[Path] = []  # "[download] Destination:" files (cleaned up when canceled)
         self.chapter_files: list[Path] = []  # "split by chapters": parts of the item being processed
         self.split_sources: list[Path] = []  # full files that were split (deleted at the end)
@@ -181,7 +187,7 @@ class YtDlpJob(Job):
 
     @property
     def out_dir(self) -> Path:
-        return self.module.ctx.settings.get_path(f"{self.module.id}.{dir_key(self.opts.mode)}") or output_root()
+        return self.module.ctx.settings.get_path(self.module.folder_key(self.opts.mode)) or output_root()
 
     def _start(self) -> None:
         cookies = self.module.cookie_args(force=False)
@@ -219,6 +225,7 @@ class YtDlpJob(Job):
         junk: list[Path] = []
         for raw in self.sub_files:
             junk += [p for p in (raw, raw.with_suffix(".srt")) if self.part_tag in p.name]
+        junk += [p for p in self.thumb_files if p.suffix.lower() != ".jpg"]  # not converted yet
         for dest in self.streams:
             unmerged = bool(UNMERGED_RE.search(dest.name))
             if not (unmerged or Path(f"{dest}.part").exists()):
@@ -257,6 +264,8 @@ class YtDlpJob(Job):
                 self.title = title or self.title
             self.update(self._overall(0), "Starting download …")
         elif line.startswith("[HL:F]"):
+            if self.opts.mode == "thumbnail":
+                return  # the video's path (never written); the pictures are collected below
             p = Path(line[6:].strip())
             if self.chapter_files:  # split: the parts are the result, the full file goes away
                 self.split_sources.append(p)
@@ -270,6 +279,10 @@ class YtDlpJob(Job):
         elif line.startswith("[info] Writing video subtitles to:"):
             self.sub_files.append(Path(line.split(":", 1)[1].strip()))
             self.update(None, "Downloading subtitles …" + self._item_suffix())
+        elif line.startswith("[info] Writing video thumbnail") and " to: " in line:
+            self.thumb_files.append(Path(line.split(" to: ", 1)[1].strip()))
+            self.update(self._overall(100), ("Saving thumbnail …" if self.module.supports_video else "Saving cover …")
+                        + self._item_suffix())
         elif line.startswith("[SubtitlesConvertor]"):
             self.update(None, "Converting subtitles …" + self._item_suffix())
         elif line.startswith("[download] Destination:"):
@@ -324,6 +337,9 @@ class YtDlpJob(Job):
             return
         if code == 0 and self.opts.mode == "subtitles":
             self._finish_subtitles()
+            return
+        if code == 0 and self.opts.mode == "thumbnail":
+            self._finish_thumbnails()
             return
         if code == 0:
             for full in self.split_sources:
@@ -393,6 +409,20 @@ class YtDlpJob(Job):
         if not n:
             lang = language_name(base_lang(self.opts.sub_lang)) if self.opts.sub_lang else ""
             self.fail(f"No {lang} subtitles for this video." if lang else "This video has no subtitles.")
+            return
+        self.succeed(f"Saved to {self.out_dir.name}" + (f" ({n} files)" if n > 1 else ""))
+
+
+    def _finish_thumbnails(self) -> None:
+        """yt-dlp wrote 'name.webp' (or .jpg/.png) and converted it to 'name.jpg'."""
+        for raw in self.thumb_files:
+            jpg = raw.with_suffix(".jpg")
+            out = jpg if jpg.is_file() else raw if raw.is_file() else None
+            if out is not None and out not in self.outputs:
+                self.outputs.append(out)
+        n = len(self.outputs)
+        if not n:
+            self.fail("This video has no thumbnail." if self.module.supports_video else "This link has no cover.")
             return
         self.succeed(f"Saved to {self.out_dir.name}" + (f" ({n} files)" if n > 1 else ""))
 
@@ -521,6 +551,12 @@ class YtDlpModule(ToolModule):
             a += ["--js-runtimes", f"deno:{deno}"]
         a += ytdlp_speed_args()
 
+        if o.mode == "thumbnail":  # the picture only: the best one the site has, as a .jpg
+            a += ["--skip-download", "--write-thumbnail", "--convert-thumbnails", "jpg", "--force-overwrites",
+                  "--no-write-playlist-metafiles"]
+            a += self._extra_args()
+            return a + ["--", url]
+
         # audio track: the chosen language, else the same language in another region, else the original
         langs = []
         if o.audio_lang:
@@ -588,8 +624,14 @@ class YtDlpModule(ToolModule):
 
     def modes(self) -> list[str]:
         if not self.supports_video:
-            return ["audio"]
-        return ["video", "audio"] + (["subtitles"] if self.supports_subtitles else [])
+            return ["audio", "thumbnail"]
+        return ["video", "audio"] + (["subtitles"] if self.supports_subtitles else []) + ["thumbnail"]
+
+    def folder_key(self, mode: str) -> str:
+        """Where a mode saves: the picture goes with the videos (audio-only sites: with the audio)."""
+        if mode == "thumbnail" and not self.supports_video:
+            mode = "audio"
+        return f"{self.id}.{dir_key(mode)}"
 
     def restrict(self, o: DownloadOptions) -> DownloadOptions:
         """The options as this site can use them: what it can't do is switched off (the choice itself is kept on
@@ -600,7 +642,7 @@ class YtDlpModule(ToolModule):
         for name, attr in OPTION_ATTRS.items():
             if self.option_hidden(name):
                 setattr(o, attr, False)
-        if self.option_hidden("clip") or o.mode == "subtitles":
+        if self.option_hidden("clip") or o.mode in ("subtitles", "thumbnail"):
             o.clip_start = o.clip_end = ""
         return o
 

@@ -18,6 +18,9 @@ Download
   - "Split by chapters": one file per chapter (e.g. the songs of a full
     album video), in a folder named after the video.
   - "Save thumbnail as image": the thumbnail as a .jpg next to the file.
+  Just the picture: pick "Thumbnail" instead of Video or Audio. You get
+  the thumbnail as a .jpg in the largest size the site has (SoundCloud:
+  "Cover"). With "Download whole playlist": one picture per video.
   - "Normalize volume" (Audio): every download plays about equally loud.
     Spotify & co.: Settings › Spotify › "Normalize volume".
 
@@ -44,6 +47,8 @@ Spotify
   the song list and info from Spotify and downloads each song from the best
   matching source (YouTube Music, YouTube, SoundCloud).
   Cover, album, track number etc. are written into the file.
+  Just the cover: pick "Cover only (JPG)" as the format. An album or song
+  gives one picture, a playlist one per album, in the original size.
   Got the wrong version? Next to the song: "More" › "Choose another
   version …" – you can also paste your own link there (e.g. Bandcamp).
   Lyrics come from LRCLIB (free lyrics database) and are written into the
