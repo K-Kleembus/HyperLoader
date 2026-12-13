@@ -1,3 +1,5 @@
 -r requirements.txt
 pillow   # tools/make_icon.py
 uv       # provides bin/uv.exe
+pytest   # tests/ (run: .venv\Scripts\python -m pytest tests)
+ruff     # lint

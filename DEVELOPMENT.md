@@ -8,6 +8,11 @@
 Fresh setup: `py -3.12 -m venv .venv` → `.venv\Scripts\pip install -r requirements-dev.txt`
 → `bin\` needs `yt-dlp.exe`, `ffmpeg.exe`, `deno.exe`, `uv.exe` (after pip, uv.exe is in `.venv\Scripts`).
 
+**Tests:** `.venv\Scripts\python -m pytest tests` – the real app, offscreen, in a test install of its own
+(`build\test-home`), so your settings, history and Output folder are never touched. Every test also fails when any
+widget opens as a window of its own: a widget made visible before it has a parent flashes up as a tiny separate window.
+Build widgets with their parent, or only call `hide()`/`setVisible(False)` before they are in a layout.
+
 ## Layout
 ```
 hyperloader/
@@ -125,7 +130,9 @@ by `category` (`"video"`, `"music"`, `"tools"`). The tab bar shows Home, the *pi
 shows the same pinned tools as cards. Which tools are pinned and in which order lives in one setting,
 `general.tabs` (`core/tabs.py`, default: Download, Instrumentler, Converter, Transcribe); it is changed by the pin
 on a More card (`ui/tool_tile.py`), by right-clicking a tab and in Settings › Tab bar (`ui/tab_bar_editor.py`: a pinned
-list – drag, arrows or Alt+Up/Down to sort, "Unpin" – and a "Not pinned" list with a "Pin" button each; no checkboxes).
+list – drag a row (it lifts off, the others glide aside) or Alt+Up/Down to sort, "Unpin" – and a "Not pinned" list
+with a "Pin" button each; no checkboxes, no arrow buttons). The pinned rows are plain widgets at fixed slots, moved –
+never rebuilt – on every change.
 Header, home page and the settings navigation all listen to that key and rebuild themselves.
 
 The settings navigation mirrors the tab bar: General, Tab bar, Updates, About (fixed places), then under "TOOLS" only

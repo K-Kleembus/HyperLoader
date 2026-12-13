@@ -608,7 +608,8 @@ class Toast(QFrame):
         t.setFixedWidth(text_w)
         m.setFixedWidth(text_w)
         t.setText(t.fontMetrics().elidedText(title, Qt.ElideRight, text_w))
-        m.setVisible(bool(text))
+        if not text:
+            m.hide()  # hide() only: showing a widget before it has a parent opens it as a window of its own
         lay = hbox(g, vbox(t, m, spacing=2), spacing=12, margins=(14, 12, 16, 12))
         lay.setAlignment(g, Qt.AlignTop)
         self.setLayout(lay)
