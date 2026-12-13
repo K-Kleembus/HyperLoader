@@ -209,7 +209,7 @@ class PythonEngine(Component):
         try:
             net.download(url, dest, progress, lambda: job.cancel_requested, accept="*/*")
             if sha and sha256_of(dest) != sha:
-                raise RuntimeError("The PyTorch download is damaged. Please try again.")
+                raise RuntimeError("The PyTorch download is damaged. Try again.")
             job.update_from_thread(start + span * 0.85, f"{step}: Installing PyTorch ({kind}) …")
             self._pip(job, py, [str(dest)], f"{step}: Installing PyTorch ({kind})", ["--index-url", index])
         finally:

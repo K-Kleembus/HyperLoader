@@ -30,7 +30,7 @@ class _PinnedRow(QWidget):
         self.up.setVisible(index > 0)
         self.down.setVisible(index < count - 1)
         self.unpin = button("Unpin", "pinned", kind="ghost", on_click=lambda: editor.unpin(m.id),
-                            tooltip="Take it out of the tab bar – it stays under “More”")
+                            tooltip="Remove from the tab bar. It stays under “More”.")
         name = label(m.title)
         name.setStyleSheet("font-weight: 600;")
         row = hbox(GlyphLabel("grip", 14, T.TEXT_FAINT), IconTile(m.icon, 28, m.accent), name, "stretch",
@@ -74,15 +74,14 @@ class TabBarEditor(QWidget):
 
         self.list = _PinList(self)
         self.list.model().rowsMoved.connect(self._dropped)
-        self.empty = label("Nothing pinned – the tab bar only shows Home, More and Settings.", "faint", wrap=True)
+        self.empty = label("Nothing pinned.", "faint", wrap=True)
         self.reset_btn = retain_size(button("Reset", "retry", kind="ghost", on_click=lambda: ctx.settings.reset(tabs.KEY),
                                             tooltip="Back to the standard tab bar"))
         pinned_card = Card(padding=20, spacing=10)
         head = hbox(label("In the tab bar", "h3"), "stretch", self.reset_btn)
         head.setAlignment(Qt.AlignVCenter)
         pinned_card.add(head,
-                        label("Also on the home page, in this order. Drag a row or use the arrows to sort. "
-                              "Home, More and Settings are always there.", "muted", wrap=True),
+                        label("Also on the home page, in this order.", "muted", wrap=True),
                         self.list, self.empty)
 
         self.rest_card = Card(padding=20, spacing=10)

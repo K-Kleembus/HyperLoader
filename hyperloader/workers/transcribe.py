@@ -71,7 +71,7 @@ def load_model(job):
     want_gpu = job.get("device") != "cpu" and ctranslate2.get_cuda_device_count() > 0
     if name == "auto":
         name = "large-v3-turbo" if want_gpu else "small"
-    emit("status", text="Loading the speech model …")
+    emit("status", text="Loading speech model …")
     sys.stderr = DownloadSniffer(sys.__stderr__)
     try:
         if want_gpu:
@@ -91,7 +91,7 @@ def decode_audio(job):
     if not ff:
         return job["file"]
     import numpy as np
-    emit("status", text="Reading the audio …")
+    emit("status", text="Reading audio …")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     r = subprocess.run([ff, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", job["file"], "-vn", "-sn", "-dn",
                         "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], capture_output=True, creationflags=flags)

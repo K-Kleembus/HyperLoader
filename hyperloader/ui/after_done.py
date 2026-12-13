@@ -63,7 +63,7 @@ class AfterDone(QObject):
     def _on_activity(self) -> None:
         busy = self._busy()
         if busy and self._box is not None:
-            self._cancel_countdown("A new task started – waiting for it to finish.")
+            self._cancel_countdown("A new task started. Waiting for it to finish.")
         if self.action and not busy:
             self._settle.start()
         self._refresh()

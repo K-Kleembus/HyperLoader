@@ -8,22 +8,21 @@ import re
 RULES: list[tuple[str, str]] = [
     (r"CUDA out of memory|OutOfMemoryError|DefaultCPUAllocator: not enough memory|\bMemoryError\b"
      r"|not enough memory resources|bad allocation",
-     "Not enough memory. Close other programs and try again – for AI tasks a lighter model helps "
-     "(e.g. MDX-Net in Instrumentler, a smaller model in Transcribe)."),
+     "Not enough memory. Close other programs or choose a smaller AI model."),
     (r"WinError 32\b|being used by another process",
      "The file is open in another program. Close it there and try again."),
     (r"WinError 5\b|Errno 13\b|Permission denied|Access is denied",
-     "No permission to write there. Choose another folder, or close the program that has the file open."),
+     "No permission to write there. Choose another folder or close the program using the file."),
     (r"WinError 112\b|Errno 28\b|No space left|not enough space on the disk",
      "The target drive is full. Free up some space or choose another folder."),
     (r"WinError 206\b|Errno 36\b|File name too long|filename or extension is too long",
-     "The file name is too long. Choose a shorter folder, or a shorter file name in the tab's settings."),
+     "The file name is too long. Choose a shorter folder or file name."),
     (r"WinError 3\b|system cannot find the path",
-     "The folder doesn't exist anymore. Check the output folder (Settings › General › Folders)."),
+     "The folder doesn't exist anymore. Check it under Settings › General › Folders."),
     (r"WinError 21\b|device is not ready",
-     "The drive isn't ready (unplugged?). Plug it back in or choose another folder."),
+     "The drive isn't ready. Plug it back in or choose another folder."),
     (r"HTTP Error 429|Too Many Requests",
-     "The site is limiting downloads right now (too many requests). Wait a few minutes and try again."),
+     "The site is limiting downloads. Wait a few minutes and try again."),
     (r"HTTP Error 5\d\d|Service Unavailable|Bad Gateway|Internal Server Error",
      "The site's server has problems right now. Try again later."),
     (r"Unable to download webpage|getaddrinfo failed|Errno 11001|Errno 11004|Name or service not known"
@@ -50,7 +49,7 @@ EXIT_CODES = {
 # bugs rather than conditions the user can fix: say so instead of showing a cryptic fragment like "'title'"
 _BUGS = ("KeyError", "IndexError", "AttributeError", "TypeError", "NameError", "AssertionError", "UnboundLocalError",
          "ZeroDivisionError", "RecursionError", "NotImplementedError")
-UNEXPECTED = "Unexpected error – details are in the log (⋯ › Open log). Please report it if it happens again."
+UNEXPECTED = "Unexpected error. Try again, or see the log (⋯ › Open log)."
 
 
 def match(text: str) -> str | None:

@@ -13,7 +13,7 @@ class AppleMusicModule(MusicLinkModule):
     service = "Apple Music"
     icon = "applemusic"
     accent = ACCENT_APPLE_MUSIC
-    description = "Download songs, albums and playlists from Apple Music links."
+    description = "Songs, albums and playlists from Apple Music links."
     url_re = apple_music.URL_RE
 
     def read_link(self, link: str) -> Collection:

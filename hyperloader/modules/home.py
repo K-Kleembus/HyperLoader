@@ -76,13 +76,12 @@ class HomeModule(ToolModule):
 
         # one place for any link: it opens on the Download tab, filled in (Download and options stay there)
         self.link_edit = QLineEdit()
-        self.link_edit.setPlaceholderText("Paste a link from YouTube, Spotify, TikTok, Instagram … – it opens in "
-                                          "Download")
+        self.link_edit.setPlaceholderText("Link from YouTube, Spotify, TikTok, Instagram …")
         self.link_edit.setClearButtonEnabled(True)
         self.link_edit.returnPressed.connect(self._open_link)
         link_bar = Card(padding=14, spacing=0).add(hbox(
             self.link_edit,
-            button("Paste", "paste", tooltip="Paste from the clipboard and open (Ctrl+V anywhere does the same)",
+            button("Paste", "paste", tooltip="Paste and open (Ctrl+V)",
                    on_click=self._paste_link),
             button("Open", "open", kind="primary", on_click=self._open_link), spacing=T.GAP))
         lay.addWidget(link_bar)
@@ -190,7 +189,7 @@ class HomeModule(ToolModule):
         c.add(label("Recent", "h2"))
         entries = self.ctx.history.entries[:self._recent_rows]
         if not entries:
-            c.add(label("Nothing yet – finished downloads and files show up here, one click to open them.", "muted",
+            c.add(label("No recent activity.", "muted",
                         wrap=True))
             return
         for e in entries:
@@ -242,8 +241,8 @@ class HomeModule(ToolModule):
         ups = [u for u in self.ctx.components.updates if u.id not in self.ctx.component_jobs]
         app = self.ctx.components.get("app")
         if app is not None and app.has_pending:  # downloaded: one click to finish
-            name = f"HyperLoader {app.ready_version}" if app.ready_version else "The HyperLoader update"
-            self.update_banner.set(f"{name} is ready – restart to install it.", "info")
+            name = f"HyperLoader {app.ready_version}" if app.ready_version else "The update"
+            self.update_banner.set(f"{name} is ready.", "info")
             self.update_banner.clear_actions()
             self.update_banner.add_action("Restart now", self.ctx.restart_for_update, kind="primary")
             self.update_banner.setVisible(True)

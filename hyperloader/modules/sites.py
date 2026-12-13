@@ -110,7 +110,7 @@ class BandcampModule(YtDlpModule):
     icon = "bandcamp"
     accent = T.ACCENT_BANDCAMP
     category = "music"
-    description = "Tracks and albums from Bandcamp – what the free player streams."
+    description = "Tracks and albums from Bandcamp, in stream quality."
     url_regex = r"bandcamp\.com/"
     url_placeholder = "artist.bandcamp.com/album/…"
     page_title = "Bandcamp Downloader"
@@ -127,11 +127,11 @@ class OtherSitesModule(YtDlpModule):
     icon = "globe"
     accent = T.ACCENT_WEB
     category = "video"
-    description = "Links from more than 1000 other sites – news, sports, podcasts, video platforms."
+    description = "Links from 1000+ other sites."
     url_regex = r"https?://"
     url_placeholder = "Paste a link from any site …"
     page_title = "Other sites"
-    page_subtitle = "Download from more than 1000 sites"
+    page_subtitle = "Download from 1000+ sites"
     hidden_options = ("sponsor",)
 
     def claims_url(self, url: str) -> bool:

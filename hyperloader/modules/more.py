@@ -18,14 +18,14 @@ class MoreModule(ToolModule):
     title = "More"
     icon = "apps"
     accent = ACCENT_BLUE
-    description = "Every tool and site – pin your favorites to the tab bar."
+    description = "Every tool and site."
 
     def build_page(self) -> QWidget:
         inner, lay = page_container(spacing=14)
         customize = button("Edit tab bar", "pin", kind="ghost",
                            on_click=lambda: self.ctx.navigate.emit("settings:tabbar"))
         lay.addLayout(page_header(self.icon, "All tools",
-                                  "Click to open · pin the ones you use to the tab bar and home page",
+                                  "",
                                   extra=customize, accent=self.accent))
         all_tools = tabs.tools(self.ctx.modules)
         for cat, title in SECTIONS:

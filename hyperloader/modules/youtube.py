@@ -21,7 +21,7 @@ class YouTubeModule(YtDlpModule):
     icon = "youtube"
     accent = ACCENT_RED
     category = "video"
-    description = "Download videos and music from YouTube as MP4 or MP3."
+    description = "Videos and music from YouTube as MP4 or MP3."
     url_regex = r"(youtube\.com/|youtu\.be/|music\.youtube\.com/)"
     url_placeholder = "www.youtube.com/watch?v=…"
     page_title = "YouTube Downloader"
@@ -33,7 +33,7 @@ class YouTubeModule(YtDlpModule):
         fields = super().settings_fields()
         for f in fields:
             if f.key == "youtube.cookies_file":
-                f.help = "Filled in when you sign in above. Or export one with “Get cookies.txt LOCALLY”."
+                f.help = "Filled in when you sign in above."
         return fields
 
     # ---------------------------------------------------------------- sign-in (instead of exporting cookies.txt)
@@ -107,7 +107,7 @@ class YouTubeModule(YtDlpModule):
         s = self.ctx.settings
         if self.signed_in() and not s.get("youtube.signin_expired"):
             s.set("youtube.signin_expired", True)
-            self.ctx.notify.emit("YouTube sign-in expired", "Sign in again: Settings › Download › YouTube.", "warning")
+            self.ctx.notify.emit("YouTube sign-in expired", "Sign in again under Settings › Download › YouTube.", "warning")
 
     def settings_header(self) -> QWidget:
         return AccountCard(self)
@@ -143,14 +143,14 @@ class AccountCard(Card):
         self.primary.setEnabled(True)
         if m.signing_in():
             self.title.setText("Signing in …")
-            self.text.setText("Finish signing in in the window that opened. It closes by itself when you're done.")
+            self.text.setText("Finish signing in in the new window. It closes by itself.")
             self.primary.setText("Waiting …")
             self.primary.setEnabled(False)
             self.secondary.setText("Cancel")
             self.secondary.setVisible(True)
         elif m.signed_in() and s.get("youtube.signin_expired"):
             self.title.setText("YouTube sign-in expired")
-            self.text.setText("YouTube no longer accepts this sign-in. Sign in once more and downloads work again.")
+            self.text.setText("YouTube no longer accepts this sign-in.")
             self.primary.setText("Sign in again")
             self.secondary.setText("Sign out")
             self.secondary.setVisible(True)
@@ -171,9 +171,8 @@ class AccountCard(Card):
             self.secondary.setVisible(True)
         else:
             self.title.setText("YouTube account")
-            self.text.setText("Sign in once for age-restricted and members-only videos and Premium audio – "
-                              "no cookies.txt to export. Opens a private Edge window; HyperLoader never sees your "
-                              "password.")
+            self.text.setText("For age-restricted and members-only videos and Premium audio. "
+                              "Opens a private Edge window. HyperLoader never sees your password.")
             self.primary.setText("Sign in to YouTube")
             self.secondary.setVisible(False)
 

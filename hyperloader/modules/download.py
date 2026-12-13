@@ -53,7 +53,7 @@ log = logging.getLogger("hyperloader.download")
 OPTIONS_KEY = "download.video_options"
 DIMMED = 0.4  # opacity of the options while there is no link
 NEUTRAL_TITLE = "Downloader"
-NEUTRAL_SUB = "Paste a link from YouTube, TikTok, Spotify, Instagram or 1000+ other sites"
+NEUTRAL_SUB = "YouTube, TikTok, Spotify, Instagram and 1000+ other sites"
 # a link typed without "https://" ("youtu.be/…", "www.tiktok.com/@…") still counts
 BARE_LINK_RE = re.compile(r"(?<![\w/@.])((?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/\S+)", re.I)
 # per download, not remembered
@@ -77,7 +77,7 @@ class DownloadModule(ToolModule):
     icon = "download"
     accent = T.ACCENT_DOWNLOAD
     category = "download"
-    description = "Videos, music and playlists from YouTube, TikTok, Spotify and 1000+ other sites – paste a link."
+    description = "Videos, music and playlists from YouTube, TikTok, Spotify and 1000+ other sites."
     view: "DownloaderView | None" = None
 
     # ---------------------------------------------------------------- sites
@@ -248,9 +248,9 @@ class DownloaderView(QObject):
         self.url_edit.setPlaceholderText(self._placeholder())
         self.url_edit.setClearButtonEnabled(True)
         self.url_edit.returnPressed.connect(self._submit)
-        paste = button("Paste", "paste", on_click=self._paste, tooltip="Paste links from clipboard", big=True)
+        paste = button("Paste", "paste", on_click=self._paste, big=True)
         self.go = button("Download", "download", "primary", on_click=self._submit, big=True,
-                         tooltip="Empty field: downloads the link you copied, with your last settings")
+                         tooltip="Empty field: downloads the copied link")
         card.add(hbox(self.url_edit, paste, self.go))
 
         self._build_video_controls()
@@ -333,9 +333,9 @@ class DownloaderView(QObject):
         self.sf = QComboBox()
         for t, v in SUBTITLE_FORMATS:
             self.sf.addItem(t, v)
-        self.sf.setItemData(0, "Subtitles with timing, plays in every video player", Qt.ToolTipRole)
-        self.sf.setItemData(1, "Subtitles with timing, for web players", Qt.ToolTipRole)
-        self.sf.setItemData(2, "Only the spoken text, as a readable transcript", Qt.ToolTipRole)
+        self.sf.setItemData(0, "Subtitles for every video player", Qt.ToolTipRole)
+        self.sf.setItemData(1, "Subtitles for web players", Qt.ToolTipRole)
+        self.sf.setItemData(2, "Spoken text only, as a transcript", Qt.ToolTipRole)
         self.sf.setMinimumWidth(150)
         self.sl = QComboBox()
         self.sl.setToolTip("Subtitle language")
@@ -369,16 +369,13 @@ class DownloaderView(QObject):
         self.cb_sponsor = QCheckBox("Remove sponsor segments")
         self.cb_sponsor.setToolTip("Removes sponsors, self-promotion and “subscribe” reminders through SponsorBlock.")
         self.cb_split = QCheckBox("Split by chapters")
-        self.cb_split.setToolTip("One file per chapter, e.g. the songs of a full album video – in a folder named "
-                                 "after the video. Videos without chapters stay one file.")
+        self.cb_split.setToolTip("One file per chapter, in a folder named after the video. Videos without chapters stay one file.")
         self.cb_thumbfile = QCheckBox("Save thumbnail as image")
-        self.cb_thumbfile.setToolTip("Also saves the thumbnail as a .jpg next to the file.")
+        self.cb_thumbfile.setToolTip("As a .jpg next to the file.")
         self.cb_norm = QCheckBox("Normalize volume")
-        self.cb_norm.setToolTip("All downloads play about equally loud (-14 LUFS, like the streaming services). "
-                                "Re-encodes files that are too quiet or too loud.")
+        self.cb_norm.setToolTip("All downloads play equally loud. Re-encodes files that are too quiet or too loud.")
         self.cb_sync = QCheckBox("Keep in sync")
-        self.cb_sync.setToolTip("For playlists, channels and profiles: downloads everything now, and later only what's "
-                                "new – when HyperLoader starts or with “Sync now”.")
+        self.cb_sync.setToolTip("For playlists, channels and profiles. Later only what's new is downloaded, on start or with “Sync now”.")
         self.clip_from = QLineEdit()
         self.clip_from.setPlaceholderText("from  0:00")
         self.clip_to = QLineEdit()
@@ -421,7 +418,7 @@ class DownloaderView(QObject):
                 ("src_ytmusic", "YouTube Music", "Official audio tracks (Opus, ~130 kbit/s)"),
                 ("src_youtube", "YouTube videos (fallback)", "When a song isn't on YouTube Music"),
                 ("premium", "YouTube Premium cookies (up to 256 kbit/s)",
-                 "Premium account only. Uses your YouTube sign-in (Settings › Download › YouTube)."),
+                 "Premium account only. Sign in under Settings › Download › YouTube."),
                 ("skip_existing", "Skip existing", "Don't download songs that are already saved")]):
             cb = QCheckBox(text)
             cb.setToolTip(tip)
@@ -435,8 +432,7 @@ class DownloaderView(QObject):
         g.addWidget(label("SoundCloud", "formlabel"), 2, 0)
         g.addLayout(hbox(self.sc, "stretch"), 2, 1)
         self.cb_music_sync = QCheckBox("Keep in sync")
-        self.cb_music_sync.setToolTip("For playlists and artists: downloads everything now, and later only new songs – "
-                                      "when HyperLoader starts or with “Sync now”.")
+        self.cb_music_sync.setToolTip("For playlists and artists. Later only new songs are downloaded, on start or with “Sync now”.")
         g.addWidget(self.cb_music_sync, 3, 0)
         g.setColumnStretch(0, 1)
         g.setColumnStretch(1, 1)
@@ -494,7 +490,7 @@ class DownloaderView(QObject):
         if self.marquee is not None:
             self.marquee.setVisible(not ready)
         self.more_btn.setEnabled(ready)
-        tip = "" if ready else "Paste a link first – the options depend on the site"
+        tip = "" if ready else "Options depend on the site. Paste a link first."
         self.opts_row.setToolTip(tip)
         self.more_btn.setToolTip(tip)
         self._show_more()
@@ -558,7 +554,7 @@ class DownloaderView(QObject):
             ic, title, sub = s.icon, f"{s.service} Downloader", "Songs, albums & playlists"
         elif s.id == "web":  # any other site: its name, e.g. "vimeo.com"
             host = (urlparse(self._first_link).hostname or "").removeprefix("www.")
-            ic, title, sub = s.icon, host or s.page_title, "Other site · works with more than 1000 sites"
+            ic, title, sub = s.icon, host or s.page_title, "Other site · 1000+ sites supported"
         else:
             ic, title, sub = s.icon, s.page_title, s.page_subtitle
         if others:
@@ -824,7 +820,7 @@ class DownloaderView(QObject):
             self.url_edit.setText(" ".join(links))
             self.url_edit.setFocus()
         else:
-            self.ctx.notify.emit("No link in the clipboard", "Copy the address of a video, song or playlist first.",
+            self.ctx.notify.emit("No link in clipboard", "Copy a link first.",
                                  "warning")
 
     def _submit(self) -> None:
@@ -832,7 +828,7 @@ class DownloaderView(QObject):
             # nothing typed: take the copied link (the controls still hold the last settings)
             links = find_links(QGuiApplication.clipboard().text())
             if not links:
-                self.ctx.notify.emit("No link to download", "Paste a link, or copy one and click Download.",
+                self.ctx.notify.emit("No link to download", "Paste or copy a link, then click Download.",
                                      "warning")
                 self.url_edit.setFocus()
                 return
@@ -844,7 +840,7 @@ class DownloaderView(QObject):
         if not groups:
             if self.locked is not None and find_links(text):
                 self.ctx.notify.emit(f"No {self.locked.title} link",
-                                     "Open it where it belongs with the button above the queue.", "warning")
+                                     "Open it with the button above the queue.", "warning")
             elif text.strip():
                 self.ctx.notify.emit("That's not a link", "Paste the full address, starting with https://", "warning")
             self.url_edit.setFocus()

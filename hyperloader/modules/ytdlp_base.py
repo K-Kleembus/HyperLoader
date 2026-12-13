@@ -340,7 +340,7 @@ class YtDlpJob(Job):
             return
         # automatic second try with cookies (age restriction, bot check ...)
         if not self.used_cookies and self.module.cookies_on_error():
-            self.log.write("Download failed – retrying with cookies …")
+            self.log.write("Retrying with cookies …")
             self.last_error = ""
             self._run(self.module.cookie_args(force=True))
             return
@@ -367,7 +367,7 @@ class YtDlpJob(Job):
             sync.update(self.opts.sync_id, **changes)
             if not n:  # nothing new: no toast, no history entry
                 self.quiet = self.no_history = True
-                self.succeed("Up to date – nothing new")
+                self.succeed("Nothing new")
                 return
             self.succeed(f"{n} new · saved to {self.out_dir.name}")
             return
@@ -463,8 +463,7 @@ class YtDlpModule(ToolModule):
                            ("Always (cookies.txt)", "always"), ("Always (read from browser)", "browser")],
                   help="Only needed for age-restricted/private videos. Firefox works most reliably."),
             Field(f"{p}.cookies_file", "cookies.txt", "file", section="Cookies",
-                  default_factory=lambda: str(APP_DIR / "cookies.txt"), file_filter="Cookies (*.txt)",
-                  help="Export it with the browser extension “Get cookies.txt LOCALLY”."),
+                  default_factory=lambda: str(APP_DIR / "cookies.txt"), file_filter="Cookies (*.txt)"),
             Field(f"{p}.cookies_browser", "Browser for cookies", "choice", "firefox", choices=BROWSERS, section="Cookies"),
             Field(f"{p}.extra_args", "Extra yt-dlp arguments", "text", "", section="Advanced"),
         ]

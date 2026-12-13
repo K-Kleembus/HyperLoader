@@ -41,7 +41,7 @@ CUE_SECONDS = 6.0  # longest a cue stays on screen
 class SpeechEngine(PythonEngine):
     id = "ai-speech"
     name = "AI engine (speech)"
-    description = "Python & faster-whisper (Whisper speech recognition) for Transcribe."
+    description = "Python & faster-whisper for Transcribe."
     main_package = "faster-whisper"
     torch = False
     packages_cpu = ["faster-whisper"]
@@ -137,7 +137,7 @@ class TranscribeJob(Job):
             return
         py = self.module.engine.locate()
         if not py:
-            self.fail("Install the AI engine first (button at the top).")
+            self.fail("Install the AI engine first.")
             return
         s = self.module.ctx.settings
         model_dir = s.get_path("transcribe.model_dir") or MODELS_DIR / "whisper"
@@ -154,7 +154,7 @@ class TranscribeJob(Job):
         self.log.write(self.proc.command_line())
         self.proc.line.connect(self._on_line)
         self.proc.finished.connect(self._on_exit)
-        self.update(None, "Starting the AI engine …")
+        self.update(None, "Starting AI engine …")
         self.proc.start()
 
     def _on_line(self, line: str) -> None:
@@ -170,7 +170,7 @@ class TranscribeJob(Job):
         if kind == "status":
             self.update(None, ev["text"])
         elif kind == "download":
-            self.update(None, f"Downloading the speech model (once) … {ev['pct']}%")
+            self.update(None, f"Downloading speech model … {ev['pct']}%")
         elif kind == "info":
             self.log.write(f"Language: {ev['language']} ({ev['probability']:.0%}) · {ev['duration']:.0f} s · "
                            f"{ev['model']} on {ev['device']}")
@@ -226,7 +226,7 @@ class TranscribeModule(ToolModule):
     icon = "subtitles"
     accent = ACCENT
     category = "tools"
-    description = "Turn speech into subtitles or text with AI – offline, also translated to English."
+    description = "Turn speech into subtitles or text with AI. Works offline."
 
     def __init__(self, ctx) -> None:
         super().__init__(ctx)
@@ -243,10 +243,9 @@ class TranscribeModule(ToolModule):
             Field("transcribe.output_dir", "Output folder", "folder", section="Save locations",
                   default_factory=lambda: str(output_root() / "Transcripts")),
             Field("transcribe.next_to_source", "Save next to the original", "bool", False, section="Save locations",
-                  help="Handy for subtitles: video players pick up “video.en.srt” next to “video.mp4” by themselves."),
+                  help="Video players then load the subtitles by themselves."),
             Field("transcribe.model_dir", "Speech model folder", "folder", section="Save locations",
-                  default_factory=lambda: str(MODELS_DIR / "whisper"),
-                  help="The speech model is downloaded here on first use (0.15–1.6 GB)."),
+                  default_factory=lambda: str(MODELS_DIR / "whisper")),
             Field("transcribe.device", "Compute on", "choice", "auto", section="AI engine",
                   choices=[("Automatic (GPU if available)", "auto"), ("CPU only", "cpu")]),
         ]
@@ -265,7 +264,7 @@ class TranscribeModule(ToolModule):
     def build_page(self) -> QWidget:
         q = self.make_queue(lambda: 1)
         page, lay = page_container()
-        lay.addLayout(page_header(self.icon, "Transcribe", "Speech to subtitles or text – offline with AI",
+        lay.addLayout(page_header(self.icon, "Transcribe", "Speech to subtitles or text with AI",
                                   accent=self.accent))
         self.engine_banner = Banner("", "warning")
         lay.addWidget(self.engine_banner)
@@ -281,9 +280,9 @@ class TranscribeModule(ToolModule):
         self.fmt = ElidedCombo(7)
         for t, v in SUBTITLE_FORMATS:
             self.fmt.addItem(t, v)
-        self.fmt.setItemData(0, "Subtitles with timing, plays in every video player", Qt.ToolTipRole)
-        self.fmt.setItemData(1, "Subtitles with timing, for web players", Qt.ToolTipRole)
-        self.fmt.setItemData(2, "Only the spoken text, as a readable transcript", Qt.ToolTipRole)
+        self.fmt.setItemData(0, "Subtitles for every video player", Qt.ToolTipRole)
+        self.fmt.setItemData(1, "Subtitles for web players", Qt.ToolTipRole)
+        self.fmt.setItemData(2, "Spoken text only, as a transcript", Qt.ToolTipRole)
         self.target = button("", "folder", kind="ghost", tooltip="Open output folder", on_click=self._open_target)
         self.more_btn = button("Options", "sliders")
         self.more_btn.setCheckable(True)
@@ -307,7 +306,7 @@ class TranscribeModule(ToolModule):
         self.more.setVisible(False)
         card.add(self.more)
 
-        self.drop = DropZone("Drop video or audio files here", "or click to choose", MEDIA_EXT, "subtitles",
+        self.drop = DropZone("Drop video or audio files here", "", MEDIA_EXT, "subtitles",
                              filter_name="Video and audio")
         self.drop.files_dropped.connect(self.receive_files)
         card.add(self.drop)

@@ -14,7 +14,7 @@ class SpotifyModule(MusicLinkModule):
     service = "Spotify"
     icon = "spotify"
     accent = ACCENT_GREEN
-    description = "Download songs, albums and playlists from Spotify links."
+    description = "Songs, albums and playlists from Spotify links."
     url_re = spotify.URL_RE
 
     def read_link(self, link: str) -> Collection:
@@ -32,10 +32,10 @@ class SpotifyModule(MusicLinkModule):
     def access_fields(self) -> list[Field]:
         return [
             Field("spotify.client_id", "Client ID", "text", "", section="Spotify access (optional)",
-                  help="Only needed for playlists with more than 100 songs. Get one for free by creating an app on developer.spotify.com."),
+                  help="Only needed for playlists with more than 100 songs. Free at developer.spotify.com."),
             Field("spotify.client_secret", "Client secret", "secret", "", section="Spotify access (optional)"),
         ]
 
     def truncated_notice(self, col: Collection) -> tuple[str, str]:
         return ("Only the first 100 songs were added",
-                "Longer playlists need your own Spotify access (client ID and secret). Add it under Settings › Download › Spotify.")
+                "Without your own access key, Spotify shows only 100 songs. Add one under Settings › Download › Spotify.")

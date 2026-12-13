@@ -9,7 +9,7 @@ class TikTokModule(YtDlpModule):
     icon = "tiktok"
     accent = ACCENT_TIKTOK
     category = "video"
-    description = "Download TikTok videos, sounds and whole profiles."
+    description = "Videos, sounds and whole profiles from TikTok."
     url_regex = r"tiktok\.com/"
     url_placeholder = "www.tiktok.com/@name/video/…"
     page_title = "TikTok Downloader"

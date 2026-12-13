@@ -156,7 +156,7 @@ class BinaryTool(Component):
 
 class YtDlpTool(BinaryTool):
     id, name, exe = "ytdlp", "yt-dlp", "yt-dlp.exe"
-    description = "Downloads video & audio from YouTube and ~1800 other sites."
+    description = "Downloads video and audio from YouTube and 1000+ other sites."
     required = True
     auto_update_default = True  # YouTube changes often, old versions break quickly
     github_repo = "yt-dlp/yt-dlp"
@@ -206,7 +206,7 @@ class DenoTool(BinaryTool):
 
 class FfmpegTool(BinaryTool):
     id, name, exe = "ffmpeg", "FFmpeg", "ffmpeg.exe"
-    description = "Converts audio/video (MP3, MP4, merging, clips)."
+    description = "Converts and merges audio and video."
     required = True
     version_args = ["-version"]
     version_regex = r"ffmpeg version (\S+)"
@@ -292,7 +292,7 @@ class AppComponent(Component):
             if (BIN_DIR / tool.name).exists():
                 tool.unlink()
         prepare_restart_update(root, (data.get("tag_name") or "").lstrip("v"))
-        return "Ready - restart to finish"
+        return "Restart required"
 
 
 _pending_update: Path | None = None

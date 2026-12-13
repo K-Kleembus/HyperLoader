@@ -34,7 +34,7 @@ MODELS = [
     ("Karaoke – keeps backing vocals (becruily)", "mel_band_roformer_karaoke_becruily.ckpt"),
     ("MDX-Net Inst HQ5 – fast, good without a GPU", "UVR-MDX-NET-Inst_HQ_5.onnx"),
 ]
-FORMATS = [("WAV (lossless)", "WAV"), ("FLAC (lossless, smaller)", "FLAC"), ("MP3 320k", "MP3")]
+FORMATS = [("WAV (lossless)", "WAV"), ("FLAC (lossless, smaller than WAV)", "FLAC"), ("MP3 320k", "MP3")]
 
 
 def _semitone_text(n: int) -> str:
@@ -227,7 +227,7 @@ class SeparationJob(Job):
         o = self.opts
         if o.changes():
             if ffmpeg is None:
-                raise RuntimeError("FFmpeg is missing (Settings › Updates)")
+                raise RuntimeError("FFmpeg was not found (Settings › Updates).")
             self.outputs = [audio_fx.change(ffmpeg, f, o.semitones, o.tempo, self.log.write) for f in self.outputs]
         bpm, key = self.result_tempo_key()
         for f in self.outputs:
@@ -278,12 +278,11 @@ class InstrumentlerModule(ToolModule):
             Field("instrumentler.output_dir", "Output folder", "folder", section="Save locations",
                   default_factory=lambda: str(output_root() / "Instrumentals")),
             Field("instrumentler.model_dir", "AI model folder", "folder", section="Save locations",
-                  default_factory=lambda: str(MODELS_DIR),
-                  help="AI models are downloaded here automatically on first use (0.2–1 GB each)."),
+                  default_factory=lambda: str(MODELS_DIR)),
             Field("instrumentler.device", "Compute on", "choice", "auto", section="AI engine",
                   choices=[("Automatic (GPU if available)", "auto"), ("CPU only", "cpu")]),
             Field("instrumentler.keep_loaded", "Keep model loaded between jobs", "bool", True,
-                  section="AI engine", help="Faster for several songs, but uses more graphics memory."),
+                  section="AI engine", help="Faster for several songs, uses more graphics memory."),
             Field("instrumentler.python", "Use your own Python", "exe", "", section="AI engine",
                   file_filter="Python (python.exe)",
                   help="Optional: python.exe of an environment with audio-separator, instead of HyperLoader's AI engine."),
@@ -342,16 +341,16 @@ class InstrumentlerModule(ToolModule):
         for c in (self.key, self.tempo):
             c.setMinimumWidth(240)
         self.cb_analyze = QCheckBox("Detect tempo and key")
-        rows = [("Key", self.key, "Higher or lower, same speed – e.g. to fit your voice."),
+        rows = [("Key", self.key, "Higher or lower, same speed."),
                 ("Tempo", self.tempo, "Faster or slower, same key."),
-                ("Analysis", self.cb_analyze, "Shown in the list and saved in the file (BPM and key tags).")]
+                ("Analysis", self.cb_analyze, "Shown in the list and saved in the file.")]
         for r, (name, w, hint) in enumerate(rows):
             g.addWidget(label(name, "formlabel"), r, 0)
             g.addLayout(hbox(w, label(hint, "faint"), "stretch"), r, 1)
         g.setColumnStretch(1, 1)
         self.more.setVisible(False)
         card.add(self.more)
-        self.drop = DropZone("Drop songs here", "or click to choose", AUDIO_EXT, "music")
+        self.drop = DropZone("Drop songs here", "", AUDIO_EXT, "music")
         self.drop.files_dropped.connect(self.receive_files)
         card.add(self.drop)
         lay.addWidget(card)
@@ -422,7 +421,7 @@ class InstrumentlerModule(ToolModule):
     def _update_fx_note(self) -> None:
         ch = self.current_options().changes()
         self.fx_note.setText(ch)
-        self.fx_note.setToolTip("Key/tempo change for the next songs (Options)" if ch else "")
+        self.fx_note.setToolTip("Applies to the next songs" if ch else "")
         self.fx_note.setVisible(bool(ch))
 
     def _update_engine_banner(self) -> None:

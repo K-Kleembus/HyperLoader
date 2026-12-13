@@ -371,7 +371,7 @@ class MusicTrackJob(Job):
             if (not self.used_cookies and self.chosen.source in ("ytmusic", "youtube")
                     and re.search(r"confirm your age|age-restricted|not a bot", self.last_error, re.I)
                     and self._youtube_cookies()):
-                self.log.write("Age-restricted – retrying with the YouTube cookies …")
+                self.log.write("Age-restricted. Retrying with your YouTube sign-in …")
                 self._download(self.chosen, with_cookies=True)
                 return
             self._next_candidate()
@@ -432,7 +432,7 @@ class ResolveJob(ThreadJob):
     def _work(self, job) -> str:
         self.col = self.module.read_link(self.link)
         if not self.col.tracks:
-            raise RuntimeError("No songs found (empty, private or podcasts only).")
+            raise RuntimeError("No songs found.")
         self.quiet = True  # success: the songs themselves show up instead
         return songs(len(self.col.tracks))
 
@@ -575,21 +575,19 @@ class MusicLinkModule(ToolModule):
             Field(f"{p}.filename", "File name", "choice", "{artist} - {title}", choices=FILENAMES,
                   section="Save locations"),
             Field(f"{p}.m3u", "Create playlist file (.m3u8)", "bool", True, section="Save locations",
-                  help="Lets music players keep the playlist order"),
+                  help="Usable by music players"),
             Field(f"{p}.lyrics", "Lyrics", "choice", "embed", section="Save locations",
                   choices=[("In the song file", "embed"), ("In the song file + synced .lrc file", "lrc"), ("Off", "off")],
-                  help="From LRCLIB, a free lyrics database. A .lrc file next to the song lets players show "
-                       "the lyrics line by line."),
+                  help="A .lrc file lets players show the lyrics line by line."),
             Field(f"{p}.format", "Format", "choice", "best", choices=FORMATS, section="Sources & quality"),
             Field(f"{p}.normalize", "Normalize volume", "bool", False, section="Sources & quality",
-                  help="All songs play about equally loud (-14 LUFS, like the streaming services). "
-                       "Re-encodes songs that are too quiet or too loud."),
+                  help="All songs play equally loud. Re-encodes songs that are too quiet or too loud."),
             Field(f"{p}.src_ytmusic", "Search YouTube Music", "bool", True, section="Sources & quality"),
             Field(f"{p}.src_youtube", "YouTube videos as fallback", "bool", True, section="Sources & quality"),
             Field(f"{p}.src_soundcloud", "SoundCloud", "choice", "fallback", choices=SOUNDCLOUD,
                   section="Sources & quality"),
             Field(f"{p}.premium", "Use YouTube Premium", "bool", False, section="Sources & quality",
-                  help="With a Premium account up to 256 kbit/s instead of ~130. Uses your YouTube sign-in (Settings › Download › YouTube)."),
+                  help="With a Premium account up to 256 kbit/s instead of ~130. Uses your YouTube sign-in."),
             Field(f"{p}.parallel", "Max. parallel downloads", "int", 3, minimum=1, maximum=6, section="Downloads"),
             Field(f"{p}.skip_existing", "Skip songs that already exist", "bool", True, section="Downloads"),
             Field(f"{p}.rate_limit", "Max. download speed", "text", "", section="Downloads",

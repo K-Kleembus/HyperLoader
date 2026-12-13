@@ -121,7 +121,7 @@ class MainWindow(QMainWindow):
         files = [u.toLocalFile() for u in data.urls() if u.isLocalFile()] if data.hasUrls() else []
         text = data.text() if data.hasText() else ""
         if not self.take_links(text, files):
-            self.ctx.notify.emit("No link in the clipboard", "Copy the address of a video, song or playlist first.",
+            self.ctx.notify.emit("No link in clipboard", "Copy a link first.",
                                  "warning")
 
     def dragEnterEvent(self, e) -> None:  # noqa: N802
@@ -137,7 +137,7 @@ class MainWindow(QMainWindow):
             e.acceptProposedAction()
             self.bring_to_front()
         else:
-            self.ctx.notify.emit("Nothing to download there", "Drop a link, or video and audio files.", "warning")
+            self.ctx.notify.emit("Nothing to download", "Drop links or video and audio files.", "warning")
 
     def _goto_tab(self, n: int) -> None:
         left = self.header._left_tabs()
@@ -352,7 +352,7 @@ def _startup_checks(ctx: AppContext) -> None:
         app_c = ctx.components.get("app")
         if app_c and app_c.update_available:
             ctx.notify.emit("HyperLoader update available",
-                            f"Version {app_c.latest_version} – install it under Settings › Updates.", "info")
+                            f"Install version {app_c.latest_version} under Settings › Updates.", "info")
 
     ctx.components.refresh_all(online, after_check)
 
@@ -364,8 +364,8 @@ def _announce_output_folder(ctx: AppContext) -> None:
     settings.set("general.output_notice_shown", True)
     if OLD_INSTALLED_OUTPUT.is_dir():
         ctx.notify.emit("New download folder",
-                        f"Everything now goes to {output_root()}. Older downloads stay in {OLD_INSTALLED_OUTPUT}. "
-                        "Change it under Settings › General › Folders.", "info")
+                        f"Downloads now go to {output_root()}. Older ones stay in {OLD_INSTALLED_OUTPUT}. "
+                        "Change it under Settings › General.", "info")
 
 
 def _sync_when_idle(ctx: AppContext, tries: int = 0) -> None:

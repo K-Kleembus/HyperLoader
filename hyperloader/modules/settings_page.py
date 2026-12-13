@@ -34,10 +34,9 @@ def general_fields(modules) -> list[Field]:
         Field("general.confirm_close", "Warn on close", "bool", True, section="App",
               help="Ask before quitting while downloads are still running."),
         Field("general.sync_on_start", "Sync on start", "bool", True, section="App",
-              help="Download what's new in synced playlists, channels and profiles when HyperLoader starts."),
+              help="Downloads what's new in synced links."),
         Field("general.warn_duplicates", "Spot repeat downloads", "bool", True, section="App",
-              help="When a video was already downloaded the same way and the file still exists, "
-                   "ask first instead of downloading it twice."),
+              help="Asks before downloading a video that's already saved."),
         Field("general.notifications", "Notifications", "choice", "smart", section="App",
               choices=[("In the app + Windows when in background", "smart"), ("In the app only", "app"), ("Off", "off")]),
         Field("general.log_days", "Keep logs for", "int", 30, minimum=1, maximum=365, section="Logs", unit="day"),
@@ -58,10 +57,9 @@ def tab_folder_fields(modules) -> list[tuple["ToolModule", Field]]:
 # "Windows integration" card on the General page (applied by app.py when they change)
 INTEGRATION_FIELDS = [
     Field(integration.PROTOCOL_KEY, "Links from the browser", "bool", False, section="Windows integration",
-          help="Lets your browser hand links to HyperLoader. They are only filled in – you pick Video or Audio "
-               "and click Download."),
+          help="Lets your browser send links to HyperLoader. They're only filled in, not downloaded."),
     Field(integration.SEND_TO_KEY, "“Send to” menu", "bool", False, section="Windows integration",
-          help="Right-click files in Explorer › Send to › HyperLoader."),
+          help="Adds HyperLoader to “Send to” in Explorer's right-click menu."),
 ]
 
 
@@ -210,7 +208,7 @@ class TabFolders(QWidget):
         names = "\n".join(f"• {n}" for _, n in own)
         if QMessageBox.question(self, "Use the output folder everywhere",
                                 f"These tabs save into the output folder again:\n\n{names}\n\n"
-                                "Files that are already there stay where they are.") == QMessageBox.Yes:
+                                "Files already saved stay where they are.") == QMessageBox.Yes:
             for key, _ in own:
                 self.ctx.settings.reset(key)
 
@@ -460,9 +458,7 @@ class SettingsModule(ToolModule):
         host.setObjectName("Transparent")
         lay = vbox(spacing=T.GAP)
         host.setLayout(lay)
-        lay.addWidget(label("The Download tab picks the site from the link. Every site keeps its own folders, "
-                            "cookies and download settings. Sites pinned to the tab bar also have an entry of their "
-                            "own on the left.", "muted", wrap=True))
+        lay.addWidget(label("Every site has its own folders, cookies and download settings.", "muted", wrap=True))
         sites = list(self.site_modules.values())
         for cat, title in (("video", "Video & social"), ("music", "Music")):
             items = [s for s in sites if s.category == cat and s.id != "web"]
@@ -489,8 +485,7 @@ class SettingsModule(ToolModule):
         host.setObjectName("Transparent")
         lay = vbox(spacing=T.GAP)
         host.setLayout(lay)
-        lay.addWidget(label("Settings of the tools that aren't in the tab bar. Pinned tools have an entry of "
-                            "their own on the left.", "muted", wrap=True))
+        lay.addWidget(label("Tools that aren't in the tab bar.", "muted", wrap=True))
         rest = self._nav_tools()[1]
         for cat, title in TOOL_SECTIONS:
             items = [m for m in rest if m.category == cat]
@@ -521,7 +516,7 @@ class SettingsModule(ToolModule):
         body = build_form(self.ctx, self.general)
         folders = form_card("Folders", [
             ("Output folder", FieldEditor(self.ctx, OUTPUT_FIELD),
-             "Every tab saves into a folder of its own in here (e.g. “YouTube Video”, “Spotify”)."),
+             "Every tab saves into its own subfolder."),
             ("Tab folders", TabFolders(self.ctx), ""),
             ("App folder", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(APP_DIR))), ""),
             ("Settings & history", hbox_widget(button("Open", "folder", on_click=lambda: open_in_explorer(DATA_DIR)),
@@ -540,8 +535,7 @@ class SettingsModule(ToolModule):
         card = form_card("Windows integration", [
             (browser.label, FieldEditor(self.ctx, browser), browser.help),
             ("Bookmark button", hbox_widget(self.copy_btn),
-             "Add a bookmark in your browser and paste this as its address (URL). Clicking it sends the page "
-             "you're on to HyperLoader."),
+             "Paste this as a bookmark's address. Clicking the bookmark sends the current page to HyperLoader."),
             (send_to.label, FieldEditor(self.ctx, send_to), send_to.help),
         ])
         self.ctx.settings.changed.connect(self._on_integration)
@@ -597,7 +591,7 @@ class SettingsModule(ToolModule):
             if job is not None:
                 status, role = job.title.split(" ")[0] + " …", "accent"
             elif isinstance(c, AppComponent) and c.has_pending:
-                status, role = f"Version {ready or 'update'} downloaded – restart to install", "accent"
+                status, role = f"Version {ready or 'update'} downloaded. Restart required", "accent"
             elif c.checking:
                 status, role = "Checking …", "faint"
             elif not c.installed:
@@ -653,7 +647,7 @@ class SettingsModule(ToolModule):
     def _about_page(self) -> QWidget:
         body = Card(padding=20, spacing=10).add(
             label(f"{APP_NAME} {VERSION}", "h2"),
-            label("An app for YouTube and Spotify downloads, AI instrumentals and more.", "muted", wrap=True),
+            label("Downloads from 1000+ sites, plus AI tools for audio and video.", "muted", wrap=True),
             label("Uses: yt-dlp · FFmpeg · Deno · uv · audio-separator · PyTorch · Qt (PySide6)", "faint", wrap=True),
         )
         host = QWidget()

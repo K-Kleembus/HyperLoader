@@ -219,10 +219,10 @@ class ConvertJob(Job):
         self.facts = f = parse_probe(text)
         o = self.opts
         if not f.has_video and not f.has_audio:
-            self.fail("This isn't a video or audio file FFmpeg can read.")
+            self.fail("This isn't a video or audio file.")
             return
         if o.mode == "video" and not f.has_video:
-            self.fail("This file has no picture – choose “Audio”.")
+            self.fail("This file has no picture. Choose “Audio”.")
             return
         if o.mode == "audio" and not f.has_audio:
             self.fail("This file has no sound.")
@@ -232,13 +232,13 @@ class ConvertJob(Job):
         if o.mode == "shrink":
             if self.src.stat().st_size <= o.size_mb * 1_000_000 and not (o.start or o.end):
                 self.outputs = [self.src]
-                self.succeed(f"Already under {o.size_mb} MB – nothing to do")
+                self.succeed(f"Skipped, already under {o.size_mb} MB")
                 return
             if f.has_video and not f.duration:
-                self.fail("The length of the video is unknown, so the size can't be planned.")
+                self.fail("Can't shrink: the video length is unknown.")
                 return
             if f.has_video and shrink_bitrates(o.size_mb, f.duration, f.has_audio) is None:
-                self.fail(f"Too long to fit into {o.size_mb} MB in watchable quality – trim it or pick a bigger size.")
+                self.fail(f"Too long to fit into {o.size_mb} MB in watchable quality. Trim it or pick a bigger size.")
                 return
         folder = self.src.parent if self.module.ctx.settings.get("converter.next_to_source") else \
             (self.module.ctx.settings.get_path("converter.output_dir") or output_root() / "Converted")
@@ -279,7 +279,7 @@ class ConvertJob(Job):
             self._cleanup()
             hint = next((t for t in reversed(self.tail) if t.strip()), "")
             if self.opts.mode == "video" and self.opts.vformat == "mp4copy":
-                self.fail("This file can't go into MP4 without re-encoding – choose “MP4 – plays everywhere”.")
+                self.fail("This file can't go into MP4 without re-encoding. Choose “MP4 – plays everywhere”.")
             else:
                 self.fail(errors.match("\n".join(self.tail))
                           or (errors.crash("FFmpeg", code, self.tail) if code != 1 else
@@ -318,7 +318,7 @@ class ConverterModule(ToolModule):
     icon = "convert"
     accent = ACCENT
     category = "tools"
-    description = "Convert, shrink or trim video and audio files – e.g. MKV to MP4 or a clip under 10 MB."
+    description = "Convert, shrink or trim video and audio files."
 
     def file_extensions(self) -> set[str]:
         return MEDIA_EXT
@@ -328,7 +328,7 @@ class ConverterModule(ToolModule):
             Field("converter.output_dir", "Output folder", "folder", section="Save locations",
                   default_factory=lambda: str(output_root() / "Converted")),
             Field("converter.next_to_source", "Save next to the original", "bool", False, section="Save locations",
-                  help="Instead of the output folder. The original file is never changed."),
+                  help="The original file is never changed."),
             Field("converter.parallel", "Files at the same time", "int", 1, minimum=1, maximum=4, section="Converting",
                   help="More than one only pays off on fast PCs."),
         ]
@@ -337,7 +337,7 @@ class ConverterModule(ToolModule):
         self.page()
         o = self.current_options()
         if (o.start and parse_time(o.start) is None) or (o.end and parse_time(o.end) is None):
-            self.ctx.notify.emit("Check the trim times", "Use e.g. 1:30 or 0:01:30.", "warning")
+            self.ctx.notify.emit("Check the trim times", "Enter times as 1:23 or 1:02:03.", "warning")
             return
         for p in paths:
             if p.suffix.lower() in MEDIA_EXT:
@@ -356,7 +356,7 @@ class ConverterModule(ToolModule):
                              (self.aq, AUDIO_QUALITIES), (self.sz, SIZES)):
             for t, v in items:
                 combo.addItem(t, v)
-        self.sz.setToolTip("The video is made just small enough – longer videos get a lower resolution.")
+        self.sz.setToolTip("Longer videos get a lower resolution.")
         self.target = button("", "folder", kind="ghost", tooltip="Open output folder", on_click=self._open_target)
         self.more_btn = button("Options", "sliders")
         self.more_btn.setCheckable(True)
@@ -383,7 +383,7 @@ class ConverterModule(ToolModule):
         self.more.setVisible(False)
         card.add(self.more)
 
-        self.drop = DropZone("Drop video or audio files here", "or click to choose", MEDIA_EXT, "convert",
+        self.drop = DropZone("Drop video or audio files here", "", MEDIA_EXT, "convert",
                              filter_name="Video and audio")
         self.drop.files_dropped.connect(self.receive_files)
         card.add(self.drop)
