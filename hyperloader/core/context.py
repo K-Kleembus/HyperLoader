@@ -116,6 +116,9 @@ class AppContext(QObject):
             history.record_job(job)
         if job.quiet:
             return
+        from ..ui.job_list import on_screen
+        if on_screen(job):  # its card already says it, right where you're looking: no second message on top
+            return
         if job.state == JobState.DONE:
             self.notify.emit(job.title, job.detail, "success")
         elif job.state == JobState.FAILED:
