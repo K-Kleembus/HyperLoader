@@ -29,6 +29,49 @@ CODE = ("runtime", "app", "bin")           # shipped with every release
 REPLACE = ("runtime", "app")               # replaced completely (no stale files); bin/ is merged
 TOP_FILES = ("HyperLoader.exe", "README.txt")
 OBSOLETE = ("LIESMICH.txt",)               # files older versions shipped, removed on update
+WAIT_MS = 120_000                          # for the old app to exit
+TOOLS = ("yt-dlp", "ffmpeg", "ffprobe", "deno", "uv", "uvx")
+
+
+def ours(name: str, p: str) -> bool:
+    """Is <app folder>/<name> an old HyperLoader folder (1.1 layout)? Installed into a folder that had other things
+    in it, someone else's bin/ or app/ must never be moved or deleted."""
+    try:
+        if name == "app":
+            return os.path.isfile(os.path.join(p, "hyperloader", "__init__.py"))
+        if name == "runtime":
+            return os.path.isfile(os.path.join(p, "python.exe")) and \
+                os.path.isdir(os.path.join(p, "Lib", "site-packages", "PySide6"))
+        if name == "bin":
+            names = [x.lower() for x in os.listdir(p)]
+            return bool(names) and all(
+                x.endswith(".exe") and x[:-4].removesuffix(".old").removesuffix(".new") in TOOLS for x in names)
+    except OSError:
+        return False
+    return False
+
+
+def swap_in(s: str, d: str) -> None:
+    """Replace folder d by a copy of s so that a failure at any point leaves the old d working: copy next to it
+    first, then two renames (the old one is deleted last)."""
+    new, old = d + ".new", d + ".old"
+    for x in (new, old):
+        if os.path.isdir(x):
+            shutil.rmtree(x)
+    try:
+        shutil.copytree(s, new)
+    except BaseException:
+        shutil.rmtree(new, ignore_errors=True)
+        raise
+    if os.path.isdir(d):
+        os.replace(d, old)
+    try:
+        os.replace(new, d)
+    except BaseException:
+        if os.path.isdir(old):
+            os.replace(old, d)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def main() -> None:
@@ -54,8 +97,12 @@ def main() -> None:
     k32 = ctypes.windll.kernel32
     handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
     if handle:
-        k32.WaitForSingleObject(handle, 120_000)
+        still_running = k32.WaitForSingleObject(handle, WAIT_MS) == 0x102  # WAIT_TIMEOUT
         k32.CloseHandle(handle)
+        if still_running:  # replacing files under a running app would leave both halves broken
+            write("Update: aborted, the app didn't exit (nothing was changed)")
+            unlock(dst)
+            return
     time.sleep(1.0)  # let Windows release file handles
 
     src_sys = os.path.join(src, SYSTEM) if os.path.isdir(os.path.join(src, SYSTEM)) else src  # new / old package
@@ -66,7 +113,7 @@ def main() -> None:
     #    data/, engines/ and models/ are moved by the new app on its first start (paths.migrate_old_layout):
     #    this script runs from a python inside data/, so data/ can't be moved from here.
     old, new = os.path.join(dst, "bin"), os.path.join(dst_sys, "bin")
-    if os.path.isdir(old) and not os.path.exists(new):
+    if os.path.isdir(old) and not os.path.exists(new) and ours("bin", old):
         retry(f"moved bin to {SYSTEM}\\bin", lambda: os.replace(old, new))
 
     # 2. the code
@@ -76,9 +123,10 @@ def main() -> None:
             continue
 
         def copy(s=s, d=d, name=name):
-            if name in REPLACE and os.path.isdir(d):
-                shutil.rmtree(d)
-            shutil.copytree(s, d, dirs_exist_ok=True)
+            if name in REPLACE:
+                swap_in(s, d)
+            else:
+                shutil.copytree(s, d, dirs_exist_ok=True)
         retry(f"replaced {SYSTEM}\\{name}", copy)
 
     # 3. files at the top
@@ -105,7 +153,7 @@ def main() -> None:
     if os.path.isdir(os.path.join(dst_sys, "runtime")):
         for name in CODE:
             old = os.path.join(dst, name)
-            if os.path.isdir(old):
+            if os.path.isdir(old) and ours(name, old):
                 retry(f"removed old {name}", lambda o=old: shutil.rmtree(o))
     for name in OBSOLETE:
         p = os.path.join(dst, name)
