@@ -11,6 +11,7 @@ from ..core.history import ago
 from ..core.jobs import JobState
 from ..core.module import ToolModule
 from ..core.paths import open_file, open_in_explorer, from_portable
+from ..core.tasks import run_in_thread
 from ..core.theme import ACCENT_BLUE
 from ..ui.component_progress import ComponentProgress
 from ..ui.tool_tile import ToolTile
@@ -111,10 +112,14 @@ class HomeModule(ToolModule):
         lay.addStretch(1)
         lay.addWidget(label(f"HyperLoader {VERSION}", "faint"), 0, Qt.AlignRight)
 
-        self.ctx.history.changed.connect(self._fill_recent)
+        self.ctx.history.changed.connect(self._recent_changed)
+        self._recent_dirty = False
+        self._recent_gen = 0  # newer fill started: an older disk check's answer is dropped
+        self._recent_timer = QTimer(inner, singleShot=True, interval=150, timeout=self._fill_recent)
         self.ctx.components.changed.connect(self._fill_components)
         self.ctx.component_jobs_changed.connect(self._fill_components)
         self._recent_rows = 3
+        self.recent_card.add(label("Recent", "h2"))  # the entries follow a moment later (see _fill_recent)
         self._fill_recent()
         self._fill_components()
         self._scroll = scroll(inner)
@@ -183,16 +188,42 @@ class HomeModule(ToolModule):
             elif it.layout():
                 HomeModule._clear_layout(it.layout())
 
+    def _recent_changed(self) -> None:
+        """A task finished: redo the list soon if Home is on screen (30 single videos: one redo, not 30),
+        else when it is opened next."""
+        self._recent_dirty = True
+        if self._page is not None and self._scroll.isVisible():
+            self._recent_timer.start()
+
+    def on_activated(self) -> None:
+        super().on_activated()
+        if self._recent_dirty and self._page is not None:
+            self._fill_recent()
+
     def _fill_recent(self) -> None:
+        """Which files still exist is asked off the UI thread: a sleeping USB disk or a network folder can take
+        seconds per question."""
+        self._recent_dirty = False
+        self._recent_gen += 1
+        gen, entries = self._recent_gen, list(self.ctx.history.entries[:self._recent_rows])
+
+        def check():
+            out = []
+            for e in entries:
+                lp = from_portable(e.log)
+                out.append((e, [o for o in e.output_paths() if o.exists()], lp if lp and lp.exists() else None))
+            return out
+        run_in_thread(check, lambda res: gen == self._recent_gen and self._show_recent(res))
+
+    def _show_recent(self, rows: list) -> None:
         c = self.recent_card
         self._clear(c)
         c.add(label("Recent", "h2"))
-        entries = self.ctx.history.entries[:self._recent_rows]
-        if not entries:
+        if not rows:
             c.add(label("No recent activity.", "muted",
                         wrap=True))
             return
-        for e in entries:
+        for e, outs, log_file in rows:
             m = self.ctx.module(e.module_id)
             ok = e.state == JobState.DONE.value
             g = GlyphLabel("check" if ok else "error", 14, T.SUCCESS if ok else T.DANGER)
@@ -201,10 +232,8 @@ class HomeModule(ToolModule):
             title.setToolTip(e.title)
             title.setText(title.fontMetrics().elidedText(e.title, Qt.ElideRight, 380))
             meta = label(f"{m.title if m else e.module_id} · {ago(e.time)}" + ("" if ok else f" · {e.detail}"), "faint")
-            outs = [o for o in e.output_paths() if o.exists()]
-            lp = from_portable(e.log)
             # click the entry: open the file (or the log when it failed); one button for the folder
-            target = outs[-1] if outs else (lp if lp and lp.exists() else None)
+            target = outs[-1] if outs else log_file
             row = RecentRow(lambda p=target: open_file(p) if p else None)
             row.setToolTip("Open" if outs else ("Open log" if target else ""))
             r = hbox(g, vbox(title, meta, spacing=0), "stretch", spacing=8)
