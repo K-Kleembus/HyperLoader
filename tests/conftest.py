@@ -26,9 +26,11 @@ os.environ["HYPERLOADER_HOME"] = str(HOME)
 
 def _prepare_home() -> None:
     shutil.rmtree(HOME, ignore_errors=True)
-    (HOME / "System" / "bin").mkdir(parents=True)
+    (HOME / "System" / "bin").mkdir(parents=True, exist_ok=True)  # a virus scanner may hold a file a moment
     (HOME / "HyperLoader.exe").write_bytes(b"")  # marks a portable install (core/paths.py)
     for exe in (ROOT / "bin").glob("*.exe"):
+        if (HOME / "System" / "bin" / exe.name).exists():  # left from the last run (couldn't be deleted)
+            continue
         try:
             os.link(exe, HOME / "System" / "bin" / exe.name)
         except OSError:
