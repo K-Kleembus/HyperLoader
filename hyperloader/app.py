@@ -100,7 +100,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+,"), self, activated=lambda: self.navigate("settings"))
 
         geo = settings.get("general.geometry")
-        if geo:
+        if isinstance(geo, str) and geo:
             self.restoreGeometry(QByteArray.fromBase64(geo.encode()))
         else:
             self.resize(1180, 780)
@@ -285,12 +285,14 @@ class MainWindow(QMainWindow):
                 e.ignore()
                 return
         settings.set("general.geometry", bytes(self.saveGeometry().toBase64()).decode())
+        self.hide()  # canceling a long queue takes a moment: not with a frozen window on screen
         for m in self.ctx.modules:
             try:
                 m.shutdown()
             except Exception:  # noqa: BLE001
                 log.exception("shutdown of %s failed", m.id)
         self.ctx.system_queue.cancel_all()
+        settings.flush()
         self.tray.hide()
         comp_mod.launch_pending_update()
         e.accept()

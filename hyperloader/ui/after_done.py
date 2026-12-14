@@ -19,6 +19,7 @@ from ..core import errors
 from ..core import theme as T
 from ..core.icons import icon
 from ..core.paths import CREATE_NO_WINDOW
+from ..core.settings import settings
 from .widgets import icon_button
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ def do_sleep() -> None:
 
 
 def do_shutdown() -> None:
+    settings.flush()  # the app may be ended without a normal quit
     # no /f: apps with unsaved work may still ask, like a normal shutdown
     subprocess.Popen(["shutdown", "/s", "/t", "0"], creationflags=CREATE_NO_WINDOW)
 

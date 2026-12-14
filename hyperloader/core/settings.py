@@ -12,7 +12,7 @@ import shutil
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal
 
 from pathlib import Path
 
@@ -54,6 +54,8 @@ class Settings(QObject):
         self._fields: dict[str, Field] = {}
         self._data: dict[str, Any] = {}
         self.restored = ""  # "backup" / "reset" when settings.json couldn't be read (the app says so once)
+        self._timer: QTimer | None = None
+        self._dirty = False
         self._load()
 
     # ---------------------------------------------------------------- schema
@@ -66,9 +68,10 @@ class Settings(QObject):
 
     # ---------------------------------------------------------------- values
     def get(self, key: str, default: Any = None) -> Any:
-        if key in self._data:
-            return self._data[key]
         f = self._fields.get(key)
+        if key in self._data:
+            v = self._data[key]
+            return v if f is None else _checked(f, v)
         if f is not None:
             return f.resolve_default()
         return default
@@ -149,10 +152,47 @@ class Settings(QObject):
         self._data = {}
 
     def _save(self) -> None:
+        """Written shortly after the last change (a tab switch, a spin box held down: one write, not dozens);
+        right away while no event loop runs yet, and at the latest when the app quits (``flush``)."""
+        app = QCoreApplication.instance()
+        if app is None:
+            self.flush(force=True)
+            return
+        if self._timer is None:
+            self._timer = QTimer(self, singleShot=True, interval=400, timeout=self.flush)
+            app.aboutToQuit.connect(self.flush)
+        self._dirty = True
+        self._timer.start()
+
+    def flush(self, force: bool = False) -> None:
+        if not (self._dirty or force):
+            return
+        self._dirty = False
         try:
             write_atomic(SETTINGS_FILE, json.dumps(self._data, indent=2, ensure_ascii=False))
         except OSError:  # locked by a virus scanner/OneDrive, disk full …: the value still applies for now
             log.exception("Could not save settings")
+
+
+def _checked(f: Field, v: Any) -> Any:
+    """A stored value that doesn't fit its field (settings.json edited by hand) counts as the default."""
+    k = f.kind
+    if k == "bool":
+        ok = isinstance(v, bool)
+    elif k == "int":
+        if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+            return f.resolve_default()
+        try:
+            return min(max(int(v), f.minimum), f.maximum)
+        except ValueError:
+            return f.resolve_default()
+    elif k == "choice":
+        ok = not f.choices or any(v == c[1] for c in f.choices)
+    elif k == "list":
+        ok = isinstance(v, list)
+    else:  # text, secret, folder, file, exe
+        ok = v is None or isinstance(v, str)
+    return v if ok else f.resolve_default()
 
 
 settings = Settings()

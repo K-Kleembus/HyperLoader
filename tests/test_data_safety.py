@@ -11,6 +11,7 @@ def test_sync_update_is_saved(hl):
     seen = []
     hl.settings.changed.connect(lambda k, v: seen.append(k))
     sync.update(it["id"], last_sync=12345.0, title="New title")
+    hl.settings.flush()
     on_disk = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))[sync.KEY]
     saved = next(i for i in on_disk if i["id"] == it["id"])
     assert saved["last_sync"] == 12345.0 and saved["title"] == "New title"
@@ -92,3 +93,33 @@ def test_error_in_a_job_step_fails_the_job(hl):
     j.guarded(lambda code: 1 / 0, "Couldn't finish the file")(0)
     pump(50)
     assert j.state == JobState.FAILED and j.error.startswith("Couldn't finish the file")
+
+
+def test_hand_edited_values_of_the_wrong_type_count_as_default(hl):
+    s = hl.settings
+    s._data.update({"youtube.parallel": "abc", "general.log_days": 9999, "general.warn_duplicates": "yes",
+                    "general.notifications": "loud", "youtube.cookies_file": 5})
+    try:
+        assert s.get("youtube.parallel") == s.field("youtube.parallel").default
+        assert s.get("general.log_days") == s.field("general.log_days").maximum
+        assert s.get("general.warn_duplicates") == s.field("general.warn_duplicates").default
+        assert s.get("general.notifications") == s.field("general.notifications").default
+        assert s.get("youtube.cookies_file") == s.field("youtube.cookies_file").resolve_default()
+    finally:
+        for k in ("youtube.parallel", "general.log_days", "general.warn_duplicates", "general.notifications",
+                  "youtube.cookies_file"):
+            s._data.pop(k, None)
+
+
+def test_many_changes_are_one_write(hl, monkeypatch):
+    from hyperloader.core import settings as S
+    writes = []
+    monkeypatch.setattr(S, "write_atomic", lambda path, text: writes.append(path))
+    for n in range(10):  # e.g. a spin box held down, or quick tab switches
+        hl.settings.set("general.last_tab", f"t{n}")
+    assert writes == []
+    pump(600)
+    assert len(writes) == 1
+    hl.settings.set("general.last_tab", "home")
+    hl.settings.flush()
+    assert len(writes) == 2
