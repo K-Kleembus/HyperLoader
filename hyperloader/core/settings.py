@@ -121,6 +121,9 @@ class Settings(QObject):
     def _load(self) -> None:
         backup = SETTINGS_FILE.with_name("settings.backup.json")  # the last copy that could be read
         broken = False
+        if not SETTINGS_FILE.exists():  # deleted on purpose to start fresh (or a first start): no backup
+            self._data = {}
+            return
         for f in (SETTINGS_FILE, backup):
             if not f.exists():
                 continue
@@ -184,7 +187,7 @@ def _checked(f: Field, v: Any) -> Any:
             return f.resolve_default()
         try:
             return min(max(int(v), f.minimum), f.maximum)
-        except ValueError:
+        except (ValueError, OverflowError):  # OverflowError: Infinity typed into settings.json
             return f.resolve_default()
     elif k == "choice":
         ok = not f.choices or any(v == c[1] for c in f.choices)

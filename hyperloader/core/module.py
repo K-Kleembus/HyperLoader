@@ -125,6 +125,8 @@ class ToolModule(QObject):
         q.accent = self.accent
         q.activity_changed.connect(self.badge_changed)
         q.job_finished.connect(self.ctx.on_job_finished)
+        # "Max parallel …" raised: start waiting tasks now, not when a running one ends
+        self.ctx.settings.changed.connect(lambda key, _v, q=q: key.endswith(".parallel") and q._schedule_pump())
         self.queue = q
         return q
 

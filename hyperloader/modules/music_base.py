@@ -264,8 +264,12 @@ class MusicTrackJob(Job):
             failed = {c.url for c in self.attempts}
 
             def work():
-                return find(self.meta, ytdlp, wider, self.log.write, lambda: self.cancel_requested,
-                            exhaustive=True, skip=failed | {c.url for c in self.candidates})
+                try:
+                    return find(self.meta, ytdlp, wider, self.log.write, lambda: self.cancel_requested,
+                                exhaustive=True, skip=failed | {c.url for c in self.candidates})
+                except Exception as e:  # noqa: BLE001 - the download error that got us here is the one to show
+                    self.log.write(f"Wider search failed: {e}")
+                    return []
 
             def done(found):
                 if self.state.finished:
