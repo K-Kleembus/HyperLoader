@@ -1,7 +1,6 @@
 """App update: a cut-off or damaged download is never installed."""
 import http.server
 import threading
-from pathlib import Path
 
 import pytest
 
