@@ -66,6 +66,8 @@ class JobCard(QFrame):
         if getattr(job, "accent", None) is not None:
             self.bar.setStyleSheet(f"QProgressBar::chunk {{ background: {self.accent.qss_brush()}; border-radius: 2px; }}")
         self._bar_shown: bool | None = None
+        self._out_for: JobState | None = None  # state the "has a file to open" answer below was checked for
+        self._has_out = False
 
         self.btn_open = icon_button("play", "Open", self._open)
         self.btn_folder = icon_button("folder", "Show in folder", self._folder)
@@ -75,7 +77,7 @@ class JobCard(QFrame):
         self.btn_more = icon_button("more", "More", lambda: self._menu(self.btn_more.geometry().center()))
         # queue actions that can show up as a labeled button on the card (e.g. "Choose version")
         self.inline_btns = [(a, button(a.inline_label, a.icon, on_click=lambda a=a: a.callback(self.job)))
-                            for a in queue.actions]
+                            for a in queue.actions if a.can_inline]
 
         top = QHBoxLayout()
         top.setSpacing(T.GAP)
@@ -145,11 +147,8 @@ class JobCard(QFrame):
                 self.detail.setMaximumWidth(16777215)
             self.bar.setVisible(show_bar)
             self.status_stretch.setVisible(show_bar)
-        fm = self.title.fontMetrics()
-        self.title.setText(fm.elidedText(j.title, Qt.ElideRight, max(120, self.title.width())))
+        self._elide()
         self.title.setToolTip(j.title)
-        detail_w = self.DETAIL_W if show_bar else max(120, self.detail.width())
-        self.detail.setText(self.detail.fontMetrics().elidedText(j.detail, Qt.ElideRight, detail_w))
         self.detail.setToolTip(j.detail)
         role = "danger" if j.state == JobState.FAILED else "muted"
         if self.detail.property("role") != role:
@@ -172,7 +171,11 @@ class JobCard(QFrame):
         ic, color = STATE_STYLE[j.state]
         self.glyph.set_glyph(ic or j.kind_icon, color or self.accent.light())
 
-        has_out = j.state == JobState.DONE and j.main_output is not None and j.main_output.exists()
+        if self._out_for != j.state:  # once per state, not per progress line or resize: it asks the disk
+            self._out_for = j.state
+            out = j.main_output if j.state == JobState.DONE else None
+            self._has_out = out is not None and out.exists()
+        has_out = self._has_out
         self.btn_open.setVisible(j.state == JobState.DONE and has_out)
         self.btn_folder.setVisible(j.state == JobState.DONE and has_out)
         self.btn_retry.setVisible(j.state in (JobState.FAILED, JobState.CANCELED) and j.retryable)
@@ -186,9 +189,16 @@ class JobCard(QFrame):
         elif not running:
             self._timer.stop()
 
+    def _elide(self) -> None:
+        j = self.job
+        fm = self.title.fontMetrics()
+        self.title.setText(fm.elidedText(j.title, Qt.ElideRight, max(120, self.title.width())))
+        detail_w = self.DETAIL_W if self._bar_shown else max(120, self.detail.width())
+        self.detail.setText(self.detail.fontMetrics().elidedText(j.detail, Qt.ElideRight, detail_w))
+
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
-        self.refresh()
+        self._elide()  # only the texts depend on the width
 
     def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
         if self.job.state == JobState.DONE and self.job.main_output and self.job.main_output.exists():
@@ -227,7 +237,7 @@ class JobCard(QFrame):
             m.addAction(icon("retry"), f"Run all failed again ({len(failed)})", lambda: [q.retry(x) for x in failed])
         finished = [x for x in jobs if x.state.finished]
         if len(finished) > 1:
-            m.addAction(icon("clear"), "Clear all finished", lambda: [q.remove(x) for x in finished])
+            m.addAction(icon("clear"), "Clear all finished", lambda: q.remove_many(finished))
         if sum(1 for x in jobs if not x.state.finished) > 1:
             m.addAction(icon("cancel"), "Cancel all", self._cancel_all)
         m.exec(self.mapToGlobal(pos))
@@ -327,7 +337,8 @@ class JobList(QWidget):
         if card:
             def drop(visible: bool, card=card) -> None:
                 if not visible:
-                    card.setParent(None)
+                    card.hide()  # (setParent(None) costs a relayout of the whole list per card)
+                    self.list_lay.removeWidget(card)
                     card.deleteLater()
             if self._burst.allow() and card.isVisible():
                 motion.reveal(card, False, apply=drop)  # folds away; "Clear all" just clears

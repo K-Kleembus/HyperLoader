@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from dataclasses import asdict
 from urllib.parse import urlparse
 
@@ -176,8 +177,9 @@ class DownloadModule(ToolModule):
 
     def _site_badges(self) -> None:
         """Every site's own count (its pinned tab, its card under More)."""
+        counts = Counter(j.module_id for j in self.queue.active)  # one pass, not one per site
         for m in self.sites():
-            n = len(m.lane_jobs())
+            n = counts.get(m.id, 0)
             if self._badges.get(m.id) != n:
                 self._badges[m.id] = n
                 m.badge_changed.emit(n)
@@ -296,8 +298,10 @@ class DownloaderView(QObject):
         self.marquee = retain_size(Marquee(self._site_chips)) if self.locked is None else None
         lay.addWidget(JobList(q, self.m.icon, "Nothing downloaded yet", "", empty_extra=self.marquee,
                               only=(lambda j: j.module_id == self.locked.id) if self.locked else None), 1)
-        q.activity_changed.connect(lambda *_: self._update_count())
-        q.job_removed.connect(lambda *_: self._update_count())
+        # once per event loop pass: removing 1000 finished jobs is one count, not 1000
+        self._count_timer = QTimer(self.page, singleShot=True, interval=0, timeout=self._update_count)
+        q.activity_changed.connect(lambda *_: self._count_timer.start())
+        q.job_removed.connect(lambda *_: self._count_timer.start())
         self._update_count()
 
         # the pasted link's languages are read in the background (never blocks the Download button)

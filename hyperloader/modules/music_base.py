@@ -426,6 +426,10 @@ class MusicTrackJob(Job):
         q = self.got_format or c.quality_label
         self.succeed(f"{c.source_label} · {q}" + (f" · {c.score:.0%} match" if c.source != "custom" else ""))
 
+    def _end(self) -> None:
+        self.cover = None  # the original-size picture (MBs): a 1000-song list must not keep 1000 of them
+        super()._end()
+
 
 # ====================================================================== link -> list of songs
 class ResolveJob(ThreadJob):

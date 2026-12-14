@@ -49,9 +49,10 @@ class JobAction:
 
     def __init__(self, label: str, icon: str, callback: Callable[["Job"], None],
                  visible: Callable[["Job"], bool] = lambda j: True,
-                 inline: Callable[["Job"], bool] = lambda j: False, inline_label: str = "") -> None:
+                 inline: Callable[["Job"], bool] | None = None, inline_label: str = "") -> None:
         self.label, self.icon, self.callback, self.visible = label, icon, callback, visible
-        self.inline, self.inline_label = inline, inline_label or label
+        self.can_inline = inline is not None  # only these get a (hidden) button on every card
+        self.inline, self.inline_label = inline or (lambda j: False), inline_label or label
 
 
 class Job(QObject):
@@ -239,13 +240,14 @@ class JobQueue(QObject):
         self.actions: list[JobAction] = []  # extra context-menu actions for jobs of this queue
         self._pump_timer = QTimer(self, singleShot=True, interval=0)
         self._pump_timer.timeout.connect(self._pump)
+        self._activity = 0  # last count sent with activity_changed
 
     def add(self, job: Job, index: int | None = None) -> Job:
         if index is None:
             self.jobs.append(job)
         else:
             self.jobs.insert(index, job)
-        job.changed.connect(self._schedule_pump)
+        # no pump on job.changed: progress lines come many times a second and never free a slot
         job.finished.connect(lambda j=job: self._on_finished(j))
         self.job_added.emit(job)
         self._schedule_pump()
@@ -271,9 +273,17 @@ class JobQueue(QObject):
             self.job_removed.emit(job)
             self._emit_activity()
 
-    def clear_finished(self) -> None:
-        for j in [j for j in self.jobs if j.state.finished]:
-            self.remove(j)
+    def remove_many(self, jobs: list[Job]) -> None:
+        """Remove a whole batch (e.g. "Clear all finished" after a 1000-song playlist) in one pass."""
+        gone = {id(j) for j in jobs}
+        removed = [j for j in self.jobs if id(j) in gone]
+        for j in removed:
+            if not j.state.finished:
+                j.cancel()
+        self.jobs = [j for j in self.jobs if id(j) not in gone]
+        for j in removed:
+            self.job_removed.emit(j)
+        self._emit_activity()
 
     def cancel_all(self) -> None:
         for j in list(self.jobs):
@@ -326,4 +336,7 @@ class JobQueue(QObject):
         self._schedule_pump()
 
     def _emit_activity(self) -> None:
-        self.activity_changed.emit(len(self.active))
+        n = len(self.active)
+        if n != self._activity:  # everything listening only cares about the count (badges, "x active", …)
+            self._activity = n
+            self.activity_changed.emit(n)

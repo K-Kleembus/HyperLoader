@@ -69,7 +69,11 @@ class AfterDone(QObject):
         self._refresh()
 
     def _refresh(self) -> None:
-        self.button.setVisible(self.ctx.user_busy() > 0 or bool(self.action))
+        visible = self.ctx.user_busy() > 0 or bool(self.action)
+        if (visible, self.action) == getattr(self, "_shown", None):
+            return  # nothing to redo: the header relayout below is not free
+        self._shown = (visible, self.action)
+        self.button.setVisible(visible)
         if self.action:
             what = ACTIONS[self.action][0]
             self.button.setIcon(icon("power", T.WARNING, 40))  # amber: something is going to happen
