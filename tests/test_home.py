@@ -46,3 +46,24 @@ def test_recent_does_not_touch_the_disk_on_the_ui_thread(hl, monkeypatch, tmp_pa
     assert str(song) not in on_ui, on_ui
     from PySide6.QtWidgets import QAbstractButton
     assert any(b.toolTip() == "Show in folder" for b in home.recent_card.findChildren(QAbstractButton))
+
+
+def test_components_card_is_redone_once_per_burst(hl, monkeypatch):
+    home = hl.module("home")
+    hl.go("home")
+    pump(300)
+    fills = []
+    orig = type(home)._fill_components
+    monkeypatch.setattr(type(home), "_fill_components", lambda self: (fills.append(1), orig(self)))
+    for _ in range(14):  # every tool reports version and update check on its own
+        hl.ctx.components.changed.emit()
+    pump(400)
+    assert len(fills) == 1
+    hl.go("converter")
+    for _ in range(5):
+        hl.ctx.components.changed.emit()
+    pump(400)
+    assert len(fills) == 1  # Home isn't shown
+    hl.go("home")
+    pump(200)
+    assert len(fills) == 2

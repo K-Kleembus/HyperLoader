@@ -116,8 +116,12 @@ class HomeModule(ToolModule):
         self._recent_dirty = False
         self._recent_gen = 0  # newer fill started: an older disk check's answer is dropped
         self._recent_timer = QTimer(inner, singleShot=True, interval=150, timeout=self._fill_recent)
-        self.ctx.components.changed.connect(self._fill_components)
-        self.ctx.component_jobs_changed.connect(self._fill_components)
+        # at start every tool reports its version and its update check separately (14 signals in 3 s): one redo
+        # per burst, and only while Home is on screen
+        self._comp_dirty = False
+        self._comp_timer = QTimer(inner, singleShot=True, interval=100, timeout=self._fill_components)
+        self.ctx.components.changed.connect(self._components_changed)
+        self.ctx.component_jobs_changed.connect(self._components_changed)
         self._recent_rows = 3
         self.recent_card.add(label("Recent", "h2"))  # the entries follow a moment later (see _fill_recent)
         self._fill_recent()
@@ -199,6 +203,13 @@ class HomeModule(ToolModule):
         super().on_activated()
         if self._recent_dirty and self._page is not None:
             self._fill_recent()
+        if self._comp_dirty and self._page is not None:
+            self._fill_components()
+
+    def _components_changed(self) -> None:
+        self._comp_dirty = True
+        if self._page is not None and self._scroll.isVisible():
+            self._comp_timer.start()
 
     def _fill_recent(self) -> None:
         """Which files still exist is asked off the UI thread: a sleeping USB disk or a network folder can take
@@ -244,6 +255,7 @@ class HomeModule(ToolModule):
             c.add(row)
 
     def _fill_components(self) -> None:
+        self._comp_dirty = False
         c = self.comp_card
         self._clear(c)
         c.add(hbox(label("Components", "h2"), "stretch",
