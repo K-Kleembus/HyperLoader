@@ -136,7 +136,7 @@ class EngineWorker(QObject):
                 if self.pending_cmd:
                     self._send(self.pending_cmd)
                     self.pending_cmd = None
-            elif self.current:
+            elif self.current and ev.get("id") in (None, getattr(self.current, "id", None)):  # not a canceled task's
                 self.current.on_event(ev)
             return
         self.tail = (self.tail + [line])[-15:]
@@ -153,8 +153,15 @@ class EngineWorker(QObject):
             job.fail(errors.crash("The AI engine", code, self.tail))
 
     def kill(self) -> None:
-        if self.proc:
-            self.proc.kill()
+        """Cancel: the dying process is cut loose at once, so the next task gets a fresh one instead of being
+        sent to it (and failing with "crashed") or receiving its last results."""
+        old, self.proc = self.proc, None
+        self.ready, self.current, self.pending_cmd = False, None, None
+        if old:
+            old.line.disconnect(self._on_line)
+            old.finished.disconnect(self._on_exit)
+            old.finished.connect(old.deleteLater)
+            old.kill()
 
     def stop(self) -> None:
         if self.proc and self.ready:
