@@ -6,7 +6,7 @@ import logging
 import sys
 import threading
 
-from PySide6.QtCore import QByteArray, QElapsedTimer, QEvent, Qt, QTimer
+from PySide6.QtCore import QByteArray, QElapsedTimer, QEvent, Qt, QThread, QTimer
 from PySide6.QtGui import QFont, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
@@ -299,6 +299,30 @@ class MainWindow(QMainWindow):
 
 
 # ====================================================================== single instance
+_instance_lock = None  # held while this app runs (Windows releases it when the process ends, even on a crash)
+
+
+def _claim_instance() -> bool:
+    """True if this is the only HyperLoader (of this folder). The pipe server below only listens once the window
+    is built, a second or so after start: two quick double-clicks used to open two apps. A named mutex is taken
+    at once."""
+    global _instance_lock
+    try:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        h = k32.CreateMutexW(None, False, f"Local\\{SERVER_NAME}")
+        if not h:
+            return True  # can't tell: better one app too many than none
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            k32.CloseHandle(ctypes.c_void_p(h))
+            return False
+        _instance_lock = h
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
+
 def _send_to_running_instance(args: list[str]) -> bool:
     sock = QLocalSocket()
     sock.connectToServer(SERVER_NAME)
@@ -408,6 +432,16 @@ def run() -> int:
     args = sys.argv[1:]
     if _send_to_running_instance(args):
         log.info("already running - handed over %d argument(s)", len(args))
+        return 0
+    if not _claim_instance():  # another one is starting right now: hand over as soon as its window listens
+        timer = QElapsedTimer()
+        timer.start()
+        while timer.elapsed() < 15_000:
+            if _send_to_running_instance(args):
+                log.info("other instance was starting - handed over %d argument(s)", len(args))
+                return 0
+            QThread.msleep(200)
+        log.warning("another instance holds the lock but doesn't answer - not starting a second one")
         return 0
 
     # taskbar groups under our own icon instead of python's
