@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import bisect
+import weakref
 
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QProgressBar, QVBoxLayout, QWidget
@@ -274,9 +275,12 @@ class JobList(QWidget):
 
     ``only``: show just the jobs it accepts (a site's tab shows its own jobs of the Download tab's queue)."""
 
+    lists: "weakref.WeakSet[JobList]" = weakref.WeakSet()
+
     def __init__(self, queue: JobQueue, empty_icon: str, empty_title: str, empty_text: str, only=None,
                  empty_extra: QWidget | None = None) -> None:
         super().__init__()
+        JobList.lists.add(self)
         self.queue = queue
         self.only = only or (lambda j: True)
         self.cards: dict[int, JobCard] = {}
@@ -370,3 +374,13 @@ class JobList(QWidget):
         has = bool(self.cards or self._pending)
         self.empty.setVisible(not has)
         self.area.setVisible(has)
+
+
+def on_screen(job: Job) -> bool:
+    """Is this task's card visible right now (window in front, its page shown, the card scrolled into view)?"""
+    for lst in list(JobList.lists):
+        card = lst.cards.get(id(job))
+        if card is not None and card.isVisible() and not card.visibleRegion().isEmpty():
+            w = card.window()
+            return w.isActiveWindow() and not w.isMinimized()
+    return False
