@@ -627,6 +627,9 @@ class Toast(QFrame):
         self.dismiss()
 
     def dismiss(self) -> None:
+        if getattr(self, "leaving", False):
+            return
+        self.leaving = True
         try:
             self._fade.setDirection(QPropertyAnimation.Backward)
             self._fade.finished.connect(self.deleteLater)
@@ -642,7 +645,12 @@ class ToastHost:
         self.window = window
         self.toasts: list[Toast] = []
 
+    MAX = 4  # 40 links done at once: the newest few, not a tower over the whole window
+
     def show(self, title: str, text: str, level: str = "info") -> None:
+        staying = [x for x in self.toasts if not getattr(x, "leaving", False)]
+        for old in staying[:max(0, len(staying) - self.MAX + 1)]:
+            old.dismiss()
         t = Toast(self.window, title, text, level)
         t.destroyed.connect(lambda *_: self._forget(t))
         self.toasts.append(t)

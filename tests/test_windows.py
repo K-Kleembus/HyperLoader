@@ -34,3 +34,16 @@ def test_job_cards_and_finish_toasts(hl):
     from conftest import pump_until
     assert pump_until(lambda: all(j.state == JobState.DONE for j in jobs), timeout=10)
     pump(300)
+
+
+def test_at_most_four_toasts_at_a_time(hl):
+    host = hl.win.toasts
+    for t in list(host.toasts):
+        t.dismiss()
+    pump(400)
+    for n in range(12):
+        host.show(f"Done {n}", "Saved", "success")
+    pump(500)
+    staying = [t for t in host.toasts if not getattr(t, "leaving", False)]
+    assert len(staying) == 4
+    assert all(t.y() >= 0 for t in host.toasts)  # none pushed above the window
