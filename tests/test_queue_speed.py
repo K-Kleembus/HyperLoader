@@ -74,8 +74,9 @@ def test_failed_task_shows_its_whole_message_in_a_wide_window(hl):
     hl.go("download")
     q = hl.module("download").queue
     j = q.add(Fake("youtube", "Short clip", "MP4"))
-    pump_until(lambda: any(c.job is j for c in hl.win.findChildren(JobCard)), 5)
-    card = next(c for c in hl.win.findChildren(JobCard) if c.job is j)
+    # the one on screen (a site's tab, built earlier, has a hidden card of its own for the same task)
+    pump_until(lambda: any(c.job is j and c.isVisible() for c in hl.win.findChildren(JobCard)), 5)
+    card = next(c for c in hl.win.findChildren(JobCard) if c.job is j and c.isVisible())
     pump(200)
     msg = "The site is limiting downloads. Wait a few minutes and try again."
     j.state = JobState.RUNNING
