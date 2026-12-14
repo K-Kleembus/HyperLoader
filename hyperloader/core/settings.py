@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -15,7 +16,7 @@ from PySide6.QtCore import QObject, Signal
 
 from pathlib import Path
 
-from .paths import SETTINGS_FILE, from_portable, to_portable
+from .paths import SETTINGS_FILE, from_portable, to_portable, write_atomic
 
 log = logging.getLogger("hyperloader.settings")
 
@@ -52,6 +53,7 @@ class Settings(QObject):
         super().__init__()
         self._fields: dict[str, Field] = {}
         self._data: dict[str, Any] = {}
+        self.restored = ""  # "backup" / "reset" when settings.json couldn't be read (the app says so once)
         self._load()
 
     # ---------------------------------------------------------------- schema
@@ -114,21 +116,43 @@ class Settings(QObject):
 
     # ---------------------------------------------------------------- io
     def _load(self) -> None:
-        try:
-            if SETTINGS_FILE.exists():
-                self._data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
-            log.exception("Could not read settings, starting fresh (old file kept as settings.broken.json)")
+        backup = SETTINGS_FILE.with_name("settings.backup.json")  # the last copy that could be read
+        broken = False
+        for f in (SETTINGS_FILE, backup):
+            if not f.exists():
+                continue
             try:
-                SETTINGS_FILE.replace(SETTINGS_FILE.with_name("settings.broken.json"))
-            except OSError:
-                pass
-            self._data = {}
+                data = json.loads(f.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    raise ValueError("not a settings object")
+            except (OSError, ValueError):
+                log.exception("Could not read %s", f.name)
+                if f is SETTINGS_FILE:
+                    broken = True
+                    try:  # kept for a look, never overwritten by the next save
+                        SETTINGS_FILE.replace(SETTINGS_FILE.with_name("settings.broken.json"))
+                    except OSError:
+                        pass
+                continue
+            self._data = data
+            if f is backup:
+                self.restored = "backup"
+                log.warning("Settings restored from settings.backup.json")
+            else:
+                try:
+                    shutil.copyfile(SETTINGS_FILE, backup)
+                except OSError:
+                    pass
+            return
+        if broken:
+            self.restored = "reset"
+        self._data = {}
 
     def _save(self) -> None:
-        tmp = SETTINGS_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self._data, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(SETTINGS_FILE)
+        try:
+            write_atomic(SETTINGS_FILE, json.dumps(self._data, indent=2, ensure_ascii=False))
+        except OSError:  # locked by a virus scanner/OneDrive, disk full …: the value still applies for now
+            log.exception("Could not save settings")
 
 
 settings = Settings()

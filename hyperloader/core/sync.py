@@ -5,6 +5,7 @@ Music tabs skip songs that already exist anyway, so re-reading the link is enoug
 """
 from __future__ import annotations
 
+import copy
 import time
 import uuid
 from pathlib import Path
@@ -20,7 +21,8 @@ SYNC_DIR = DATA_DIR / "sync"
 
 def items(module_id: str | None = None) -> list[dict]:
     raw = settings.get(KEY)
-    out = [i for i in raw if isinstance(i, dict) and i.get("id")] if isinstance(raw, list) else []
+    # copies: changed in place, the stored list would compare equal and settings.set() would skip the save
+    out = [copy.deepcopy(i) for i in raw if isinstance(i, dict) and i.get("id")] if isinstance(raw, list) else []
     return [i for i in out if module_id is None or i.get("module_id") == module_id]
 
 

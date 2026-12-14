@@ -111,12 +111,12 @@ class Job(QObject):
         was_running = self.state == JobState.RUNNING
         self.state = JobState.CANCELED
         self.detail = "Canceled"
-        self.log.write("Canceled by the user.")
         if was_running:
             try:
                 self._cancel()
             except Exception:  # noqa: BLE001
                 log.exception("cancel failed")
+        self.log.write("Canceled by the user.")
         self._end()
 
     def succeed(self, detail: str = "Done") -> None:
@@ -147,6 +147,17 @@ class Job(QObject):
         self.log.write("".join(traceback.format_exception(e)).rstrip())
         msg = errors.friendly(e)
         self.fail(f"{what}: {msg}" if what else msg)
+
+    def guarded(self, fn: Callable, what: str = "") -> Callable:
+        """For the job's own slots (process output/exit, thread results): an error in one fails the job with a
+        readable message instead of leaving it "Running" forever."""
+        def run(*args):
+            try:
+                return fn(*args)
+            except Exception as e:  # noqa: BLE001
+                log.exception("job step failed")
+                self.fail_error(e, what)
+        return run
 
     def _end(self) -> None:
         self.ended_at = time.time()

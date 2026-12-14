@@ -152,8 +152,8 @@ class TranscribeJob(Job):
         self.proc = ProcessRunner(py, ["-u", str(WORKERS_DIR / "transcribe.py"), str(self.job_file)],
                                   env=engine_env(), parent=self)
         self.log.write(self.proc.command_line())
-        self.proc.line.connect(self._on_line)
-        self.proc.finished.connect(self._on_exit)
+        self.proc.line.connect(self.guarded(self._on_line))
+        self.proc.finished.connect(self.guarded(self._on_exit))
         self.update(None, "Starting AI engine …")
         self.proc.start()
 
@@ -179,7 +179,7 @@ class TranscribeJob(Job):
             text = ev.get("text", "")
             self.update(float(ev["pct"]), f"{ev['pct']}% · “{text}”" if text else f"{ev['pct']}%")
         elif kind == "done":
-            self._write_result()
+            self.guarded(self._write_result, "Couldn't save the transcript")()
         elif kind == "error":
             self.fail(errors.friendly(ev.get("message", "")))
 
@@ -197,7 +197,12 @@ class TranscribeJob(Job):
         s = self.module.ctx.settings
         folder = self.src.parent if s.get("transcribe.next_to_source") else \
             (s.get_path("transcribe.output_dir") or output_root() / "Transcripts")
-        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:  # drive gone, no write access: an hour of listening must not be lost
+            self.log.write(f"Can't write to {folder} ({e}), saving to the standard folder instead")
+            folder = output_root() / "Transcripts"
+            folder.mkdir(parents=True, exist_ok=True)
         name = f"{self.src.stem}.{lang}" if lang else self.src.stem
         dst = folder / f"{name}.{self.opts.format}"
         n = 2

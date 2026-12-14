@@ -73,6 +73,16 @@ def migrate_old_layout() -> None:
                 pass
 
 
+def write_atomic(path: Path, text: str) -> None:
+    """Write a whole file so that a crash or power loss leaves either the old or the new content, never half."""
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+
+
 def _personal(name: str) -> Path:
     """System/<name>, unless an old top-level folder couldn't be moved yet - then keep using that one."""
     old = APP_DIR / name

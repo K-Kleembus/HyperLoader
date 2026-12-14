@@ -69,10 +69,16 @@ class JobLog:
         return self._fh
 
     def write(self, line: str) -> None:
-        fh = self._open()
-        if fh is None or fh.closed:
-            return
-        fh.write(f"[{time.strftime('%H:%M:%S')}] {line.rstrip()}\n")
+        # a log that can't be written (disk full, folder gone) must never stop the job it belongs to
+        try:
+            fh = self._open()
+            if fh is None or fh.closed:
+                return
+            fh.write(f"[{time.strftime('%H:%M:%S')}] {line.rstrip()}\n")
+        except OSError as e:
+            if not self._closed:
+                logging.getLogger("hyperloader.jobs").warning("job log not written (%s): %s", self.path, e)
+            self._closed = True
 
     def touch(self) -> Path:
         """Make sure the file exists (to open it in an editor) and return its path."""
@@ -88,7 +94,10 @@ class JobLog:
     def close(self) -> None:
         self._closed = True
         if self._fh is not None and not self._fh.closed:
-            self._fh.close()
+            try:
+                self._fh.close()
+            except OSError:
+                pass
 
 
 def cleanup_old_logs(days: int) -> int:

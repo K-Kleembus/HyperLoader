@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, field
 
 from PySide6.QtCore import QObject, Signal
 
-from .paths import HISTORY_FILE, from_portable, to_portable
+from .paths import HISTORY_FILE, from_portable, to_portable, write_atomic
 
 log = logging.getLogger("hyperloader.history")
 MAX_ENTRIES = 300
@@ -39,11 +39,20 @@ class History(QObject):
         super().__init__()
         self.entries: list[HistoryEntry] = []
         try:
-            if HISTORY_FILE.exists():
-                raw = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
-                self.entries = [HistoryEntry(**e) for e in raw]
-        except Exception:  # noqa: BLE001
-            log.exception("history unreadable, starting fresh")
+            raw = json.loads(HISTORY_FILE.read_text(encoding="utf-8")) if HISTORY_FILE.exists() else []
+        except (OSError, ValueError):
+            log.exception("history unreadable, starting fresh (old file kept as history.broken.json)")
+            try:
+                HISTORY_FILE.replace(HISTORY_FILE.with_name("history.broken.json"))
+            except OSError:
+                pass
+            raw = []
+        known = HistoryEntry.__dataclass_fields__
+        for e in raw if isinstance(raw, list) else []:
+            try:  # one odd entry (e.g. written by a newer version) costs that entry, not the whole history
+                self.entries.append(HistoryEntry(**{k: v for k, v in e.items() if k in known}))
+            except (TypeError, AttributeError):
+                log.warning("history entry skipped: %r", e)
 
     def record_job(self, job) -> None:
         self.entries.insert(0, HistoryEntry(
@@ -70,8 +79,7 @@ class History(QObject):
 
     def _save(self) -> None:
         try:
-            HISTORY_FILE.write_text(json.dumps([asdict(e) for e in self.entries], ensure_ascii=False, indent=1),
-                                    encoding="utf-8")
+            write_atomic(HISTORY_FILE, json.dumps([asdict(e) for e in self.entries], ensure_ascii=False, indent=1))
         except OSError:
             log.exception("could not save history")
         self.changed.emit()

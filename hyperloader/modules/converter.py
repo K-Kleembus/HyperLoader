@@ -208,7 +208,7 @@ class ConvertJob(Job):
         self.update(None, "Reading file …")
         self.proc = ProcessRunner(self._ffmpeg(), ["-hide_banner", "-nostdin", "-i", str(self.src)], parent=self)
         self.proc.line.connect(self.probe_out.append)
-        self.proc.finished.connect(self._probed)
+        self.proc.finished.connect(self.guarded(self._probed))
         self.proc.start()
 
     def _probed(self, _code: int) -> None:
@@ -255,8 +255,8 @@ class ConvertJob(Job):
         self.tail = []
         self.proc = ProcessRunner(self._ffmpeg(), args, parent=self)
         self.log.write(self.proc.command_line())
-        self.proc.line.connect(self._on_line)
-        self.proc.finished.connect(self._done)
+        self.proc.line.connect(self.guarded(self._on_line))
+        self.proc.finished.connect(self.guarded(self._done, "Couldn't finish the file"))
         self.update(0 if self.facts.duration else None, "Converting …")
         self.proc.start()
 

@@ -331,7 +331,10 @@ def _start_server(window: MainWindow, ctx: AppContext) -> QLocalServer:
 
 # ====================================================================== startup tasks
 def _startup_checks(ctx: AppContext) -> None:
-    days = int(settings.get("general.log_days") or 30)
+    try:
+        days = int(settings.get("general.log_days") or 30)
+    except (TypeError, ValueError):  # edited by hand
+        days = 30
 
     def cleanup() -> None:  # file work only (thousands of logs, an applied update's old files): off the UI thread
         cleanup_old_logs(days)
@@ -341,6 +344,12 @@ def _startup_checks(ctx: AppContext) -> None:
     update_uninstall_entry(VERSION)
     integration.refresh(settings)  # the portable folder may have moved since the last start
     _announce_output_folder(ctx)
+    if settings.restored == "backup":  # settings.json couldn't be read (crash while saving, edited by hand)
+        ctx.notify.emit("Settings restored", "The file couldn't be read. Your last saved settings are back.",
+                        "warning")
+    elif settings.restored == "reset":
+        ctx.notify.emit("Settings reset", "The file couldn't be read, so everything is back to standard. "
+                        "The old file is kept as settings.broken.json.", "warning")
     online = bool(settings.get("updates.check_on_start"))
 
     def after_check():
