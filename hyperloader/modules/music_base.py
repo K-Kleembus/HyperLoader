@@ -748,6 +748,8 @@ class MusicLinkModule(ToolModule):
     supports_sync = True
 
     def sync_item(self, item: dict) -> None:
+        if any(getattr(j, "link", None) == item["url"] for j in self.lane_jobs()):
+            return  # this link is still being read
         self.add_links([item["url"]], songs_only=True)
         sync.update(item["id"], last_sync=time.time())
 

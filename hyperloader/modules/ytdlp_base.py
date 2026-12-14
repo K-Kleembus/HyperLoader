@@ -239,10 +239,19 @@ class YtDlpJob(Job):
             base = UNMERGED_RE.sub("", dest.name) if unmerged else dest.stem
             junk += [dest.with_name(base + ext) for ext in THUMB_EXTS]  # fetched for embedding, never used
         for p in junk:
+            if not self._written_now(p):
+                continue  # e.g. the user's own "Title.jpg" saved earlier: never touched
             try:
                 p.unlink(missing_ok=True)
             except OSError:
                 pass
+
+    def _written_now(self, p: Path) -> bool:
+        """Was this file written while this task ran? Only those are ever cleaned up."""
+        try:
+            return p.stat().st_mtime >= (self.started_at or 0) - 2
+        except OSError:
+            return False
 
     # ---------------------------------------------------------------- output parsing
     def _on_line(self, line: str) -> None:
@@ -376,7 +385,7 @@ class YtDlpJob(Job):
             return
         if code == 0:
             for full in self.split_sources:
-                if full not in self.outputs:
+                if full not in self.outputs and self._written_now(full):  # not a download from before
                     full.unlink(missing_ok=True)
             ff = self.module.ctx.components.get("ffmpeg").locate()
             files = [o for o in self.outputs if o.exists()]
@@ -727,10 +736,19 @@ class YtDlpModule(ToolModule):
         self.sync_item(item)
 
     def sync_item(self, item: dict) -> None:
+        if any(getattr(getattr(j, "opts", None), "sync_id", "") == item["id"] for j in self.lane_jobs()):
+            return  # still running (e.g. "Sync now" during the sync on start): two runs would write the same files
         raw = item.get("options") or {}
         o = DownloadOptions(**{k: v for k, v in raw.items() if k in DownloadOptions.__dataclass_fields__})
         o = replace(o, playlist=True, sync_id=item["id"], clip_start="", clip_end="")
         self.add_urls([item["url"]], o)
+
+    def in_queue(self, url: str, o: DownloadOptions) -> bool:
+        """The same link, downloaded the same way, is already waiting or running (double click, Enter + click):
+        a second run would write the very same files at the same time."""
+        key, variant = url_key(url), download_variant(o)
+        return any(getattr(j, "source", None) == key and getattr(j, "variant", None) == variant
+                   for j in self.lane_jobs())
 
     def downloaded_before(self, urls: list[str], o: DownloadOptions) -> dict[str, object]:
         """Single videos that were downloaded the same way before and whose files still exist."""

@@ -888,6 +888,7 @@ class DownloaderView(QObject):
     def _queue(self, groups, o: DownloadOptions, keep_in_sync: bool = False) -> None:
         """Hand each site its links (music services: their own settings; yt-dlp sites: the shown options)."""
         dupes: list[tuple[YtDlpModule, str, DownloadOptions, object]] = []
+        waiting = 0
         for site, urls in groups:
             if isinstance(site, MusicLinkModule):
                 if keep_in_sync and self.cb_music_sync.isChecked() and site.current_options().fmt != "cover":
@@ -901,12 +902,18 @@ class DownloaderView(QObject):
                     title = self._info.title if u == self._info_url and self._info is not None else ""
                     site.keep_in_sync(u, so, title)
                 continue
+            queued = [u for u in urls if site.in_queue(u, so)]
+            waiting += len(queued)
+            urls = [u for u in urls if u not in queued]
             before = site.downloaded_before(urls, so)
             fresh = [u for u in urls if u not in before]
             if fresh:
                 site.add_urls(fresh, so)
             dupes += [(site, u, so, e) for u, e in before.items()]
         self._show_dupes(dupes)
+        if waiting:
+            self.ctx.notify.emit("Already in the queue" if waiting == 1 else f"{waiting} links already in the queue",
+                                 "", "info")
 
     def _show_dupes(self, dupes: list) -> None:
         b = self.dup_banner
