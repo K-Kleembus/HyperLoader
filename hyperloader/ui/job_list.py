@@ -156,7 +156,7 @@ class JobCard(QFrame):
             self.detail.setProperty("role", role)
             self.detail.style().polish(self.detail)
         info = [j.subtitle] if j.subtitle else []
-        if j.started_at:
+        if j.started_at and j.duration >= 1:  # "0s" on a task that was skipped or failed at once says nothing
             info.append(fmt_duration(j.duration))
         self.sub.setText("  ·  ".join(info))
 

@@ -548,7 +548,7 @@ class DownloaderView(QObject):
         if s is None:
             ic, title, sub = "download", NEUTRAL_TITLE, NEUTRAL_SUB
         elif isinstance(s, MusicLinkModule):
-            ic, title, sub = s.icon, f"{s.service} Downloader", "Songs, albums & playlists"
+            ic, title, sub = s.icon, f"{s.service} Downloader", "Download songs, albums or playlists"
         elif s.id == "web":  # any other site: its name, e.g. "vimeo.com"
             host = (urlparse(self._first_link).hostname or "").removeprefix("www.")
             ic, title, sub = s.icon, host or s.page_title, "Other site · 1000+ sites supported" if host else s.page_subtitle

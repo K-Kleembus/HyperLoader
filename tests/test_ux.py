@@ -40,3 +40,27 @@ def test_every_page_title_has_a_subtitle(hl):
         hl.go(mid)
         heads = [h for h in hl.ctx.module(mid).page().findChildren(PageHeader)]
         assert heads and all(h.state[2] for h in heads), mid
+
+
+def test_no_zero_duration_on_instant_tasks(hl):
+    from conftest import pump_until
+    from hyperloader.core.jobs import Job, JobState
+    from hyperloader.ui.job_list import JobCard
+
+    class Fake(Job):
+        def _start(self):
+            pass
+
+        def _cancel(self):
+            pass
+    q = hl.module("download").queue
+    hl.go("download")
+    j = q.add(Fake("youtube", "Instant", "MP4"))
+    assert pump_until(lambda: j.started_at, 5)  # the queue starts it; it ends at once (skipped, failed early)
+    j.succeed("Skipped, already exists")
+    assert pump_until(lambda: any(c.job is j and c.isVisible() for c in hl.win.findChildren(JobCard)), 5)
+    card = next(c for c in hl.win.findChildren(JobCard) if c.job is j and c.isVisible())
+    card.refresh()
+    assert "0s" not in card.sub.text() and card.sub.text() == "MP4"
+    q.remove_many([j])
+    pump(100)
