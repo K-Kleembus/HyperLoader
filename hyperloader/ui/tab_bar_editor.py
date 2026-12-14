@@ -126,6 +126,7 @@ class _PinnedList(QWidget):
         self._press_y = self._grab_y = 0
         self._scroll_dir = 0
         self._scroll_timer = QTimer(self, interval=16, timeout=self._auto_scroll)
+        self._watch = QTimer(self, interval=150, timeout=self._check_drag)  # see _check_drag
 
     @property
     def ids(self) -> list[str]:
@@ -193,6 +194,7 @@ class _PinnedList(QWidget):
             row.anim.stop()
             row.raise_()
             row.set_lifted(True)
+            self._watch.start()
         top = min(max(at.y() - self._grab_y, 0), (len(self.rows) - 1) * ROW_H + 2)
         row.move(0, top)
         # the slot under the row's middle is where it would land: the others make room there
@@ -206,6 +208,7 @@ class _PinnedList(QWidget):
     def release(self, row: _PinnedRow) -> None:
         self._press_row = None
         self._scroll_timer.stop()
+        self._watch.stop()
         if self._drag is not row:
             return
         self._drag = None
@@ -241,6 +244,12 @@ class _PinnedList(QWidget):
             self._scroll_timer.start()
         elif not self._scroll_dir:
             self._scroll_timer.stop()
+
+    def _check_drag(self) -> None:
+        """The release never came (a dialog popped up mid-drag, the window lost focus, the page was left): put the
+        row down where it is instead of leaving it lifted - and the page scrolling - for good."""
+        if self._drag is not None and not (self.isVisible() and self.window().isActiveWindow()):
+            self.release(self._drag)
 
     def _auto_scroll(self) -> None:
         area = self._scroll_area()

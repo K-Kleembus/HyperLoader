@@ -308,7 +308,7 @@ class MusicTrackJob(Job):
         args = ["--ignore-config", "--newline", "--no-colors", "--encoding", "utf-8", "--no-playlist",
                 "--no-quiet", "--progress", "--force-overwrites", "--cache-dir", str(CACHE_DIR / "yt-dlp"),
                 "--print", "before_dl:[HL:Q]%(format_id)s|%(acodec)s|%(abr)s",
-                "--print", "after_move:[HL:F]%(filepath)s",
+                "--print", "after_move:[HL:F]%(filepath)s", "--no-mtime",
                 "--progress-template", "download:[HL:P]%(progress._percent_str)s|%(progress._speed_str)s",
                 "-P", str(self.folder), "-o", f".hl-{tag}.%(ext)s", "-f", sel,
                 "-x", "--audio-format", {"best": "best", "m4a": "m4a", "mp3": "mp3"}[fmt]]
@@ -381,9 +381,9 @@ class MusicTrackJob(Job):
             self.got_format = " ".join(x for x in (codec, kb) if x)
         elif line.startswith("[HL:F]"):
             p = Path(line[6:].strip())
-            # only our own temp file (".hl-<tag>.<ext>" in the folder): it gets moved, nothing else may be
-            same = os.path.normcase(os.path.normpath(p.parent)) == os.path.normcase(os.path.normpath(self.folder))
-            if same and p.name.startswith(".hl-"):
+            # only our own temp file: it gets moved, nothing else may be. Its name carries this attempt's random
+            # tag, which no title can predict (so -P/-o in the extra arguments may put it elsewhere)
+            if p.name.startswith(f".hl-{self._tag}."):
                 self._tmp = p
         elif line.startswith("[ExtractAudio]"):
             self.update(92, "Preparing audio file …")
@@ -395,6 +395,7 @@ class MusicTrackJob(Job):
             return
         if code != 0 or not self._tmp or not self._tmp.exists():
             self.log.write(f"Source failed: {self.chosen.source_label} – {self.last_error or code}")
+            self._delete_temp()  # this attempt's ".hl-….part" (yt-dlp has exited): the next one gets a new name
             # age-restricted (often "explicit" songs): same version again with the YouTube cookies
             if (not self.used_cookies and self.chosen.source in ("ytmusic", "youtube")
                     and re.search(r"confirm your age|age-restricted|not a bot", self.last_error, re.I)
@@ -423,8 +424,10 @@ class MusicTrackJob(Job):
             self.log.write(f"Couldn't write tags: {e}")
         final = self.folder / (self.final_name() + tmp.suffix.lower())
         n = 2
-        while final.exists() and final not in self.replaces and self._written_now(final):
-            # another song of this very run got the same name ("Artist - Title" twice): keep both
+        while final.exists() and final not in self.replaces and self._written_now(final) \
+                and not (self.meta.source_id and WRITTEN.get(_key(final)) == self.meta.source_id):
+            # another song of this very run got the same name ("Artist - Title" twice): keep both. The same song
+            # again (clicked twice, twice in a playlist) just replaces its copy, as before
             final = self.folder / f"{self.final_name()} ({n}){tmp.suffix.lower()}"
             n += 1
         lrc = final.with_suffix(".lrc")
@@ -435,6 +438,7 @@ class MusicTrackJob(Job):
             except OSError as e:
                 self.log.write(f"Couldn't save the .lrc file: {e}")
         os.replace(tmp, final)  # first: if this fails, the old version must still be there
+        WRITTEN[_key(final)] = self.meta.source_id
         for old in self.replaces:
             if old.exists() and old.resolve() != final.resolve():
                 try:
@@ -463,6 +467,14 @@ class MusicTrackJob(Job):
     def _end(self) -> None:
         self.cover = None  # the original-size picture (MBs): a 1000-song list must not keep 1000 of them
         super()._end()
+
+
+# final file -> the song (source id) that wrote it in this session: same name, other song = keep both
+WRITTEN: dict[str, str] = {}
+
+
+def _key(p: Path) -> str:
+    return os.path.normcase(os.path.abspath(p))
 
 
 # ====================================================================== link -> list of songs
