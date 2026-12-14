@@ -76,6 +76,8 @@ def stage(s: str, d: str) -> None:
 def swap(d: str) -> None:
     """d.new becomes d, the old d becomes d.old (deleted later). Undone if the second rename fails."""
     old, new = d + ".old", d + ".new"
+    if not os.path.isdir(d) and os.path.isdir(old):  # a try before stopped halfway: the old copy is the only one
+        os.replace(old, d)
     if os.path.isdir(old):
         shutil.rmtree(old)
     if os.path.isdir(d):
@@ -175,13 +177,13 @@ def main() -> None:
     swapped = []
     for _s, d in pairs:
         if not attempt(f"replaced {SYSTEM}\\{os.path.basename(d)}", lambda d=d: swap(d)):
-            for d2 in reversed(swapped):
-                try:
-                    unswap(d2)
-                except OSError as e:
-                    write(f"Update: ERROR (undo {os.path.basename(d2)}): {e}")
+            stuck = set()
+            for d2 in [*reversed(swapped), d]:  # d too: a failed try may have left it as d.old
+                if not attempt(f"undid {os.path.basename(d2)}", lambda d2=d2: unswap(d2)):
+                    stuck.add(d2)
             for _s2, d2 in pairs:
-                shutil.rmtree(d2 + ".new", ignore_errors=True)
+                if d2 not in stuck:  # else the new copy may be the only complete one left
+                    shutil.rmtree(d2 + ".new", ignore_errors=True)
             write("Update: aborted, the old version stays (a file was in use)")
             unlock(dst)
             return

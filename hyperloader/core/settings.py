@@ -144,6 +144,10 @@ class Settings(QObject):
             if f is backup:
                 self.restored = "backup"
                 log.warning("Settings restored from settings.backup.json")
+                try:  # at once: else the next start finds no settings.json and starts from standard
+                    write_atomic(SETTINGS_FILE, json.dumps(data, indent=2, ensure_ascii=False))
+                except OSError:
+                    pass
             else:
                 try:
                     shutil.copyfile(SETTINGS_FILE, backup)

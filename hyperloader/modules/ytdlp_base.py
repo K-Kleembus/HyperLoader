@@ -176,7 +176,10 @@ def output_roots(args: list[str], root: Path) -> list[Path]:
         if not value:
             continue
         p = Path(value)
-        found.append(Path(os.path.normpath(p if p.is_absolute() else root / p)))
+        p = Path(os.path.normpath(p if p.is_absolute() else root / p))
+        if p == Path(p.anchor):  # "D:\Vids-%(uploader)s\…": a whole drive would count as the download's own
+            continue
+        found.append(p)
     return found
 
 
@@ -491,6 +494,11 @@ class YtDlpJob(Job):
         self.succeed(f"Saved to {self.out_dir.name}" + (f" ({n} files)" if n > 1 else ""))
 
 
+def _plain(o: DownloadOptions) -> DownloadOptions:
+    """Without the bookkeeping that doesn't change what gets downloaded (display names, sync id)."""
+    return replace(o, sync_id="", sub_name="", audio_name="")
+
+
 def download_variant(o: DownloadOptions) -> str:
     """What exactly was downloaded: the same link as audio, a clip or other subtitles is something new."""
     v = o.mode + (f"-{o.sub_lang}" if o.mode == "subtitles" else "")
@@ -770,7 +778,10 @@ class YtDlpModule(ToolModule):
         """The same link, downloaded the same way, is already waiting or running (double click, Enter + click):
         a second run would write the very same files at the same time."""
         key = url_key(url)  # same options in every respect (playlist, format, quality, …): else it's another file
-        return any(getattr(j, "source", None) == key and getattr(j, "opts", None) == o and not j.state.finished
+
+        def same(a) -> bool:  # a sync run counts whatever its options: it writes into the same folder
+            return a is not None and (bool(a.sync_id) or _plain(a) == _plain(o))
+        return any(getattr(j, "source", None) == key and same(getattr(j, "opts", None)) and not j.state.finished
                    for j in self.lane_jobs())
 
     def downloaded_before(self, urls: list[str], o: DownloadOptions) -> dict[str, object]:

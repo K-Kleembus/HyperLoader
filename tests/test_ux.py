@@ -44,7 +44,7 @@ def test_every_page_title_has_a_subtitle(hl):
 
 def test_no_zero_duration_on_instant_tasks(hl):
     from conftest import pump_until
-    from hyperloader.core.jobs import Job, JobState
+    from hyperloader.core.jobs import Job
     from hyperloader.ui.job_list import JobCard
 
     class Fake(Job):

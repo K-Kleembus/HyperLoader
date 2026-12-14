@@ -393,29 +393,33 @@ class DropZone(QFrame):
                 found = []
                 for root, _dirs, names in os.walk(p):
                     found += [Path(root, n) for n in names if os.path.splitext(n)[1].lower() in self.extensions]
-                    if len(out) + len(found) >= self.LIMIT:
+                    if len(out) + len(found) > self.LIMIT:
                         break
                 out += sorted(found)
             elif p.suffix.lower() in self.extensions:
                 out.append(p)
-            if len(out) >= self.LIMIT:
+            if len(out) > self.LIMIT:  # one more than allowed: so we know there really were more
                 break
+        self.capped = len(out) > self.LIMIT
         return out[:self.LIMIT]
 
     def _say(self, text: str, ms: int = 0) -> None:
         """A short note in the zone ("Reading folder …"); back to its own subtitle after ``ms``."""
         if not hasattr(self, "_say_timer"):
-            self._say_timer = QTimer(self, singleShot=True, timeout=lambda: self._say(""))
+            self._say_timer = QTimer(self, singleShot=True, timeout=self._said)
         self._say_timer.stop()  # a newer note wins over an older one's timeout
         self._sub.setText(text or self._sub_text)
         self._sub.setVisible(bool(text or self._sub_text))
         if ms:
             self._say_timer.start(ms)
 
+    def _said(self) -> None:
+        self._say("Reading folder …" if getattr(self, "_scans", 0) else "")  # another folder is still being read
+
     def _dropped(self, files: list[Path]) -> None:
         self._scans = max(0, getattr(self, "_scans", 0) - 1)
         if files:
-            if len(files) >= self.LIMIT:
+            if getattr(self, "capped", False):
                 self._say(f"First {self.LIMIT} files added", 4000)
             elif not self._scans:
                 self._say("")
