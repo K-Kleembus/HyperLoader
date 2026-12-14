@@ -16,3 +16,15 @@ def test_no_raw_exception_text_for_the_user():
             if RAW.search(line):
                 hits.append(f"{f.relative_to(PKG)}:{n}: {line.strip()}")
     assert not hits, "\n".join(hits)
+
+
+def test_links_are_found_the_same_way_everywhere(hl):
+    from hyperloader.core.links import find_links
+    text = "look: youtu.be/dQw4w9WgXcQ, and https://www.tiktok.com/@a/video/1."
+    assert find_links(text) == ["https://www.tiktok.com/@a/video/1", "https://youtu.be/dQw4w9WgXcQ"]
+    hl.go("home")
+    got = hl.ctx.route_text("youtu.be/dQw4w9WgXcQ")  # home link field, Ctrl+V, a dropped text
+    assert got, "a link without https:// was not taken"
+    view = hl.module("download").view
+    assert "youtu.be/dQw4w9WgXcQ" in view.url_edit.text()
+    view.url_edit.clear()

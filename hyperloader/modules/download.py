@@ -15,7 +15,6 @@ and comes back for the next site that can (``YtDlpModule.restrict``).
 from __future__ import annotations
 
 import logging
-import re
 from collections import Counter
 from dataclasses import asdict
 from urllib.parse import urlparse
@@ -28,17 +27,17 @@ from PySide6.QtWidgets import (
 
 from ..core import sync, tabs
 from ..core import theme as T
-from ..core.context import LINK_RE
 from ..core.history import ago
 from ..core.icons import icon
 from ..core.jobs import JobAction, JobState
+from ..core.links import find_links
 from ..core.module import ToolModule
 from ..core.paths import OUTPUT_KEY, open_in_explorer, output_root
 from ..core.tasks import run_in_thread
-from ..ui.job_list import JobList
-from ..ui.sync_bar import SyncBar
 from ..ui import motion
+from ..ui.job_list import JobList
 from ..ui.marquee import Marquee
+from ..ui.sync_bar import SyncBar
 from ..ui.widgets import (
     Banner, Card, IconTile, PageHeader, Segmented, button, hbox, label, page_container, retain_size,
 )
@@ -55,19 +54,8 @@ OPTIONS_KEY = "download.video_options"
 DIMMED = 0.4  # opacity of the options while there is no link
 NEUTRAL_TITLE = "Downloader"
 NEUTRAL_SUB = "YouTube, TikTok, Spotify, Instagram and 1000+ other sites"
-# a link typed without "https://" ("youtu.be/…", "www.tiktok.com/@…") still counts
-BARE_LINK_RE = re.compile(r"(?<![\w/@.])((?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/\S+)", re.I)
 # per download, not remembered
 PER_DOWNLOAD = ("clip_start", "clip_end", "audio_lang", "audio_name", "sub_lang", "sub_kind", "sub_name", "sync_id")
-
-
-def find_links(text: str) -> list[str]:
-    """Every link in the text, in order, without duplicates (trailing punctuation dropped)."""
-    text = text or ""
-    found = [m.group(0) for m in LINK_RE.finditer(text)]
-    rest = LINK_RE.sub(" ", text)
-    found += ["https://" + m.group(1) for m in BARE_LINK_RE.finditer(rest)]
-    return list(dict.fromkeys(u.rstrip(".,;:!?)]}>'\"") for u in found))
 
 
 class DownloadModule(ToolModule):

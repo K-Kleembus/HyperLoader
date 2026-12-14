@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -12,13 +11,13 @@ from . import integration
 from .components import Component, components, set_restart_after_update
 from .history import history
 from .jobs import Job, JobQueue, JobState, ThreadJob
+from .links import find_links
 from .settings import settings
 from .theme import ACCENT_BLUE, theme
 
 if TYPE_CHECKING:
     from .module import ToolModule
 
-LINK_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
 log = logging.getLogger("hyperloader")
 
 
@@ -96,7 +95,7 @@ class AppContext(QObject):
         """Links pasted or dropped anywhere in the app: filled in (nothing starts by itself – options stay the user's
         choice) on the Download tab, or on a site's own tab (``DownloadModule.target_for``), which opens.
         Returns the titles of the tabs that got links."""
-        urls = list(dict.fromkeys(u.rstrip(".,;:!?)]}>'\"") for u in LINK_RE.findall(text or "")))
+        urls = find_links(text)  # the same rule as the Download field ("youtu.be/…" without https too)
         hub = self.module("download")
         if not urls or hub is None:
             return []
