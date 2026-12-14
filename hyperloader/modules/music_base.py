@@ -75,6 +75,7 @@ class CollectionRun:
         self.module, self.col, self.folder, self.write_m3u = module, col, folder, write_m3u
         self.jobs: list[Job | None] = [None] * len(col.tracks)
         self.reported = False
+        self.started = time.time()  # files written since then belong to this run
 
     def replace(self, old: Job, new: Job) -> None:
         if old in self.jobs:
@@ -290,7 +291,9 @@ class MusicTrackJob(Job):
             self.fail("yt-dlp was not found (Settings › Updates).")
             return
         self.folder.mkdir(parents=True, exist_ok=True)
-        tag = re.sub(r"\W", "", self.meta.source_id or str(id(self)))[:24]
+        # own per task: the same song twice in a list (or two lists at once) must not share a temp file
+        tag = re.sub(r"\W", "", self.meta.source_id or "")[:24] + "-" + os.urandom(3).hex()
+        self._tag = tag
         fmt = self.opts.fmt
         sel = c.format_selector
         if fmt == "m4a" and c.source in ("ytmusic", "youtube"):
@@ -335,7 +338,18 @@ class MusicTrackJob(Job):
 
     def _cancel(self) -> None:
         if self.runner:
-            self.runner.kill()
+            self.runner.kill(then=self._delete_temp)  # the half file is locked until yt-dlp is gone
+
+    def _delete_temp(self) -> None:
+        """".hl-<tag>.webm.part" & co.: hidden-looking names aren't hidden on Windows, players would list them."""
+        tag = getattr(self, "_tag", "")
+        if not tag:
+            return
+        for p in self.folder.glob(f".hl-{tag}.*"):
+            try:
+                p.unlink()
+            except OSError:
+                pass
 
     def _on_line(self, line: str) -> None:
         if line.startswith("[HL:P]"):
@@ -401,6 +415,11 @@ class MusicTrackJob(Job):
         except Exception as e:  # noqa: BLE001
             self.log.write(f"Couldn't write tags: {e}")
         final = self.folder / (self.final_name() + tmp.suffix.lower())
+        n = 2
+        while final.exists() and final not in self.replaces and self._written_now(final):
+            # another song of this very run got the same name ("Artist - Title" twice): keep both
+            final = self.folder / f"{self.final_name()} ({n}){tmp.suffix.lower()}"
+            n += 1
         lrc = final.with_suffix(".lrc")
         if self.module.s("lyrics") == "lrc" and self.lyrics[1]:
             try:
@@ -408,6 +427,7 @@ class MusicTrackJob(Job):
                 self.log.write(f"Synced lyrics: {lrc}")
             except OSError as e:
                 self.log.write(f"Couldn't save the .lrc file: {e}")
+        os.replace(tmp, final)  # first: if this fails, the old version must still be there
         for old in self.replaces:
             if old.exists() and old.resolve() != final.resolve():
                 try:
@@ -415,8 +435,15 @@ class MusicTrackJob(Job):
                     self.log.write(f"Old version deleted: {old}")
                 except OSError:
                     pass
-        os.replace(tmp, final)
         return final
+
+    def _written_now(self, p: Path) -> bool:
+        """Written by this run (another song of the same list) – not a download from before."""
+        since = self.run.started if self.run is not None else (self.started_at or 0)
+        try:
+            return p.stat().st_mtime >= since - 2
+        except OSError:
+            return False
 
     def _done(self, final: Path) -> None:
         if self.state.finished:
