@@ -125,3 +125,20 @@ def test_unpin_and_pin_keep_the_other_rows(hl, editor):
     pump(400)
     assert _pinned_ids(hl) == before[1:] + before[:1]
     assert lst.height() == len(lst.rows) * 50
+
+
+def test_a_drag_whose_release_never_comes_is_put_down(hl, editor):
+    """A dialog popped up mid-drag or the page was left: the row doesn't stay lifted (and the page scrolling)."""
+    lst = editor.list
+    row = lst.rows[0]
+    start = row.mapTo(lst, row.rect().center())
+    for kind, at in ((QEvent.MouseButtonPress, start), (QEvent.MouseMove, start + QPoint(0, 30))):
+        p = QPointF(at - row.pos())
+        ev = QMouseEvent(kind, p, QPointF(lst.mapToGlobal(at)), Qt.LeftButton if kind != QEvent.MouseMove else Qt.NoButton,
+                         Qt.LeftButton, Qt.NoModifier)
+        QApplication.sendEvent(row, ev)
+    pump(50)
+    assert lst._drag is row
+    hl.go("converter")  # no release: the page is simply gone
+    pump(400)
+    assert lst._drag is None and not lst._scroll_timer.isActive()

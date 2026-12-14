@@ -49,3 +49,31 @@ def test_two_quick_starts_open_one_app():
         for p in procs:
             if p.poll() is None:
                 subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+
+
+def test_closing_window_frees_the_start_lock():
+    from hyperloader import app
+    assert app._claim_instance()
+    assert not app._claim_instance()  # a second start now waits for this one
+    app._release_instance()  # the window closed: a new start is a new app, even while this process ends
+    assert app._claim_instance()
+    app._release_instance()
+
+
+def test_read_only_logs_after_first_start_shows_a_message(tmp_path):
+    """Started once (folders exist), then the folder became read-only: the log file can't be opened in run()."""
+    home = tmp_path / "HyperLoader"
+    logs = home / "System" / "data" / "logs"
+    logs.mkdir(parents=True)
+    for d in ("cache",):
+        (home / "System" / "data" / d).mkdir()
+    (home / "System" / "bin").mkdir()
+    (home / "HyperLoader.exe").write_text("")
+    user = os.environ.get("USERNAME", "")
+    subprocess.run(["icacls", str(logs), "/deny", f"{user}:(AD,WD)"], capture_output=True, check=True)
+    try:
+        r = _start(home)
+    finally:
+        subprocess.run(["icacls", str(logs), "/remove:d", user], capture_output=True)
+    assert r.returncode == 1, r.stderr[-500:]
+    assert "BOX: HyperLoader can't write to its folder." in r.stdout

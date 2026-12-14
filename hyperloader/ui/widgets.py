@@ -404,16 +404,23 @@ class DropZone(QFrame):
 
     def _say(self, text: str, ms: int = 0) -> None:
         """A short note in the zone ("Reading folder …"); back to its own subtitle after ``ms``."""
+        if not hasattr(self, "_say_timer"):
+            self._say_timer = QTimer(self, singleShot=True, timeout=lambda: self._say(""))
+        self._say_timer.stop()  # a newer note wins over an older one's timeout
         self._sub.setText(text or self._sub_text)
         self._sub.setVisible(bool(text or self._sub_text))
         if ms:
-            QTimer.singleShot(ms, lambda: self._say(""))
+            self._say_timer.start(ms)
 
     def _dropped(self, files: list[Path]) -> None:
+        self._scans = max(0, getattr(self, "_scans", 0) - 1)
         if files:
-            self._say("")
+            if len(files) >= self.LIMIT:
+                self._say(f"First {self.LIMIT} files added", 4000)
+            elif not self._scans:
+                self._say("")
             self.files_dropped.emit(files)
-        else:
+        elif not self._scans:
             self._say(f"No {self.filter_name.lower().replace(' and ', ' or ')} files in there", 3000)
 
     def dragEnterEvent(self, e) -> None:  # noqa: N802
@@ -432,8 +439,10 @@ class DropZone(QFrame):
         paths = [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]
         if any(p.is_dir() for p in paths):  # may take a while: the window stays responsive meanwhile
             self._say("Reading folder …")
+            self._scans = getattr(self, "_scans", 0) + 1  # the note stays until the last folder is read
             run_in_thread(lambda: self.collect(paths), self._dropped, lambda _e: self._dropped([]))
         else:
+            self._scans = getattr(self, "_scans", 0) + 1
             self._dropped(self.collect(paths))
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802

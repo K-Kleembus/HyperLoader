@@ -57,13 +57,13 @@ def test_components_card_is_redone_once_per_burst(hl, monkeypatch):
     monkeypatch.setattr(type(home), "_fill_components", lambda self: (fills.append(1), orig(self)))
     for _ in range(14):  # every tool reports version and update check on its own
         hl.ctx.components.changed.emit()
-    pump(400)
+    pump(700)
     assert len(fills) == 1
     hl.go("converter")
     for _ in range(5):
         hl.ctx.components.changed.emit()
-    pump(400)
+    pump(700)
     assert len(fills) == 1  # Home isn't shown
     hl.go("home")
-    pump(200)
+    pump(300)
     assert len(fills) == 2

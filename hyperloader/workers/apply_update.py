@@ -33,6 +33,15 @@ WAIT_MS = 120_000                          # for the old app to exit
 TOOLS = ("yt-dlp", "ffmpeg", "ffprobe", "deno", "uv", "uvx")
 
 
+def _tool_file(x: str) -> bool:
+    """yt-dlp.exe, and what updates leave: deno.old.exe (ours), yt-dlp.exe.old (yt-dlp -U)."""
+    x = x.lower()
+    for tail in (".exe", ".old.exe", ".new.exe", ".exe.old", ".exe.new"):
+        if x.endswith(tail) and x[:-len(tail)] in TOOLS:
+            return True
+    return False
+
+
 def ours(name: str, p: str) -> bool:
     """Is <app folder>/<name> an old HyperLoader folder (1.1 layout)? Installed into a folder that had other things
     in it, someone else's bin/ or app/ must never be moved or deleted."""
@@ -44,34 +53,48 @@ def ours(name: str, p: str) -> bool:
                 os.path.isdir(os.path.join(p, "Lib", "site-packages", "PySide6"))
         if name == "bin":
             names = [x.lower() for x in os.listdir(p)]
-            return bool(names) and all(
-                x.endswith(".exe") and x[:-4].removesuffix(".old").removesuffix(".new") in TOOLS for x in names)
+            return bool(names) and all(_tool_file(x) for x in names)
     except OSError:
         return False
     return False
 
 
-def swap_in(s: str, d: str) -> None:
-    """Replace folder d by a copy of s so that a failure at any point leaves the old d working: copy next to it
-    first, then two renames (the old one is deleted last)."""
-    new, old = d + ".new", d + ".old"
-    for x in (new, old):
-        if os.path.isdir(x):
-            shutil.rmtree(x)
+def stage(s: str, d: str) -> None:
+    """Copy the new version next to the old one (d.new). The old d isn't touched; a failure here changes nothing."""
+    old, new = d + ".old", d + ".new"
+    if not os.path.isdir(d) and os.path.isdir(old):  # an earlier run stopped between its two renames
+        os.replace(old, d)
+    if os.path.isdir(new):
+        shutil.rmtree(new)
     try:
         shutil.copytree(s, new)
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
+
+
+def swap(d: str) -> None:
+    """d.new becomes d, the old d becomes d.old (deleted later). Undone if the second rename fails."""
+    old, new = d + ".old", d + ".new"
+    if os.path.isdir(old):
+        shutil.rmtree(old)
     if os.path.isdir(d):
         os.replace(d, old)
     try:
         os.replace(new, d)
     except BaseException:
-        if os.path.isdir(old):
+        if os.path.isdir(old) and not os.path.isdir(d):
             os.replace(old, d)
         raise
-    shutil.rmtree(old, ignore_errors=True)
+
+
+def unswap(d: str) -> None:
+    """Back to the old version of d (after another folder couldn't be swapped)."""
+    old, new = d + ".old", d + ".new"
+    if os.path.isdir(old):
+        if os.path.isdir(d):
+            os.replace(d, new)
+        os.replace(old, d)
 
 
 def main() -> None:
@@ -116,18 +139,61 @@ def main() -> None:
     if os.path.isdir(old) and not os.path.exists(new) and ours("bin", old):
         retry(f"moved bin to {SYSTEM}\\bin", lambda: os.replace(old, new))
 
-    # 2. the code
-    for name in CODE:
-        s, d = os.path.join(src_sys, name), os.path.join(dst_sys, name)
-        if not os.path.isdir(s):
-            continue
+    # 2. the code: runtime/ and app/ belong together (new app code on the old runtime may not even start), so both
+    #    are copied first, then swapped in by renames; if either can't be swapped, both stay old and nothing else
+    #    is touched
+    lock = os.path.join(dst_sys, "updating.lock")
 
-        def copy(s=s, d=d, name=name):
-            if name in REPLACE:
-                swap_in(s, d)
-            else:
-                shutil.copytree(s, d, dirs_exist_ok=True)
-        retry(f"replaced {SYSTEM}\\{name}", copy)
+    def touch() -> None:  # the launcher takes a lock older than 5 minutes for a crashed update
+        try:
+            os.utime(lock)
+        except OSError:
+            pass
+
+    def attempt(what: str, fn) -> bool:
+        for n in range(20):
+            touch()
+            try:
+                fn()
+                write(f"Update: {what}")
+                return True
+            except OSError as e:
+                if n == 19:
+                    write(f"Update: ERROR ({what}): {e}")
+                time.sleep(0.5)
+        return False
+
+    pairs = [(os.path.join(src_sys, name), os.path.join(dst_sys, name)) for name in REPLACE]
+    pairs = [(s, d) for s, d in pairs if os.path.isdir(s)]
+    for s, d in pairs:
+        if not attempt(f"copied new {os.path.basename(d)}", lambda s=s, d=d: stage(s, d)):
+            for _s, d2 in pairs:
+                shutil.rmtree(d2 + ".new", ignore_errors=True)
+            write("Update: aborted, nothing was changed")
+            unlock(dst)
+            return
+    swapped = []
+    for _s, d in pairs:
+        if not attempt(f"replaced {SYSTEM}\\{os.path.basename(d)}", lambda d=d: swap(d)):
+            for d2 in reversed(swapped):
+                try:
+                    unswap(d2)
+                except OSError as e:
+                    write(f"Update: ERROR (undo {os.path.basename(d2)}): {e}")
+            for _s2, d2 in pairs:
+                shutil.rmtree(d2 + ".new", ignore_errors=True)
+            write("Update: aborted, the old version stays (a file was in use)")
+            unlock(dst)
+            return
+        swapped.append(d)
+    for d in swapped:
+        shutil.rmtree(d + ".old", ignore_errors=True)  # a locked leftover is removed by the app on its next start
+    for name in CODE:
+        if name in REPLACE:
+            continue
+        s, d = os.path.join(src_sys, name), os.path.join(dst_sys, name)
+        if os.path.isdir(s):
+            retry(f"updated {SYSTEM}\\{name}", lambda s=s, d=d: shutil.copytree(s, d, dirs_exist_ok=True))
 
     # 3. files at the top
     def put(s: str, d: str) -> None:
