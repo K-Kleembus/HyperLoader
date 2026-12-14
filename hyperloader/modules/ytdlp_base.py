@@ -13,6 +13,7 @@ Options that make no sense for a site are listed in ``hidden_options``.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -207,9 +208,10 @@ class YtDlpJob(Job):
         self.runner = ProcessRunner(exe, args, cwd=self.out_dir,
                                     env={"DENO_DIR": str(CACHE_DIR / "deno")}, parent=self)
         self.log.write("Command: " + self.runner.command_line())
-        self.runner.line.connect(self._on_line)
-        self.runner.finished.connect(self._on_finished)
+        self.runner.line.connect(self.guarded(self._on_line))
+        self.runner.finished.connect(self.guarded(self._on_finished))
         self.out_dir.mkdir(parents=True, exist_ok=True)
+        self._root = Path(os.path.normpath(self.out_dir.absolute()))  # fixed for this run (see _ours)
         self.update(None, "Loading video info …")
         self.runner.start()
 
@@ -251,7 +253,13 @@ class YtDlpJob(Job):
         if "cookies are no longer valid" in line and hasattr(self.module, "cookies_rejected"):
             self.module.cookies_rejected()  # YouTube rotated or revoked the sign-in
         if line.startswith("[HL:T]"):
-            idx, total, fmt, pl_title, title = (line[6:].split("|", 4) + [""] * 5)[:5]
+            try:
+                info = json.loads(line[6:])
+            except ValueError:
+                return
+            idx, total, fmt = str(info.get("playlist_index") or ""), str(info.get("n_entries") or ""), \
+                str(info.get("format_id") or "")
+            pl_title, title = str(info.get("playlist_title") or ""), str(info.get("title") or "")
             self.item_idx = int(idx) if idx.isdigit() else 1
             self.item_total = int(total) if total.isdigit() else 1
             self.stream_idx, self.stream_total = 0, fmt.count("+") + 1
@@ -266,7 +274,9 @@ class YtDlpJob(Job):
         elif line.startswith("[HL:F]"):
             if self.opts.mode == "thumbnail":
                 return  # the video's path (never written); the pictures are collected below
-            p = Path(line[6:].strip())
+            p = self._ours(line[6:])
+            if p is None:
+                return
             if self.chapter_files:  # split: the parts are the result, the full file goes away
                 self.split_sources.append(p)
                 self.outputs += [c for c in self.chapter_files if c not in self.outputs]
@@ -274,20 +284,28 @@ class YtDlpJob(Job):
             elif p not in self.outputs:
                 self.outputs.append(p)
         elif line.startswith("[SplitChapters] Chapter") and "Destination:" in line:
-            self.chapter_files.append(Path(line.split("Destination:", 1)[1].strip()))
+            p = self._ours(line.split("Destination:", 1)[1])
+            if p is not None:
+                self.chapter_files.append(p)
             self.update(None, f"Splitting chapters … {len(self.chapter_files)}" + self._item_suffix())
         elif line.startswith("[info] Writing video subtitles to:"):
-            self.sub_files.append(Path(line.split(":", 1)[1].strip()))
+            p = self._ours(line.split(":", 1)[1])
+            if p is not None:
+                self.sub_files.append(p)
             self.update(None, "Downloading subtitles …" + self._item_suffix())
         elif line.startswith("[info] Writing video thumbnail") and " to: " in line:
-            self.thumb_files.append(Path(line.split(" to: ", 1)[1].strip()))
+            p = self._ours(line.split(" to: ", 1)[1])
+            if p is not None:
+                self.thumb_files.append(p)
             self.update(self._overall(100), ("Saving thumbnail …" if self.module.supports_video else "Saving cover …")
                         + self._item_suffix())
         elif line.startswith("[SubtitlesConvertor]"):
             self.update(None, "Converting subtitles …" + self._item_suffix())
         elif line.startswith("[download] Destination:"):
             self.stream_idx += 1
-            self.streams.append(Path(line.split("Destination:", 1)[1].strip()))
+            p = self._ours(line.split("Destination:", 1)[1])
+            if p is not None:
+                self.streams.append(p)
         elif "has already been downloaded" in line:
             self.update(self._overall(100), "Already exists")
         elif line.startswith("ERROR:"):
@@ -307,6 +325,21 @@ class YtDlpJob(Job):
                     if text:
                         self.update(None, text + self._item_suffix())
                     break
+
+    def _ours(self, raw: str) -> Path | None:
+        """A path from yt-dlp's output, accepted only inside this job's folder: these paths get deleted,
+        converted and opened, so nothing may point them elsewhere. Checked as text – touching a network path
+        to resolve it would already connect to it."""
+        p = Path(raw.strip())
+        if not raw.strip():
+            return None
+        p = Path(os.path.normpath(p if p.is_absolute() else self._root / p))
+        try:
+            p.relative_to(self._root)
+        except ValueError:
+            self.log.write(f"Ignored, not in the target folder: {p}")
+            return None
+        return p
 
     def _item_suffix(self) -> str:
         return f"  ({self.item_idx}/{self.item_total})" if self.item_total > 1 else ""
@@ -349,7 +382,7 @@ class YtDlpJob(Job):
             files = [o for o in self.outputs if o.exists()]
             if self.opts.normalize and self.opts.mode == "audio" and ff and files:
                 self.update(None, "Normalizing volume …")
-                run_in_thread(lambda: self._normalize(ff, files), lambda _: self._complete(),
+                run_in_thread(lambda: self._normalize(ff, files), self.guarded(lambda _: self._complete()),
                               lambda e: self.fail(f"Couldn't normalize the volume: {e}"))
                 return
             self._complete()
@@ -538,7 +571,8 @@ class YtDlpModule(ToolModule):
         a = ["--ignore-config", "--newline", "--no-colors", "--encoding", "utf-8",
              "--no-quiet", "--progress", "--no-simulate",
              "--cache-dir", str(CACHE_DIR / "yt-dlp"),
-             "--print", "before_dl:[HL:T]%(playlist_index|)s|%(n_entries|)s|%(format_id|)s|%(playlist_title|)s|%(title)s",
+             # JSON (j): a title is text from the site – escaped, a line break in it can't forge our own lines
+             "--print", "before_dl:[HL:T]%(.{playlist_index,n_entries,format_id,playlist_title,title})j",
              "--print", "after_move:[HL:F]%(filepath)s",
              "--progress-template", "download:[HL:P]%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
              "-P", str(out_dir), "-o", template,

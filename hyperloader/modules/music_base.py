@@ -185,7 +185,7 @@ class MusicTrackJob(Job):
     # ---------------------------------------------------------------- phase 1: find + infos (thread)
     def _start(self) -> None:
         self.update(None, "Reading song info …")
-        run_in_thread(self._prepare, self._prepared, self.fail_error)
+        run_in_thread(self._prepare, self.guarded(self._prepared), self.fail_error)
 
     def _prepare(self) -> str:
         m, log = self.meta, self.log.write
@@ -326,8 +326,8 @@ class MusicTrackJob(Job):
         self.log.write(f"Chosen: {c.title} | {', '.join(c.artists)} | {c.duration:.0f} s | match {c.score:.0%} | {c.url}")
         self.runner = ProcessRunner(exe, args, cwd=self.folder, env={"DENO_DIR": str(CACHE_DIR / "deno")}, parent=self)
         self.log.write("Command: " + self.runner.command_line())
-        self.runner.line.connect(self._on_line)
-        self.runner.finished.connect(self._on_finished)
+        self.runner.line.connect(self.guarded(self._on_line))
+        self.runner.finished.connect(self.guarded(self._on_finished))
         self._tmp = None
         self.last_error = ""
         self.update(0, f"Downloading from {c.source_label} …")
@@ -359,7 +359,11 @@ class MusicTrackJob(Job):
                 kb = ""
             self.got_format = " ".join(x for x in (codec, kb) if x)
         elif line.startswith("[HL:F]"):
-            self._tmp = Path(line[6:].strip())
+            p = Path(line[6:].strip())
+            # only our own temp file (".hl-<tag>.<ext>" in the folder): it gets moved, nothing else may be
+            same = os.path.normcase(os.path.normpath(p.parent)) == os.path.normcase(os.path.normpath(self.folder))
+            if same and p.name.startswith(".hl-"):
+                self._tmp = p
         elif line.startswith("[ExtractAudio]"):
             self.update(92, "Preparing audio file …")
         elif line.startswith("ERROR:"):
@@ -381,7 +385,7 @@ class MusicTrackJob(Job):
             return
         self._ffmpeg = self.module.ctx.components.get("ffmpeg").locate() if self.module.s("normalize") else None
         self.update(95, "Normalizing volume …" if self._ffmpeg else "Writing cover & tags …")
-        run_in_thread(self._finish_file, self._done, lambda e: self.fail_error(e, "Couldn't finish the file"))
+        run_in_thread(self._finish_file, self.guarded(self._done), lambda e: self.fail_error(e, "Couldn't finish the file"))
 
     # ---------------------------------------------------------------- phase 3: tags + final name (thread)
     def _finish_file(self) -> Path:
