@@ -646,7 +646,8 @@ class DownloaderView(QObject):
         return output_root()  # no link yet: the folder every site saves into
 
     def _sync_target(self) -> None:
-        self.target.setText(self._target_dir().name)
+        self.target.setText("Folder")  # "Spotify" next to the options read like a link, "Other sites Video" like a bug
+        self.target.setToolTip(f"Open output folder\n{self._target_dir()}")
 
     def _open_target(self) -> None:
         d = self._target_dir()
