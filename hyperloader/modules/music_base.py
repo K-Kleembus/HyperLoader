@@ -30,6 +30,7 @@ from ..core import errors, loudness, sync
 from ..core.components import ytdlp_speed_args
 from ..core import theme as T
 from ..core.jobs import Job, JobState, ThreadJob
+from ..core.links import find_links
 from ..core.module import ToolModule
 from ..core.paths import CACHE_DIR, output_root
 from ..core.process import ProcessRunner
@@ -649,9 +650,11 @@ class VersionDialog(QDialog):
     def _accept(self) -> None:
         url = self.custom.text().strip()
         if url:
-            if not re.match(r"https?://", url):
-                QMessageBox.warning(self, "Invalid link", "Please paste a complete link (https://…).")
+            found = find_links(url)  # "youtu.be/…" without https:// counts, like everywhere else
+            if not found:
+                QMessageBox.warning(self, "Invalid link", "Paste a link like youtube.com/watch?v=…")
                 return
+            url = found[0]
             self.result_cand = Candidate("custom", url, url, [], "", 0, quality_label="as source", score=1.0)
         else:
             it = self.tree.currentItem()

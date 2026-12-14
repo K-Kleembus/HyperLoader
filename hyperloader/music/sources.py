@@ -324,6 +324,7 @@ def find(meta: TrackMeta, ytdlp: Path | None, cfg: SearchSettings, log_fn=lambda
     q = queries[0]
     cands: list[Candidate] = []
     seen: set[str] = set(skip or ())
+    errs: list[Exception] = []
 
     def add(found: list[Candidate], label: str) -> None:
         found = [c for c in found if c.url not in seen]
@@ -345,11 +346,13 @@ def find(meta: TrackMeta, ytdlp: Path | None, cfg: SearchSettings, log_fn=lambda
             try:
                 add(search_ytmusic(qq, "songs", premium=cfg.premium), f"YouTube Music “{qq}”")
             except Exception as e:  # noqa: BLE001
+                errs.append(e)
                 log_fn(f"YouTube Music search failed: {e}")
     if cfg.youtube_videos and not has_good() and not cancelled():
         try:
             add(search_ytmusic(q, "videos", premium=cfg.premium), "YouTube (Videos)")
         except Exception as e:  # noqa: BLE001
+            errs.append(e)
             log_fn(f"YouTube search failed: {e}")
     if ytdlp and not cancelled() and (cfg.soundcloud == "always" or (cfg.soundcloud == "fallback" and not has_good())):
         sc = search_soundcloud(ytdlp, q)
@@ -362,6 +365,8 @@ def find(meta: TrackMeta, ytdlp: Path | None, cfg: SearchSettings, log_fn=lambda
                 c.score = 0.0
             else:
                 log_fn(f"SoundCloud formats: {c.title} -> {c.quality_label}")
+    if not cands and errs:  # nothing found because nothing could be asked (offline): say that, not "no match"
+        raise errs[-1]
     return rank(cands)
 
 

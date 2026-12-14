@@ -71,3 +71,28 @@ def test_cancel_removes_the_temp_files(hl, tmp_path):
     other.write_bytes(b"x")
     j._delete_temp()
     assert [p.name for p in tmp_path.iterdir()] == [other.name]
+
+
+def test_offline_search_says_network_not_no_match(monkeypatch):
+    import urllib.error
+    from hyperloader.core import errors
+    from hyperloader.music import sources
+    from hyperloader.music.model import TrackMeta
+
+    def offline(*_a, **_k):
+        raise urllib.error.URLError("[Errno 11001] getaddrinfo failed")
+    monkeypatch.setattr(sources, "search_ytmusic", offline)
+    cfg = sources.SearchSettings(soundcloud="off")
+    try:
+        sources.find(TrackMeta("Song", ["Artist"], 200), None, cfg)
+    except Exception as e:  # noqa: BLE001
+        assert errors.friendly(e).startswith("Network error")
+    else:
+        raise AssertionError("an offline search must not look like 'no matching version'")
+
+
+def test_search_that_ran_but_found_nothing_is_still_no_match(monkeypatch):
+    from hyperloader.music import sources
+    from hyperloader.music.model import TrackMeta
+    monkeypatch.setattr(sources, "search_ytmusic", lambda *_a, **_k: [])
+    assert sources.find(TrackMeta("Song", ["Artist"], 200), None, sources.SearchSettings(soundcloud="off")) == []
