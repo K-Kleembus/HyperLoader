@@ -7,6 +7,7 @@ just a new ``Component`` subclass.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -281,6 +282,10 @@ class AppComponent(Component):
         net.download(asset["url"], zpath,
                      lambda p, t: job.update_from_thread(p, f"Downloading update … {t}"),
                      lambda: job.cancel_requested, token=token)
+        want = self._expected_sha(data, asset, token)
+        if want and sha256_of(zpath) != want:  # damaged on the way (or swapped): never install it
+            zpath.unlink(missing_ok=True)
+            raise RuntimeError("The update file arrived damaged. Try again.")
         job.update_from_thread(None, "Extracting …")
         extract = CACHE_DIR / "update" / "extracted"
         shutil.rmtree(extract, ignore_errors=True)
@@ -295,6 +300,29 @@ class AppComponent(Component):
                 tool.unlink()
         prepare_restart_update(root, (data.get("tag_name") or "").lstrip("v"))
         return "Restart required"
+
+
+    @staticmethod
+    def _expected_sha(data: dict, asset: dict, token: str | None) -> str | None:
+        """The zip's SHA-256 as published: GitHub's own digest of the asset, else the .sha256 file next to it."""
+        digest = str(asset.get("digest") or "")
+        if digest.lower().startswith("sha256:"):
+            return digest.split(":", 1)[1].strip().lower()
+        side = next((a for a in data.get("assets", []) if a.get("name", "").lower() == asset["name"].lower() + ".sha256"),
+                    None)
+        if not side:
+            return None  # older releases: nothing to compare with
+        f = net.download(side["url"], CACHE_DIR / "update" / side["name"], token=token)
+        word = (f.read_text(encoding="utf-8", errors="replace").split() or [""])[0].lower()
+        return word if re.fullmatch(r"[0-9a-f]{64}", word) else None
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 _pending_update: Path | None = None

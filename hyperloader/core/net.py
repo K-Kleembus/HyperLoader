@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -62,7 +63,7 @@ def download(url: str, dest: Path, progress: Callable[[float | None, str], None]
     opener = urllib.request.build_opener(_DropAuthOnRedirect())
     with opener.open(req, timeout=30) as r, open(tmp, "wb") as fh:
         total = int(r.headers.get("Content-Length") or 0)
-        done = 0
+        done, shown = 0, 0.0
         while True:
             if cancelled and cancelled():
                 raise RuntimeError("Canceled")
@@ -71,9 +72,14 @@ def download(url: str, dest: Path, progress: Callable[[float | None, str], None]
                 break
             fh.write(chunk)
             done += len(chunk)
-            if progress:
+            now = time.monotonic()
+            if progress and (now - shown >= 0.2 or done == total):  # 5 per second, not one per 64 KB
+                shown = now
                 pct = done * 100 / total if total else None
                 progress(pct, f"{done / 1e6:.1f} / {total / 1e6:.1f} MB" if total else f"{done / 1e6:.1f} MB")
+    if total and done != total:  # connection dropped mid-way: a cut-off file must never count as downloaded
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"Download incomplete ({done / 1e6:.1f} of {total / 1e6:.1f} MB). Try again.")
     tmp.replace(dest)
     return dest
 
