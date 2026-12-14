@@ -608,7 +608,8 @@ class VersionDialog(QDialog):
 
         def failed(e: Exception) -> None:
             if not self._closed:
-                self.status.setText(f"Search failed: {e}. Paste your own link below.")
+                job.log.write(f"Version search failed: {e}")
+                self.status.setText(f"Search failed. {errors.friendly(e)} Or paste your own link below.")
 
         run_in_thread(lambda: find(job.meta, ytdlp, job.opts.search, job.log.write, lambda: self._closed),
                       done, failed)

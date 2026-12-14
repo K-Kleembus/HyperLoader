@@ -1,3 +1,4 @@
+import logging
 import sys
 from datetime import date
 from pathlib import Path
@@ -5,12 +6,15 @@ from pathlib import Path
 from PySide6.QtCore import QProcess
 from PySide6.QtWidgets import QWidget
 
+from ..core import errors
 from ..core import theme as T
 from ..core.paths import DATA_DIR
 from ..core.settings import Field
 from ..core.theme import ACCENT_RED
 from ..ui.widgets import Card, button, hbox, label, vbox
 from .ytdlp_base import YtDlpModule
+
+log = logging.getLogger("hyperloader.youtube")
 
 SIGNIN_SCRIPT = Path(__file__).resolve().parent.parent / "workers" / "youtube_signin.py"
 
@@ -88,8 +92,9 @@ class YouTubeModule(YtDlpModule):
             s.set("youtube.signin_expired", False)
             self.ctx.notify.emit("Signed in to YouTube", "Age-restricted videos and Premium audio work now.", "success")
         elif code == 2 or (code != 1 and err):
-            self.ctx.notify.emit("Couldn't sign in", err[-1] if err else "The sign-in window closed unexpectedly.",
-                                 "error")
+            log.warning("YouTube sign-in failed: %s", "\n".join(err))
+            self.ctx.notify.emit("Couldn't sign in",
+                                 errors.friendly(err[-1]) if err else "The sign-in window closed unexpectedly.", "error")
         out.unlink(missing_ok=True)
         s.changed.emit("youtube.signin_state", "done")
 

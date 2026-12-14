@@ -187,7 +187,8 @@ class TranscribeJob(Job):
         try:
             data = json.loads(self.seg_file.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            self.fail(f"No result from the AI engine ({e})")
+            self.log.write(f"Result file unreadable: {e}")
+            self.fail("The AI engine gave no result. Try again.")
             return
         cues = build_cues(data["segments"])
         if not cues:

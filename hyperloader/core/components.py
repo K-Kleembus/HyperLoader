@@ -18,7 +18,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 
 from ..version import APP_NAME, UPDATE_REPO, VERSION
-from . import net
+from . import errors, net
 from .paths import APP_DIR, BIN_DIR, CACHE_DIR, FROZEN, LOG_DIR, SYSTEM_DIR, YTDLP_PLUGINS_DIR
 from .process import run_capture, run_streaming
 from .settings import Field, settings
@@ -97,7 +97,8 @@ class Component(QObject):
                 try:
                     latest = self.fetch_latest()
                 except Exception as e:  # noqa: BLE001
-                    err = f"Update check failed: {e}"
+                    log.warning("update check of %s failed: %s", self.id, e)
+                    err = f"Update check failed. {errors.friendly(e)}"
             return installed, latest, err
 
         def finish(res):
@@ -112,7 +113,8 @@ class Component(QObject):
 
         def fail(e):
             self.checking = False
-            self.error = str(e)
+            log.warning("status check of %s failed: %s", self.id, e)
+            self.error = errors.friendly(e)
             self.status_changed.emit()
 
         run_in_thread(work, finish, fail)

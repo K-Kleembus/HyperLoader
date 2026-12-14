@@ -65,7 +65,6 @@ def test_cancel_cleanup_keeps_files_from_before(hl, tmp_path):
 
 def test_same_link_twice_is_queued_once(hl):
     from conftest import pump
-    from hyperloader.core.jobs import JobState
     dl = hl.module("download")
     hl.go("download")
     view = dl.view

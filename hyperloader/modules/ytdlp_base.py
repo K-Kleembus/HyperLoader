@@ -392,7 +392,7 @@ class YtDlpJob(Job):
             if self.opts.normalize and self.opts.mode == "audio" and ff and files:
                 self.update(None, "Normalizing volume …")
                 run_in_thread(lambda: self._normalize(ff, files), self.guarded(lambda _: self._complete()),
-                              lambda e: self.fail(f"Couldn't normalize the volume: {e}"))
+                              lambda e: self.fail_error(e, "Couldn't normalize the volume"))
                 return
             self._complete()
             return
