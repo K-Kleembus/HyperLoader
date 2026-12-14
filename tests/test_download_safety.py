@@ -168,3 +168,41 @@ def test_kill_ends_the_whole_process_tree(hl):
     r.kill(then=lambda: gone.append(True))
     assert pump_until(lambda: gone, 10)
     assert pings() == before  # the child is gone too, not orphaned
+
+
+def test_timed_out_tool_does_not_leave_children_or_hang():
+    import subprocess
+    import time
+    from hyperloader.core.paths import SYSTEM32
+    from hyperloader.core.process import run_capture
+
+    def pings() -> int:
+        out = subprocess.run([str(SYSTEM32 / "tasklist.exe"), "/FI", "IMAGENAME eq PING.EXE", "/NH"],
+                             capture_output=True, text=True).stdout
+        return out.upper().count("PING.EXE")
+    before = pings()
+    t = time.monotonic()
+    # a child (ping) keeps the output pipe open after its parent (cmd) is killed: the wait used to hang here
+    code, out = run_capture([SYSTEM32 / "cmd.exe", "/c", SYSTEM32 / "PING.EXE", "-n", "30", "127.0.0.1"], timeout=1)
+    assert (code, out) == (-1, "Timed out")
+    assert time.monotonic() - t < 15
+    assert pings() == before
+
+
+def test_cancel_stops_a_silent_tool():
+    import subprocess
+    import time
+    from hyperloader.core.paths import SYSTEM32
+    from hyperloader.core.process import run_streaming
+
+    def pings() -> int:
+        out = subprocess.run([str(SYSTEM32 / "tasklist.exe"), "/FI", "IMAGENAME eq PING.EXE", "/NH"],
+                             capture_output=True, text=True).stdout
+        return out.upper().count("PING.EXE")
+    before = pings()
+    t = time.monotonic()
+    # prints nothing for 30 s (like uv resolving packages): a cancel must still end it
+    code = run_streaming([SYSTEM32 / "cmd.exe", "/c", f"{SYSTEM32 / 'PING.EXE'} -n 30 127.0.0.1 >NUL"], lambda _l: None,
+                         should_cancel=lambda: time.monotonic() - t > 1)
+    assert code == -1 and time.monotonic() - t < 10
+    assert pings() == before

@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Sequence
 
@@ -138,17 +139,32 @@ class ProcessRunner(QObject):
 
 def run_capture(args: Sequence[str | Path], timeout: float = 60, env: dict[str, str] | None = None,
                 cwd: str | Path | None = None) -> tuple[int, str]:
-    """Blocking run (use from worker threads only). Returns (exit_code, combined_output)."""
+    """Blocking run (use from worker threads only). Returns (exit_code, combined_output).
+
+    On timeout the whole process tree goes: subprocess.run would kill only the direct child, and a grandchild
+    still holding the output pipe (yt-dlp's ffmpeg, uv's python) kept running and made the wait hang for good."""
     try:
-        r = subprocess.run([str(a) for a in args], capture_output=True, timeout=timeout,
-                           creationflags=CREATE_NO_WINDOW, cwd=cwd,
-                           env={**os.environ, **UTF8_ENV, **(env or {})})
-        out = (r.stdout or b"").decode("utf-8", "replace") + (r.stderr or b"").decode("utf-8", "replace")
-        return r.returncode, out.strip()
+        proc = subprocess.Popen([str(a) for a in args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                creationflags=CREATE_NO_WINDOW, cwd=cwd,
+                                env={**os.environ, **UTF8_ENV, **(env or {})})
     except FileNotFoundError:
         return -1, f"not found: {args[0]}"
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        _kill_tree(proc.pid)
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
         return -1, "Timed out"
+    out = (stdout or b"").decode("utf-8", "replace") + (stderr or b"").decode("utf-8", "replace")
+    return proc.returncode, out.strip()
+
+
+def _kill_tree(pid: int) -> None:
+    subprocess.run([str(SYSTEM32 / "taskkill.exe"), "/PID", str(pid), "/T", "/F"], capture_output=True,
+                   creationflags=CREATE_NO_WINDOW)
 
 
 def run_streaming(args: Sequence[str | Path], on_line, env: dict[str, str] | None = None,
@@ -158,11 +174,19 @@ def run_streaming(args: Sequence[str | Path], on_line, env: dict[str, str] | Non
                             creationflags=CREATE_NO_WINDOW, cwd=cwd,
                             env={**os.environ, **UTF8_ENV, **(env or {})})
     assert proc.stdout is not None
+    canceled = threading.Event()
+    if should_cancel:  # also while the tool prints nothing (uv resolving, a big download): checked 4x a second
+        def watch() -> None:
+            while proc.poll() is None:
+                if should_cancel():
+                    canceled.set()
+                    _kill_tree(proc.pid)
+                    return
+                time.sleep(0.25)
+        threading.Thread(target=watch, name="cancel-watch", daemon=True).start()
     for raw in iter(proc.stdout.readline, b""):
+        if canceled.is_set():
+            break
         on_line(ANSI_RE.sub("", raw.decode("utf-8", "replace")).rstrip())
-        if should_cancel and should_cancel():
-            subprocess.run([str(SYSTEM32 / "taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
-                           creationflags=CREATE_NO_WINDOW)
-            proc.wait()
-            return -1
-    return proc.wait()
+    code = proc.wait()
+    return -1 if canceled.is_set() else code
