@@ -337,7 +337,8 @@ class TranscribeModule(ToolModule):
             self.target.setEnabled(False)
         else:
             d = self.ctx.settings.get_path("transcribe.output_dir")
-            self.target.setText(d.name if d else "")
+            self.target.setText("Folder")
+            self.target.setToolTip(f"Open output folder\n{d}" if d else "Open output folder")
             self.target.setEnabled(True)
 
     def _open_target(self) -> None:

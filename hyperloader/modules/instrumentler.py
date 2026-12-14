@@ -399,7 +399,8 @@ class InstrumentlerModule(ToolModule):
 
     def _update_target(self) -> None:
         d = self.ctx.settings.get_path("instrumentler.output_dir")
-        self.target.setText(d.name if d else "")
+        self.target.setText("Folder")
+        self.target.setToolTip(f"Open output folder\n{d}" if d else "Open output folder")
 
     def current_options(self) -> SepOptions:
         if self._page is None:
