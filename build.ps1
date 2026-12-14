@@ -118,6 +118,9 @@ if (-not (Test-Path $setup) -or -not (Test-Path $setupStampFile) -or (Get-Conten
     if ($LASTEXITCODE -ne 0) { throw 'Setup build failed' }
     Set-Content -Path $setupStampFile -Value $setupStamp -Encoding ASCII
 }
+# the same file is the uninstaller: shipped in System\app so every update brings the newest (the app's own
+# Uninstall button runs it, and the app copies it over the installer's System\Uninstall.exe)
+Copy-Item $setup "$sys\app\Uninstall.exe" -Force
 
 # ---- 6. tools + docs -----------------------------------------------------------------------------
 foreach ($t in 'yt-dlp.exe', 'ffmpeg.exe', 'deno.exe', 'uv.exe') {

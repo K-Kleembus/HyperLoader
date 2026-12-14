@@ -454,7 +454,7 @@ class YtDlpJob(Job):
                 return
             self.succeed(f"{n} new · saved to {self.out_dir.name}")
             return
-        self.succeed(f"Saved to {self.out_dir.name}" + (f" ({n} files)" if n > 1 else ""))
+        self.succeed("Saved" + (f" ({n} files)" if n > 1 else ""))
 
     def _finish_subtitles(self) -> None:
         """yt-dlp wrote 'name.hl-part.<lang>.srt': clean it and save it as 'name.<lang>.<format>'."""
@@ -477,7 +477,7 @@ class YtDlpJob(Job):
             lang = language_name(base_lang(self.opts.sub_lang)) if self.opts.sub_lang else ""
             self.fail(f"No {lang} subtitles for this video." if lang else "This video has no subtitles.")
             return
-        self.succeed(f"Saved to {self.out_dir.name}" + (f" ({n} files)" if n > 1 else ""))
+        self.succeed("Saved" + (f" ({n} files)" if n > 1 else ""))
 
 
     def _finish_thumbnails(self) -> None:
@@ -491,7 +491,7 @@ class YtDlpJob(Job):
         if not n:
             self.fail("This video has no thumbnail." if self.module.supports_video else "This link has no cover.")
             return
-        self.succeed(f"Saved to {self.out_dir.name}" + (f" ({n} files)" if n > 1 else ""))
+        self.succeed("Saved" + (f" ({n} files)" if n > 1 else ""))
 
 
 def _plain(o: DownloadOptions) -> DownloadOptions:

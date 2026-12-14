@@ -169,6 +169,23 @@ def update_uninstall_entry(version: str) -> None:
     except OSError:
         pass
 
+# shipped with every release in System\app (build.ps1), so updates bring the newest; missing in development
+UNINSTALLER = SYSTEM_DIR / "app" / "Uninstall.exe"
+
+
+def refresh_uninstaller() -> None:
+    """Settings › Apps runs System/Uninstall.exe, which the installer copied there once: keep it as new as the
+    app's own (older ones deleted everything in the folder except Output)."""
+    if not INSTALLED or not UNINSTALLER.is_file():
+        return
+    dst = SYSTEM_DIR / "Uninstall.exe"
+    try:
+        if not dst.is_file() or dst.read_bytes() != UNINSTALLER.read_bytes():
+            shutil.copyfile(UNINSTALLER, dst)
+    except OSError:
+        pass
+
+
 for _d in (DATA_DIR, LOG_DIR, CACHE_DIR, BIN_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 

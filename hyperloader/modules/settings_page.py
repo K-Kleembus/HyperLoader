@@ -2,6 +2,8 @@
 "More tools") – forms are generated from the modules' fields."""
 from __future__ import annotations
 
+import subprocess
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
@@ -12,9 +14,12 @@ from PySide6.QtWidgets import (
 from ..core import integration, sync, tabs
 from ..core import theme as T
 from ..core.components import AppComponent
+from ..core.errors import friendly
 from ..core.icons import icon
 from ..core.module import ToolModule
-from ..core.paths import APP_DIR, DATA_DIR, DEFAULT_OUTPUT_DIR, LOG_DIR, OUTPUT_KEY, open_in_explorer
+from ..core.paths import (
+    APP_DIR, DATA_DIR, DEFAULT_OUTPUT_DIR, LOG_DIR, OUTPUT_KEY, UNINSTALLER, open_in_explorer, output_root,
+)
 from ..core.settings import Field
 from ..core.theme import ACCENT_BLUE
 from ..ui.component_progress import ComponentProgress
@@ -655,10 +660,33 @@ class SettingsModule(ToolModule):
             label("Downloads from 1000+ sites, plus AI tools for audio and video.", "muted", wrap=True),
             label("Uses: yt-dlp · FFmpeg · Deno · uv · audio-separator · PyTorch · Qt (PySide6)", "faint", wrap=True),
         )
+        items = [body]
+        if UNINSTALLER.is_file():  # release builds only (installed or portable)
+            row = hbox(vbox(label("Uninstall", "h3"),
+                            label("Removes HyperLoader from this computer. Your downloads stay.", "muted"),
+                            spacing=4),
+                       "stretch", button("Uninstall", "delete", "danger", on_click=self._uninstall), spacing=12)
+            row.setAlignment(Qt.AlignVCenter)
+            items.append(Card(padding=20, spacing=10).add(row))
         host = QWidget()
         host.setObjectName("Transparent")
-        host.setLayout(vbox(body, "stretch"))
+        host.setLayout(vbox(*items, "stretch"))
         return self._wrap("About", host)
+
+    def _uninstall(self) -> None:
+        busy = self.ctx.busy()
+        text = (f"{busy} task{'' if busy == 1 else 's'} still running. {'It' if busy == 1 else 'They'}'ll be canceled.\n\n"
+                if busy else "") + f"HyperLoader closes and is removed. Your downloads stay in {output_root()}."
+        if not confirm(self.page(), "Uninstall HyperLoader?", text, "Uninstall", "Cancel"):
+            return
+        try:  # waits for this app to close, then removes only HyperLoader's own files
+            subprocess.Popen([str(UNINSTALLER), "/uninstall", str(APP_DIR), "/confirmed"], close_fds=True,
+                             creationflags=0x00000008 | 0x00000200)  # detached: it outlives this app
+        except OSError as e:
+            self.ctx.notify.emit("Couldn't start the uninstaller", friendly(e), "error")
+            return
+        self.ctx.uninstalling = True
+        self.ctx.window.close()
 
 
 def hbox_widget(*items) -> QWidget:

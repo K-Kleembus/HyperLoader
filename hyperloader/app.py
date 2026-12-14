@@ -19,7 +19,7 @@ from .core.context import AppContext
 from .core.icons import app_icon, icon
 from .core.logs import cleanup_old_logs, setup_logging
 from .core.paths import (
-    APP_DIR, INSTALLED, MIGRATION_LOG, OLD_INSTALLED_OUTPUT, OUTPUT_KEY, output_root, update_uninstall_entry,
+    APP_DIR, INSTALLED, MIGRATION_LOG, OLD_INSTALLED_OUTPUT, OUTPUT_KEY, output_root, refresh_uninstaller, update_uninstall_entry,
 )
 from .core.settings import settings
 from .core.theme import TEXT_MUTED, theme
@@ -277,7 +277,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e) -> None:  # noqa: N802
         busy = self.ctx.busy()
-        if busy and settings.get("general.confirm_close"):
+        uninstalling = getattr(self.ctx, "uninstalling", False)  # asked already, see the About page
+        if busy and settings.get("general.confirm_close") and not uninstalling:
             if not confirm(self, "Quit?", f"{busy} task{'' if busy == 1 else 's'} still running. "
                            f"{'It' if busy == 1 else 'They'}'ll be canceled.", "Quit", "Keep running"):
                 e.ignore()
@@ -295,7 +296,8 @@ class MainWindow(QMainWindow):
         for srv in self.findChildren(QLocalServer):  # a start from now on opens a new window, not this closing one
             srv.close()
         _release_instance()
-        comp_mod.launch_pending_update()
+        if not uninstalling:
+            comp_mod.launch_pending_update()
         e.accept()
 
 
@@ -379,6 +381,7 @@ def _startup_checks(ctx: AppContext) -> None:
     def cleanup() -> None:  # file work only (thousands of logs, an applied update's old files): off the UI thread
         cleanup_old_logs(days)
         comp_mod.cleanup_old_update()
+        refresh_uninstaller()
 
     threading.Thread(target=cleanup, name="startup-cleanup", daemon=True).start()
     update_uninstall_entry(VERSION)

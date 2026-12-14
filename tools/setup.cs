@@ -2,7 +2,9 @@
 // Downloads the latest release zip from GitHub and installs it for the current user (no admin rights):
 //   %LOCALAPPDATA%\Programs\HyperLoader  +  Start menu entry  +  optional desktop shortcut  +  entry in
 //   Settings > Apps (uninstall). Running it again updates in place; settings, AI engines and models stay.
-// "HyperLoaderSetup.exe /uninstall" removes it again (the copy in System\Uninstall.exe is registered for that).
+// "HyperLoaderSetup.exe /uninstall [folder] [/confirmed] [/quiet]" removes it again (the copy in System\Uninstall.exe
+// is registered for that; every release also ships one in System\app, used by the app's own Uninstall button).
+// Only HyperLoader's own entries are deleted: other files in the folder and Output\ stay.
 // The setup always fetches the newest version, so this file only changes when this source changes.
 using System;
 using System.Collections.Generic;
@@ -41,7 +43,12 @@ static class Setup
         Application.SetCompatibleTextRenderingDefault(false);
         int i = Array.FindIndex(args, a => a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase));
         if (i >= 0)
-            return Uninstaller.Run(i + 1 < args.Length ? args[i + 1] : null);
+        {
+            string dir = i + 1 < args.Length && !args[i + 1].StartsWith("/") ? args[i + 1] : null;
+            bool confirmed = Array.Exists(args, a => a.Equals("/confirmed", StringComparison.OrdinalIgnoreCase));
+            bool quiet = Array.Exists(args, a => a.Equals("/quiet", StringComparison.OrdinalIgnoreCase));
+            return Uninstaller.Run(dir, confirmed, quiet);
+        }
         Application.Run(new SetupForm());
         return 0;
     }
@@ -280,6 +287,15 @@ class SetupForm : Form
         string dir;
         try { dir = Path.GetFullPath(pathBox.Text.Trim()); }
         catch (Exception) { ShowError("That folder path isn't valid."); return; }
+        // a typed folder with other things in it (like D:\Apps): HyperLoader gets its own folder inside, so an
+        // uninstall can never touch the rest
+        if (Directory.Exists(dir) && !File.Exists(Path.Combine(dir, "HyperLoader.exe"))
+            && Directory.GetFileSystemEntries(dir).Length > 0
+            && !Path.GetFileName(dir.TrimEnd('\\')).Equals("HyperLoader", StringComparison.OrdinalIgnoreCase))
+        {
+            dir = Path.Combine(dir, "HyperLoader");
+            pathBox.Text = dir;
+        }
         if (Setup.IsRunning(dir))
         {
             ShowError("HyperLoader is running. Close it, then click " + installBtn.Text + " again.");
@@ -499,7 +515,11 @@ class SetupForm : Form
 // ============================================================================================ uninstall
 static class Uninstaller
 {
-    public static int Run(string dirArg)
+    // what a release puts into the folder (plus what updates leave): nothing else is ever deleted
+    static readonly string[] Ours = { "HyperLoader.exe", "HyperLoader.exe.old", "HyperLoader.exe.new", "README.txt",
+                                      "LIESMICH.txt", "System" };
+
+    public static int Run(string dirArg, bool confirmed, bool quiet)
     {
         string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
         string dir = dirArg ?? (Registry.GetValue(@"HKEY_CURRENT_USER\" + Setup.UninstallKey, "InstallLocation", null) as string);
@@ -507,7 +527,8 @@ static class Uninstaller
         {
             // nothing (left) to remove: just clean up the entry
             RemoveEntries(dir);
-            MessageBox.Show("HyperLoader is not installed.", "HyperLoader", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (!quiet)
+                MessageBox.Show("HyperLoader is not installed.", "HyperLoader", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 0;
         }
         dir = Path.GetFullPath(dir);
@@ -516,14 +537,16 @@ static class Uninstaller
         {
             string tmp = Path.Combine(Path.GetTempPath(), "HyperLoader-Uninstall.exe");
             File.Copy(self, tmp, true);
-            Process.Start(tmp, "/uninstall \"" + dir + "\"");
+            Process.Start(tmp, "/uninstall \"" + dir + "\"" + (confirmed ? " /confirmed" : "") + (quiet ? " /quiet" : ""));
             return 0;
         }
         string downloads = Path.Combine(KnownDownloads(), "HyperLoader");
         string q = "Remove HyperLoader from this computer?\n\nYour downloaded files stay where they are" +
                    (Directory.Exists(downloads) ? " (" + downloads + ")." : ".");
-        if (MessageBox.Show(q, "Uninstall HyperLoader", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (!confirmed && MessageBox.Show(q, "Uninstall HyperLoader", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return 1;
+        // started by the app's own Uninstall button: it is closing right now
+        for (int n = 0; confirmed && n < 60 && Setup.IsRunning(dir); n++) Thread.Sleep(500);
         while (Setup.IsRunning(dir))
         {
             if (MessageBox.Show("HyperLoader is still running. Close it, then click Retry.", "Uninstall HyperLoader",
@@ -534,7 +557,8 @@ static class Uninstaller
         foreach (string entry in Directory.GetFileSystemEntries(dir))
         {
             string name = Path.GetFileName(entry);
-            if (name.Equals("Output", StringComparison.OrdinalIgnoreCase)) continue;  // files made with HyperLoader
+            // Output (files made with HyperLoader) and anything that isn't HyperLoader's stays
+            if (!Array.Exists(Ours, o => o.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
             try
             {
                 if (Directory.Exists(entry)) Directory.Delete(entry, true);
@@ -544,11 +568,14 @@ static class Uninstaller
         }
         try { if (Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir); } catch (Exception) { }
         RemoveEntries(dir);
+        string output = Path.Combine(dir, "Output");
+        string kept = Directory.Exists(output) ? "\n\nYour downloads stay in:\n" + output : "";
+        if (quiet) return failed.Count > 0 ? 2 : 0;
         if (failed.Count > 0)
-            MessageBox.Show("HyperLoader was removed, but some files are in use and stay in:\n" + dir,
+            MessageBox.Show("HyperLoader was removed, but some files are in use and stay in:\n" + dir + kept,
                             "Uninstall HyperLoader", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         else
-            MessageBox.Show("HyperLoader was removed.", "Uninstall HyperLoader", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("HyperLoader was removed." + kept, "Uninstall HyperLoader", MessageBoxButtons.OK, MessageBoxIcon.Information);
         return 0;
     }
 
@@ -556,7 +583,15 @@ static class Uninstaller
     {
         foreach (string link in new[] { Setup.StartMenuLink(), Setup.DesktopLink() })
             try { if (!string.IsNullOrEmpty(dir) && Setup.LinkPointsInto(link, dir)) File.Delete(link); } catch (Exception) { }
-        try { Registry.CurrentUser.DeleteSubKeyTree(Setup.UninstallKey, false); } catch (Exception) { }
+        // the entry in Settings > Apps only if it belongs to this folder (a portable copy must not remove the
+        // installed one's)
+        string known = Registry.GetValue(@"HKEY_CURRENT_USER\" + Setup.UninstallKey, "InstallLocation", null) as string;
+        bool same = false;
+        try { same = known != null && !string.IsNullOrEmpty(dir)
+                     && Path.GetFullPath(known).TrimEnd('\\').Equals(Path.GetFullPath(dir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase); }
+        catch (Exception) { }
+        if (known == null || same)
+            try { Registry.CurrentUser.DeleteSubKeyTree(Setup.UninstallKey, false); } catch (Exception) { }
     }
 
     static string KnownDownloads()

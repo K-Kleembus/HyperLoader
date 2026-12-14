@@ -583,7 +583,7 @@ class CoverJob(ThreadJob):
         if not self.outputs:
             raise RuntimeError("Couldn't load the cover. Check the connection and try again.")
         n = len(self.outputs)
-        return f"Saved to {self.folder.name}" + (f" ({n} files)" if n > 1 else "")
+        return "Saved" + (f" ({n} files)" if n > 1 else "")
 
 
 # ====================================================================== "choose another version"
