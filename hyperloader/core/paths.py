@@ -37,6 +37,30 @@ PERSONAL = ("data", "engines", "models")     # moved, never replaced
 CODE = ("runtime", "app", "bin")             # shipped with every release
 OBSOLETE = ("LIESMICH.txt",)                 # files older versions shipped
 MIGRATION_LOG: list[str] = []                # written to the app log once logging runs
+_BIN_TOOLS = ("yt-dlp", "ffmpeg", "ffprobe", "deno", "uv", "uvx")
+
+
+def _old_ours(name: str, p: Path) -> bool:
+    """Is APP_DIR/<name> really an old HyperLoader folder? Installed into a folder that had other things in it
+    (D:\\Apps with someone else's bin/ or data/), those must never be moved or deleted."""
+    try:
+        if name == "data":
+            return any((p / x).exists() for x in ("settings.json", "history.json", "logs"))
+        if name == "engines":
+            return any((p / x).is_dir() for x in ("ai-audio", "ai-speech"))
+        if name == "models":
+            return (p / "download_checks.json").exists() or (p / "whisper").is_dir() or any(p.glob("*.ckpt"))
+        if name == "app":
+            return (p / "hyperloader" / "__init__.py").is_file()
+        if name == "runtime":
+            return (p / "python.exe").is_file() and (p / "Lib" / "site-packages" / "PySide6").is_dir()
+        if name == "bin":  # only our tools (and their .old/.new leftovers from updates)
+            names = [x.name.lower() for x in p.iterdir()]
+            return bool(names) and all(
+                x.endswith(".exe") and x[:-4].removesuffix(".old").removesuffix(".new") in _BIN_TOOLS for x in names)
+    except OSError:
+        return False
+    return False
 
 
 def migrate_old_layout() -> None:
@@ -47,7 +71,7 @@ def migrate_old_layout() -> None:
         return
     for name in PERSONAL:
         old, new = APP_DIR / name, SYSTEM_DIR / name
-        if not old.is_dir() or new.exists():
+        if not old.is_dir() or new.exists() or not _old_ours(name, old):
             continue
         for attempt in range(30):  # right after an update the updater may still be exiting (it runs from data/)
             try:
@@ -60,7 +84,7 @@ def migrate_old_layout() -> None:
                 time.sleep(0.5)
     for name in CODE:
         old = APP_DIR / name
-        if old.is_dir():
+        if old.is_dir() and _old_ours(name, old):
             shutil.rmtree(old, ignore_errors=True)
             MIGRATION_LOG.append(f"removed old {name}")
     for name in OBSOLETE:
@@ -86,7 +110,7 @@ def write_atomic(path: Path, text: str) -> None:
 def _personal(name: str) -> Path:
     """System/<name>, unless an old top-level folder couldn't be moved yet - then keep using that one."""
     old = APP_DIR / name
-    if PORTABLE and old.is_dir() and not (SYSTEM_DIR / name).exists():
+    if PORTABLE and old.is_dir() and not (SYSTEM_DIR / name).exists() and _old_ours(name, old):
         return old
     return SYSTEM_DIR / name
 
