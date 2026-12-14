@@ -23,7 +23,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QHeaderView, QLineEdit, QMessageBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QDialog, QHeaderView, QLineEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..core import errors, loudness, sync
@@ -652,7 +652,8 @@ class VersionDialog(QDialog):
         if url:
             found = find_links(url)  # "youtu.be/…" without https:// counts, like everywhere else
             if not found:
-                QMessageBox.warning(self, "Invalid link", "Paste a link like youtube.com/watch?v=…")
+                self.status.setText("That's not a link. Paste one like youtube.com/watch?v=…")  # in place, no popup
+                self.custom.setFocus()
                 return
             url = found[0]
             self.result_cand = Candidate("custom", url, url, [], "", 0, quality_label="as source", score=1.0)

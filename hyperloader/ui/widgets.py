@@ -9,8 +9,8 @@ from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, Signal, QTimer, QPro
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QFileDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QSizePolicy, QStyle, QStyleOptionComboBox, QStylePainter, QToolButton, QVBoxLayout,
-    QWidget,
+    QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyleOptionComboBox, QStylePainter, QToolButton,
+    QVBoxLayout, QWidget,
 )
 
 from ..core import theme as T
@@ -705,3 +705,17 @@ class ToastHost:
                 y -= 10
             except RuntimeError:
                 pass
+
+
+def confirm_box(parent: QWidget | None, title: str, text: str, yes: str, no: str = "Cancel") -> QMessageBox:
+    """A question whose buttons say what they do ("Quit" / "Keep running") instead of Yes / No."""
+    box = QMessageBox(QMessageBox.Question, title, text, QMessageBox.NoButton, parent)
+    box.setDefaultButton(box.addButton(yes, QMessageBox.AcceptRole))
+    box.setEscapeButton(box.addButton(no, QMessageBox.RejectRole))
+    return box
+
+
+def confirm(parent: QWidget | None, title: str, text: str, yes: str, no: str = "Cancel") -> bool:
+    box = confirm_box(parent, title, text, yes, no)
+    box.exec()
+    return box.buttonRole(box.clickedButton()) == QMessageBox.AcceptRole

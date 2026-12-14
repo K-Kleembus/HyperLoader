@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
+    QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
     QSpinBox, QStackedWidget, QWidget,
 )
 
@@ -21,8 +21,8 @@ from ..ui.component_progress import ComponentProgress
 from ..ui.job_list import open_log
 from ..ui.tab_bar_editor import SECTIONS as TOOL_SECTIONS, TabBarEditor
 from ..ui.widgets import (
-    Card, ClickableCard, GlyphLabel, IconTile, PathPicker, button, hbox, icon_button, label, page_container, retain_size,
-    scroll, vbox,
+    Card, ClickableCard, GlyphLabel, IconTile, PathPicker, button, confirm, hbox, icon_button, label, page_container,
+    retain_size, scroll, vbox,
 )
 from ..version import APP_NAME, VERSION
 
@@ -206,9 +206,9 @@ class TabFolders(QWidget):
     def _reset(self) -> None:
         own = self.custom()
         names = "\n".join(f"• {n}" for _, n in own)
-        if QMessageBox.question(self, "Use the output folder everywhere",
-                                f"These tabs save into the output folder again:\n\n{names}\n\n"
-                                "Files already saved stay where they are.") == QMessageBox.Yes:
+        if confirm(self, "Use the output folder everywhere",
+                   f"These tabs save into the output folder again:\n\n{names}\n\nFiles already saved stay where they are.",
+                   "Use output folder"):
             for key, _ in own:
                 self.ctx.settings.reset(key)
 
@@ -557,8 +557,8 @@ class SettingsModule(ToolModule):
         self.ctx.notify.emit("Bookmark address copied", "Paste it as the address of a new bookmark.", "success")
 
     def _clear_history(self) -> None:
-        if QMessageBox.question(self.page(), "Clear history",
-                                "Remove all entries under “Recent” on the home page? Your files stay.") == QMessageBox.Yes:
+        if confirm(self.page(), "Clear history", "Remove all entries under “Recent” on the home page? Your files stay.",
+                   "Clear history"):
             self.ctx.history.clear()
 
     # ---------------------------------------------------------------- components

@@ -10,7 +10,7 @@ from PySide6.QtCore import QByteArray, QElapsedTimer, QEvent, Qt, QThread, QTime
 from PySide6.QtGui import QFont, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QMenu, QMessageBox, QStackedWidget, QSystemTrayIcon, QVBoxLayout,
+    QApplication, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QVBoxLayout,
 )
 
 from .core import components as comp_mod
@@ -29,7 +29,7 @@ from .ui.backdrop import Backdrop
 from .ui import motion
 from .ui.header import AccentLine, Header
 from .ui.tool_chooser import ToolChooser
-from .ui.widgets import ToastHost
+from .ui.widgets import ToastHost, confirm
 from .version import APP_NAME, VERSION
 
 log = logging.getLogger("hyperloader")
@@ -278,10 +278,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, e) -> None:  # noqa: N802
         busy = self.ctx.busy()
         if busy and settings.get("general.confirm_close"):
-            r = QMessageBox.question(self, "Quit?",
-                                     f"{busy} task{'' if busy == 1 else 's'} still running. "
-                                     "Quit anyway? Running tasks will be canceled.")
-            if r != QMessageBox.Yes:
+            if not confirm(self, "Quit?", f"{busy} task{'' if busy == 1 else 's'} still running. "
+                           f"{'It' if busy == 1 else 'They'}'ll be canceled.", "Quit", "Keep running"):
                 e.ignore()
                 return
         settings.set("general.geometry", bytes(self.saveGeometry().toBase64()).decode())

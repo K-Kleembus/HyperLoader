@@ -246,7 +246,7 @@ class DownloaderView(QObject):
 
         self._build_video_controls()
         self._build_music_controls()
-        self.target = button("", "folder", kind="ghost", on_click=self._open_target, tooltip="Open target folder")
+        self.target = button("", "folder", kind="ghost", on_click=self._open_target, tooltip="Open output folder")
         self.more_btn = button("Options", "sliders")
         self.more_btn.setCheckable(True)
         self.more_btn.setFixedWidth(T.OPTIONS_BTN_W)
@@ -375,7 +375,7 @@ class DownloaderView(QObject):
         self.clip_to.setPlaceholderText("to  end")
         for e in (self.clip_from, self.clip_to):
             e.setFixedWidth(120)
-        self.clip_lbl = label("Clip only", "formlabel")
+        self.clip_lbl = label("Only a part", "formlabel")
         self.clip_fields = QWidget()
         self.clip_fields.setObjectName("Transparent")
         cl = hbox(self.clip_from, label("–", "muted"), self.clip_to, "stretch")
@@ -918,9 +918,9 @@ class DownloaderView(QObject):
             e = dupes[0][3]
             files = [p for p in e.output_paths() if p.exists()]
             b.set(f"Already downloaded {ago(e.time)}: {e.title}", "info")
-            b.add_action("Show file", lambda: open_in_explorer(files[-1], True))
+            b.add_action("Show in folder", lambda: open_in_explorer(files[-1], True))
         else:
-            b.set(f"{len(dupes)} of the links were downloaded before – they were skipped.", "info")
+            b.set(f"Skipped {len(dupes)} links, already downloaded.", "info")
         b.add_action("Download again", again, kind="primary")
         b.add_action("✕", lambda: b.setVisible(False), kind="ghost")
         b.setVisible(True)

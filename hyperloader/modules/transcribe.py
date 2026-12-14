@@ -368,7 +368,7 @@ class TranscribeModule(ToolModule):
         if self.engine.installed:
             b.setVisible(False)
             return
-        b.set(f"The AI engine isn't installed yet. Download size: {self.engine.install_size_hint()}.", "warning")
+        b.set(f"AI engine isn't installed. Download size: {self.engine.install_size_hint()}.", "warning")
         b.add_action("Install now", self._install_engine, kind="primary")
         b.setVisible(True)
 

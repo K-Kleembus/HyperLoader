@@ -115,4 +115,4 @@ def ago(ts: float) -> str:
         return f"{int(d // 60)} min ago"
     if d < 86400:
         return f"{int(d // 3600)} h ago"
-    return time.strftime("%d.%m.%Y", time.localtime(ts))
+    return time.strftime("%d %b %Y", time.localtime(ts))  # "14 Dec 2026": the app is English, and unambiguous

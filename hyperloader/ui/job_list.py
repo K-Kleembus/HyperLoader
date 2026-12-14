@@ -4,13 +4,13 @@ from __future__ import annotations
 import bisect
 
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QMessageBox, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QProgressBar, QVBoxLayout, QWidget
 
 from ..core import theme as T
 from ..core.icons import icon
 from ..core.jobs import Job, JobQueue, JobState
 from ..core.paths import open_file, open_in_explorer
-from .widgets import EmptyState, GlyphLabel, button, icon_button, label, scroll
+from .widgets import EmptyState, GlyphLabel, button, confirm, icon_button, label, scroll
 from . import motion
 
 CHUNK = 25  # cards built per event-loop pass: a 1000-song playlist fills in quickly without freezing the window
@@ -231,7 +231,8 @@ class JobCard(QFrame):
         m.addAction(icon("log"), "Open log", lambda: open_log(j))
         if j.state.finished:
             if j.retryable:
-                m.addAction(icon("retry"), "Run again", lambda: self.queue.retry(j))
+                m.addAction(icon("retry"), "Run again" if j.state == JobState.DONE else "Try again",
+                            lambda: self.queue.retry(j))
             m.addAction(icon("clear"), "Remove from list", lambda: self.queue.remove(j))
         else:
             m.addAction(icon("cancel"), "Cancel", j.cancel)
@@ -249,7 +250,7 @@ class JobCard(QFrame):
         m.exec(self.mapToGlobal(pos))
 
     def _cancel_all(self) -> None:
-        if QMessageBox.question(self, "Cancel all", "Cancel all running and queued tasks?") == QMessageBox.Yes:
+        if confirm(self, "Cancel all", "Cancel all running and queued tasks?", "Cancel all", "Keep running"):
             for j in self.scope():
                 if not j.state.finished:
                     j.cancel()
