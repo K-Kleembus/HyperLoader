@@ -1,6 +1,7 @@
 """Reusable UI building blocks. Modules should compose pages from these."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
 from ..core import theme as T
 from ..core.brand_icons import brand_pixmap, is_brand
 from ..core.icons import glyph, icon, icon_font, icon_font_family, screen_ratio
+from ..core.tasks import run_in_thread
 
 
 def label(text: str = "", role: str | None = None, wrap: bool = False, selectable: bool = False) -> QLabel:
@@ -371,6 +373,7 @@ class DropZone(QFrame):
         g = AccentGlyph(icon_name, 30)
         t = label(title, "h3")
         s = label(subtitle, "muted")
+        self._sub, self._sub_text = s, subtitle
         if not subtitle:
             s.hide()
         for w in (t, s):
@@ -380,15 +383,38 @@ class DropZone(QFrame):
         self.setLayout(lay)
         T.theme.accent_changed.connect(lambda *_: self.update())
 
-    def collect(self, urls) -> list[Path]:
+    LIMIT = 5000  # a dropped drive or whole music library: the first ones, not minutes of waiting
+
+    def collect(self, paths: list[Path]) -> list[Path]:
+        """The usable files among the dropped ones; folders are searched (in a thread, see ``dropEvent``)."""
         out: list[Path] = []
-        for u in urls:
-            p = Path(u.toLocalFile())
+        for p in paths:
             if p.is_dir():
-                out += sorted(x for x in p.rglob("*") if x.suffix.lower() in self.extensions)
+                found = []
+                for root, _dirs, names in os.walk(p):
+                    found += [Path(root, n) for n in names if os.path.splitext(n)[1].lower() in self.extensions]
+                    if len(out) + len(found) >= self.LIMIT:
+                        break
+                out += sorted(found)
             elif p.suffix.lower() in self.extensions:
                 out.append(p)
-        return out
+            if len(out) >= self.LIMIT:
+                break
+        return out[:self.LIMIT]
+
+    def _say(self, text: str, ms: int = 0) -> None:
+        """A short note in the zone ("Reading folder …"); back to its own subtitle after ``ms``."""
+        self._sub.setText(text or self._sub_text)
+        self._sub.setVisible(bool(text or self._sub_text))
+        if ms:
+            QTimer.singleShot(ms, lambda: self._say(""))
+
+    def _dropped(self, files: list[Path]) -> None:
+        if files:
+            self._say("")
+            self.files_dropped.emit(files)
+        else:
+            self._say(f"No {self.filter_name.lower().replace(' and ', ' or ')} files in there", 3000)
 
     def dragEnterEvent(self, e) -> None:  # noqa: N802
         if e.mimeData().hasUrls():
@@ -403,9 +429,12 @@ class DropZone(QFrame):
     def dropEvent(self, e) -> None:  # noqa: N802
         self._hover = False
         self.update()
-        files = self.collect(e.mimeData().urls())
-        if files:
-            self.files_dropped.emit(files)
+        paths = [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]
+        if any(p.is_dir() for p in paths):  # may take a while: the window stays responsive meanwhile
+            self._say("Reading folder …")
+            run_in_thread(lambda: self.collect(paths), self._dropped, lambda _e: self._dropped([]))
+        else:
+            self._dropped(self.collect(paths))
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.LeftButton:
