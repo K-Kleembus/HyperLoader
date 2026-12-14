@@ -108,9 +108,11 @@ class CollectionRun:
             outputs=[self.folder], log=(failed or done)[0].log))
 
     def _write_m3u(self, files: list[Path]) -> None:
-        lines = ["#EXTM3U", f"#PLAYLIST:{self.col.name}"]
+        def one_line(t: str) -> str:  # names come from the service: a line break would add an entry
+            return re.sub(r"[\x00-\x1f\x7f]+", " ", t or "")
+        lines = ["#EXTM3U", f"#PLAYLIST:{one_line(self.col.name)}"]
         for j, f in ((j, j.main_output) for j in self.jobs if j and j.main_output in files):
-            lines.append(f"#EXTINF:{int(j.meta.duration)},{j.meta.artist} - {j.meta.title}")
+            lines.append(f"#EXTINF:{int(j.meta.duration)},{one_line(j.meta.artist)} - {one_line(j.meta.title)}")
             try:
                 lines.append(os.path.relpath(f, self.folder))
             except ValueError:  # other drive
@@ -480,7 +482,10 @@ class ResolveJob(ThreadJob):
 
 # ====================================================================== "Cover only"
 def full_size(url: str) -> list[str]:
-    """The cover in its original size first, the given one as the fallback."""
+    """The cover in its original size first, the given one as the fallback. Web addresses only: the link comes
+    from the service, and urllib would also open file:// and the like."""
+    if not re.match(r"https?://", url or "", re.I):
+        return []
     big = re.sub(r"/\d+x\d+bb\.(jpg|png|webp)$", "/3000x3000bb.jpg", url)  # Apple: up to the original size
     big = re.sub(r"/ab67616d0000(b273|1e02|4851)", "/ab67616d000082c1", big)  # Spotify: the original upload
     return [big, url] if big != url else [url]

@@ -118,3 +118,53 @@ def test_sync_runs_once_at_a_time(hl):
         type(yt).lane_jobs = lane
         sync.remove(it["id"])
         pump(50)
+
+
+def test_m3u_names_stay_on_one_line(hl, tmp_path):
+    from types import SimpleNamespace
+    from hyperloader.modules.music_base import CollectionRun
+    song = tmp_path / "a.mp3"
+    song.write_bytes(b"x")
+    meta = SimpleNamespace(duration=200, artist="Band\n\\\\evil.test\\share\\x.exe", title="T")
+    job = SimpleNamespace(main_output=song, meta=meta)
+    run = CollectionRun.__new__(CollectionRun)
+    run.col, run.folder, run.jobs = SimpleNamespace(name="List\r\nC:\\x.exe"), tmp_path, [job]
+    run._write_m3u([song])
+    text = next(tmp_path.glob("*.m3u8")).read_text(encoding="utf-8").splitlines()
+    assert text == ["#EXTM3U", "#PLAYLIST:List C:\\x.exe", "#EXTINF:200,Band \\\\evil.test\\share\\x.exe - T", "a.mp3"]
+
+
+def test_covers_only_from_web_addresses():
+    from hyperloader.modules.music_base import full_size
+    assert full_size("file:///C:/Users/me/secret.jpg") == []
+    assert full_size("https://i.scdn.co/image/ab67616d0000b273abc")[0].endswith("ab67616d000082c1abc")
+
+
+def test_windows_tools_by_full_path():
+    import inspect
+    from hyperloader.core import paths, process
+    from hyperloader.ui import after_done
+    src = inspect.getsource(process) + inspect.getsource(paths) + inspect.getsource(after_done)
+    for bare in ('["taskkill"', '["explorer"', '["shutdown"'):
+        assert bare not in src
+
+
+def test_kill_ends_the_whole_process_tree(hl):
+    import subprocess
+    from conftest import pump_until
+    from hyperloader.core.paths import SYSTEM32
+    from hyperloader.core.process import ProcessRunner
+
+    def pings() -> int:
+        out = subprocess.run([str(SYSTEM32 / "tasklist.exe"), "/FI", "IMAGENAME eq PING.EXE", "/NH"],
+                             capture_output=True, text=True).stdout
+        return out.upper().count("PING.EXE")
+    before = pings()
+    # cmd starts ping as a child: like yt-dlp.exe, whose real work runs in a child process
+    r = ProcessRunner(str(SYSTEM32 / "cmd.exe"), ["/c", str(SYSTEM32 / "PING.EXE"), "-n", "60", "127.0.0.1"])
+    gone = []
+    r.start()
+    assert pump_until(lambda: pings() > before, 10)
+    r.kill(then=lambda: gone.append(True))
+    assert pump_until(lambda: gone, 10)
+    assert pings() == before  # the child is gone too, not orphaned

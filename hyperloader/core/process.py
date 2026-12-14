@@ -15,7 +15,7 @@ from typing import Sequence
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 
-from .paths import CREATE_NO_WINDOW
+from .paths import CREATE_NO_WINDOW, SYSTEM32
 
 log = logging.getLogger("hyperloader.process")
 
@@ -82,7 +82,7 @@ class ProcessRunner(QObject):
 
         def taskkill() -> None:
             if pid:
-                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
+                subprocess.run([str(SYSTEM32 / "taskkill.exe"), "/PID", str(pid), "/T", "/F"], capture_output=True,
                                creationflags=CREATE_NO_WINDOW)
             try:
                 self._tree_gone.emit()
@@ -161,7 +161,7 @@ def run_streaming(args: Sequence[str | Path], on_line, env: dict[str, str] | Non
     for raw in iter(proc.stdout.readline, b""):
         on_line(ANSI_RE.sub("", raw.decode("utf-8", "replace")).rstrip())
         if should_cancel and should_cancel():
-            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
+            subprocess.run([str(SYSTEM32 / "taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
                            creationflags=CREATE_NO_WINDOW)
             proc.wait()
             return -1

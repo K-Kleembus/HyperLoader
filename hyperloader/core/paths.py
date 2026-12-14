@@ -149,6 +149,9 @@ for _d in (DATA_DIR, LOG_DIR, CACHE_DIR, BIN_DIR):
 
 # Hide console windows of every child process we start.
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+# Windows' own programs by their full path: a bare "taskkill" is looked for in the current folder first
+WINDIR = Path(os.environ.get("SystemRoot") or r"C:\Windows")
+SYSTEM32 = WINDIR / "System32"
 
 
 def to_portable(path: str | os.PathLike | None) -> str:
@@ -179,7 +182,7 @@ def open_in_explorer(path: str | os.PathLike, select: bool = False) -> None:
     """Open a folder, or show a file selected in Explorer."""
     p = Path(path)
     if select and p.is_file():
-        subprocess.Popen(["explorer", "/select,", str(p)])
+        subprocess.Popen([str(WINDIR / "explorer.exe"), "/select,", str(p)])
         return
     target = p if p.is_dir() or not p.suffix else p.parent
     target.mkdir(parents=True, exist_ok=True)

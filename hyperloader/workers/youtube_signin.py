@@ -74,7 +74,8 @@ def main() -> int:
     window.events.closed += lambda: state.update(closed=True)
 
     def on_youtube() -> bool:
-        return (urlparse(window.get_current_url() or "").hostname or "").endswith("youtube.com")
+        h = (urlparse(window.get_current_url() or "").hostname or "").lower()
+        return h == "youtube.com" or h.endswith(".youtube.com")  # not "notyoutube.com"
 
     def watch() -> None:
         try:
