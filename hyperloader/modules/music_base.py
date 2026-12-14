@@ -718,7 +718,7 @@ class MusicLinkModule(ToolModule):
                   section="Sources & quality"),
             Field(f"{p}.premium", "Use YouTube Premium", "bool", False, section="Sources & quality",
                   help="With a Premium account up to 256 kbit/s instead of ~130. Uses your YouTube sign-in."),
-            Field(f"{p}.parallel", "Max. parallel downloads", "int", 3, minimum=1, maximum=6, section="Downloads"),
+            Field(f"{p}.parallel", "Max parallel downloads", "int", 3, minimum=1, maximum=6, section="Downloads"),
             Field(f"{p}.skip_existing", "Skip songs that already exist", "bool", True, section="Downloads"),
             Field(f"{p}.rate_limit", "Max. download speed", "text", "", section="Downloads",
                   help="Empty = unlimited. Example: 5M (5 MB/s) or 500K"),

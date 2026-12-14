@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import bisect
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QMessageBox, QProgressBar, QVBoxLayout, QWidget
 
 from ..core import theme as T
@@ -58,6 +58,7 @@ class JobCard(QFrame):
         self.title = label("", "h3")
         self.title.setMinimumWidth(80)
         self.detail = label("", "muted")
+        self.detail.installEventFilter(self)  # it gets wider when a task ends: cut its text to the new width
         self.sub = label("", "faint")
         self.bar = QProgressBar()
         self.bar.setRange(0, 1000)
@@ -195,6 +196,11 @@ class JobCard(QFrame):
         self.title.setText(fm.elidedText(j.title, Qt.ElideRight, max(120, self.title.width())))
         detail_w = self.DETAIL_W if self._bar_shown else max(120, self.detail.width())
         self.detail.setText(self.detail.fontMetrics().elidedText(j.detail, Qt.ElideRight, detail_w))
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if obj is self.detail and e.type() == QEvent.Resize and e.size().width() != e.oldSize().width():
+            self._elide()
+        return False
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)

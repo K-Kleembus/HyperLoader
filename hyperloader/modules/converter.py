@@ -329,7 +329,7 @@ class ConverterModule(ToolModule):
                   default_factory=lambda: str(output_root() / "Converted")),
             Field("converter.next_to_source", "Save next to the original", "bool", False, section="Save locations",
                   help="The original file is never changed."),
-            Field("converter.parallel", "Files at the same time", "int", 1, minimum=1, maximum=4, section="Converting",
+            Field("converter.parallel", "Max parallel conversions", "int", 1, minimum=1, maximum=4, section="Converting",
                   help="More than one only pays off on fast PCs."),
         ]
 

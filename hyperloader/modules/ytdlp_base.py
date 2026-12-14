@@ -525,7 +525,7 @@ class YtDlpModule(ToolModule):
             *subs,
             Field(f"{p}.filename", "File name", "text", self.default_filename, section="Save locations",
                   help="yt-dlp output template"),
-            Field(f"{p}.parallel", "Max. parallel downloads", "int", 2, minimum=1, maximum=6, section="Downloads"),
+            Field(f"{p}.parallel", "Max parallel downloads", "int", 2, minimum=1, maximum=6, section="Downloads"),
             Field(f"{p}.rate_limit", "Max. download speed", "text", "", section="Downloads",
                   help="Empty = unlimited. Example: 5M (5 MB/s) or 500K"),
             Field(f"{p}.sub_langs", "Subtitle languages", "text", "de.*,en.*", section="Downloads",

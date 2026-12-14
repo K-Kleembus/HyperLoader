@@ -36,10 +36,12 @@ SURFACE_2 = "#232429"    # inputs, buttons
 HOVER = "#2E2F35"
 PRESSED = "#28292E"
 BORDER = "#2C2D33"
-BORDER_STRONG = "#44454C" # checkbox frames, scrollbar handles
+BORDER_STRONG = "#44454C" # scrollbar handles
+BORDER_CHECK = "#6B7080"  # an empty checkbox: >= 3:1 on inputs, so it doesn't look disabled
 TEXT = "#ECEEF3"
 TEXT_MUTED = "#9CA2AF"
-TEXT_FAINT = "#666C7A"
+TEXT_FAINT = "#80869A"    # help texts, meta lines: still >= 4.5:1 on cards
+TEXT_DISABLED = "#666C7A"
 SUCCESS = "#3DD68C"
 WARNING = "#F0B44C"
 DANGER = "#F0565B"
@@ -160,12 +162,12 @@ QPushButton {{
 }}
 QPushButton:hover {{ background: {HOVER}; }}
 QPushButton:pressed {{ background: {PRESSED}; }}
-QPushButton:disabled {{ color: {TEXT_FAINT}; background: {SURFACE}; }}
+QPushButton:disabled {{ color: {TEXT_DISABLED}; background: {SURFACE}; }}
 QPushButton:checked {{ background: {soft}; border: 1px solid {a.start}; }}
 QPushButton[size="big"] {{ min-height: {hb}px; max-height: {hb}px; padding: 0px 18px; }}
 QPushButton[kind="primary"] {{ background: {brush}; color: {a.on_accent}; border: 1px solid transparent; font-weight: 600; }}
 QPushButton[kind="primary"]:hover {{ border: 1px solid rgba(255,255,255,70); }}
-QPushButton[kind="primary"]:disabled {{ background: {HOVER}; color: {TEXT_FAINT}; }}
+QPushButton[kind="primary"]:disabled {{ background: {HOVER}; color: {TEXT_DISABLED}; }}
 QPushButton[kind="ghost"] {{ background: transparent; border: 1px solid transparent; }}
 QPushButton[kind="ghost"]:hover {{ background: {HOVER}; }}
 QPushButton[kind="danger"] {{ background: transparent; border: 1px solid {DANGER}; color: {DANGER}; }}
@@ -207,10 +209,10 @@ QComboBox QAbstractItemView::item {{ min-height: 28px; padding: 0px 8px; border-
 QSpinBox::up-button, QSpinBox::down-button {{ width: 0px; border: none; }}
 
 QCheckBox {{ spacing: 10px; background: transparent; min-height: {CONTROL_H}px; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_STRONG}; background: {SURFACE_2}; }}
+QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_CHECK}; background: {SURFACE_2}; }}
 QCheckBox::indicator:hover {{ border-color: {a.start}; }}
 QCheckBox::indicator:checked {{ background: {brush}; border-color: transparent; image: url({_check_icon(a.on_accent)}); }}
-QListWidget::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_STRONG}; background: {SURFACE_2}; }}
+QListWidget::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_CHECK}; background: {SURFACE_2}; }}
 QListWidget::indicator:checked {{ background: {brush}; border-color: transparent; image: url({_check_icon(a.on_accent)}); }}
 
 /* ---------- progress ---------- */

@@ -24,8 +24,7 @@ class MoreModule(ToolModule):
         inner, lay = page_container(spacing=14)
         customize = button("Edit tab bar", "pin", kind="ghost",
                            on_click=lambda: self.ctx.navigate.emit("settings:tabbar"))
-        lay.addLayout(page_header(self.icon, "All tools",
-                                  "",
+        lay.addLayout(page_header(self.icon, "All tools", "Every tool and site",
                                   extra=customize, accent=self.accent))
         all_tools = tabs.tools(self.ctx.modules)
         for cat, title in SECTIONS:

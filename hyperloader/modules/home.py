@@ -135,7 +135,7 @@ class HomeModule(ToolModule):
         if self.ctx.window is not None and self.ctx.window.take_links(text):
             self.link_edit.clear()
         else:
-            self.ctx.notify.emit("That's not a link", "Paste the full address, starting with https://", "warning")
+            self.ctx.notify.emit("That's not a link", "Paste a link like youtube.com/watch?v=…", "warning")
 
     def _paste_link(self) -> None:
         if self.ctx.window is not None:

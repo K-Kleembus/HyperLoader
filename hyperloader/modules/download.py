@@ -512,7 +512,7 @@ class DownloaderView(QObject):
         what = f"{'an' if other.title[:1] in 'AEIOU' else 'a'} {other.title} link" if other.id != "web" else "a link"
         n = len(links)
         b.set((f"That's {what}" if n == 1 else f"{n} of the links aren't from {self.locked.title}")
-              + f" – {self.locked.title} can't download {'it' if n == 1 else 'them'}.", "info")
+              + f". {self.locked.title} can't download {'it' if n == 1 else 'them'}.", "info")
         b.clear_actions()
 
         def move() -> None:
@@ -551,7 +551,7 @@ class DownloaderView(QObject):
             ic, title, sub = s.icon, f"{s.service} Downloader", "Songs, albums & playlists"
         elif s.id == "web":  # any other site: its name, e.g. "vimeo.com"
             host = (urlparse(self._first_link).hostname or "").removeprefix("www.")
-            ic, title, sub = s.icon, host or s.page_title, "Other site · 1000+ sites supported"
+            ic, title, sub = s.icon, host or s.page_title, "Other site · 1000+ sites supported" if host else s.page_subtitle
         else:
             ic, title, sub = s.icon, s.page_title, s.page_subtitle
         if others:
@@ -851,7 +851,7 @@ class DownloaderView(QObject):
                 self.ctx.notify.emit(f"No {self.locked.title} link",
                                      "Open it with the button above the queue.", "warning")
             elif text.strip():
-                self.ctx.notify.emit("That's not a link", "Paste the full address, starting with https://", "warning")
+                self.ctx.notify.emit("That's not a link", "Paste a link like youtube.com/watch?v=…", "warning")
             self.url_edit.setFocus()
             return
         all_links = [u for _, us in groups for u in us]

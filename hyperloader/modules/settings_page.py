@@ -35,7 +35,7 @@ def general_fields(modules) -> list[Field]:
               help="Ask before quitting while downloads are still running."),
         Field("general.sync_on_start", "Sync on start", "bool", True, section="App",
               help="Downloads what's new in synced links."),
-        Field("general.warn_duplicates", "Spot repeat downloads", "bool", True, section="App",
+        Field("general.warn_duplicates", "Warn about repeat downloads", "bool", True, section="App",
               help="Asks before downloading a video that's already saved."),
         Field("general.notifications", "Notifications", "choice", "smart", section="App",
               choices=[("In the app + Windows when in background", "smart"), ("In the app only", "app"), ("Off", "off")]),
@@ -362,12 +362,17 @@ class SettingsModule(ToolModule):
                 self.nav.setCurrentRow(i)
                 self.nav.blockSignals(blocked)
                 return
+        blocked = self.nav.blockSignals(True)
+        self.nav.setCurrentRow(-1)  # no entry of its own: mark none rather than the one before
+        self.nav.blockSignals(blocked)
 
     def _on_nav(self, item: QListWidgetItem | None, _prev=None) -> None:
         if item is not None and item.data(Qt.UserRole):
             self._open(item.data(Qt.UserRole))
 
     def _open(self, sid: str) -> None:
+        if sid == self.MORE_TOOLS and not self._nav_tools()[1]:  # every tool pinned: nothing would be listed
+            sid = "tabbar"
         w = self.pages.get(sid)
         if w is None:
             w = self._build_section(sid)
