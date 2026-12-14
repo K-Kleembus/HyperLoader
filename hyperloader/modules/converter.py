@@ -1,6 +1,7 @@
 """Converter: convert, shrink or trim local video and audio files with FFmpeg."""
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -164,11 +165,21 @@ def build_args(src: Path, dst: Path, o: ConvOptions, facts: MediaFacts, factor: 
     return a + [str(dst)]
 
 
+# targets of conversions still running: two "song.mp3" from different folders, converted at the same time, must
+# not both write "Converted/song.mp3" (the file doesn't exist yet while they run, so exists() can't tell)
+CLAIMED: set[str] = set()
+
+
+def _key(p: Path) -> str:
+    return os.path.normcase(os.path.abspath(p))
+
+
 def free_name(folder: Path, stem: str, ext: str, avoid: Path) -> Path:
-    """``stem.ext`` in ``folder`` - or ``stem (2).ext`` ... if that exists or is the source itself."""
+    """``stem.ext`` in ``folder`` - or ``stem (2).ext`` ... if that exists, is the source itself or is the target
+    of another conversion that's still running."""
     p = folder / f"{stem}.{ext}"
     n = 2
-    while p.exists() or p.resolve() == avoid.resolve():
+    while p.exists() or _key(p) in CLAIMED or p.resolve() == avoid.resolve():
         p = folder / f"{stem} ({n}).{ext}"
         n += 1
     return p
@@ -246,6 +257,7 @@ class ConvertJob(Job):
         ext = output_ext(o, f)
         stem = self.src.stem + (" (small)" if o.mode == "shrink" else "") + (" (clip)" if o.start or o.end else "")
         self.dst = free_name(folder, stem, ext, self.src)
+        CLAIMED.add(_key(self.dst))
         self.part = self.dst.with_name(f"{self.dst.stem}{PART}.{ext}")
         self._encode()
 
@@ -296,6 +308,11 @@ class ConvertJob(Job):
         self.outputs = [self.dst]
         detail = f"Saved · {size / 1e6:.1f} MB" if size >= 1e6 else f"Saved · {size / 1e3:.0f} KB"
         self.succeed(detail)
+
+    def _end(self) -> None:
+        if self.dst is not None:
+            CLAIMED.discard(_key(self.dst))
+        super()._end()
 
     def _cleanup(self) -> None:
         if self.part and self.part.exists():
