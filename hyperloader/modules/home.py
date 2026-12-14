@@ -119,7 +119,7 @@ class HomeModule(ToolModule):
         # at start every tool reports its version and its update check separately (14 signals in 3 s): one redo
         # per burst, and only while Home is on screen
         self._comp_dirty = False
-        self._comp_timer = QTimer(inner, singleShot=True, interval=100, timeout=self._fill_components)
+        self._comp_timer = QTimer(inner, singleShot=True, interval=400, timeout=self._fill_components)
         self.ctx.components.changed.connect(self._components_changed)
         self.ctx.component_jobs_changed.connect(self._components_changed)
         self._recent_rows = 3

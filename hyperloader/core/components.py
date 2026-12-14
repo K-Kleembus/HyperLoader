@@ -377,6 +377,9 @@ def launch_pending_update() -> None:
 def cleanup_old_update() -> None:
     """Remove leftovers of an applied update (called at startup)."""
     shutil.rmtree(CACHE_DIR / "update", ignore_errors=True)
+    for name in ("runtime", "app"):  # the updater's swap leftovers, if a file was still locked then
+        for tail in (".old", ".new"):
+            shutil.rmtree(SYSTEM_DIR / f"{name}{tail}", ignore_errors=True)
     for leftover in (APP_DIR / "HyperLoader.exe.old", UPDATE_LOCK):
         try:
             leftover.unlink(missing_ok=True)

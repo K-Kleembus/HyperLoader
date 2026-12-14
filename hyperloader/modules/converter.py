@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QGridLayout, QLineEdit, QWidget
 
 from ..core import errors
 from ..core import theme as T
-from ..core.jobs import Job
+from ..core.jobs import Job, JobState
 from ..core.module import ToolModule
 from ..core.paths import OUTPUT_KEY, open_in_explorer, output_root
 from ..core.process import ProcessRunner
@@ -310,11 +310,13 @@ class ConvertJob(Job):
         self.succeed(detail)
 
     def _end(self) -> None:
-        if self.dst is not None:
-            CLAIMED.discard(_key(self.dst))
+        if self.dst is not None and not (self.state == JobState.CANCELED and self.proc):
+            CLAIMED.discard(_key(self.dst))  # canceled: FFmpeg may still write the part file, see _cleanup
         super()._end()
 
     def _cleanup(self) -> None:
+        if self.dst is not None:
+            CLAIMED.discard(_key(self.dst))
         if self.part and self.part.exists():
             try:
                 self.part.unlink()

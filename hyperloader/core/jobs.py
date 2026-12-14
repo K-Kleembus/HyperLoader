@@ -240,7 +240,7 @@ class JobQueue(QObject):
         self.actions: list[JobAction] = []  # extra context-menu actions for jobs of this queue
         self._pump_timer = QTimer(self, singleShot=True, interval=0)
         self._pump_timer.timeout.connect(self._pump)
-        self._activity = 0  # last count sent with activity_changed
+        self._activity: tuple = ()  # active jobs per site, as last sent with activity_changed
 
     def add(self, job: Job, index: int | None = None) -> Job:
         if index is None:
@@ -336,7 +336,13 @@ class JobQueue(QObject):
         self._schedule_pump()
 
     def _emit_activity(self) -> None:
-        n = len(self.active)
-        if n != self._activity:  # everything listening only cares about the count (badges, "x active", …)
-            self._activity = n
-            self.activity_changed.emit(n)
+        active = self.active
+        lanes: dict[str, int] = {}
+        for j in active:
+            lanes[j.module_id] = lanes.get(j.module_id, 0) + 1
+        sig = tuple(sorted(lanes.items()))
+        # listeners care about counts (badges per site, "x active"): one site's task ending while another site's
+        # is added keeps the total but changes two badges
+        if sig != self._activity:
+            self._activity = sig
+            self.activity_changed.emit(len(active))

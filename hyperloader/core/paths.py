@@ -57,7 +57,8 @@ def _old_ours(name: str, p: Path) -> bool:
         if name == "bin":  # only our tools (and their .old/.new leftovers from updates)
             names = [x.name.lower() for x in p.iterdir()]
             return bool(names) and all(
-                x.endswith(".exe") and x[:-4].removesuffix(".old").removesuffix(".new") in _BIN_TOOLS for x in names)
+                any(x.endswith(t) and x[:-len(t)] in _BIN_TOOLS for t in (".exe", ".old.exe", ".new.exe", ".exe.old"))
+                for x in names)  # deno.old.exe (ours), yt-dlp.exe.old (yt-dlp -U)
     except OSError:
         return False
     return False
