@@ -157,6 +157,29 @@ class DownloadOptions:
         return s
 
 
+_PATH_TYPES = ("home", "temp", "chapter", "subtitle", "thumbnail", "description", "infojson", "link",
+               "pl_thumbnail", "pl_description", "pl_infojson", "pl_video", "annotation")
+
+
+def output_roots(args: list[str], root: Path) -> list[Path]:
+    """Folders the user's own settings send files to besides ``root``: an absolute "File name" template, or
+    -P / -o in "Extra yt-dlp arguments". Files there are the download's own, so they count as ours."""
+    found: list[Path] = []
+    for flag, value in zip(args, args[1:]):
+        if flag not in ("-P", "--paths", "-o", "--output"):
+            continue
+        m = re.match(r"^([a-z_]+):(?![\\/])", value)
+        if m and m.group(1) in _PATH_TYPES:
+            value = value[m.end():]
+        if flag in ("-o", "--output"):
+            value = os.path.dirname(value.split("%(", 1)[0])
+        if not value:
+            continue
+        p = Path(value)
+        found.append(Path(os.path.normpath(p if p.is_absolute() else root / p)))
+    return found
+
+
 # ====================================================================== job
 class YtDlpJob(Job):
     kind_icon = "download"
@@ -212,6 +235,7 @@ class YtDlpJob(Job):
         self.runner.finished.connect(self.guarded(self._on_finished))
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self._root = Path(os.path.normpath(self.out_dir.absolute()))  # fixed for this run (see _ours)
+        self._roots = [self._root, *output_roots(args, self._root)]
         self.update(None, "Loading video info …")
         self.runner.start()
 
@@ -343,12 +367,10 @@ class YtDlpJob(Job):
         if not raw.strip():
             return None
         p = Path(os.path.normpath(p if p.is_absolute() else self._root / p))
-        try:
-            p.relative_to(self._root)
-        except ValueError:
-            self.log.write(f"Ignored, not in the target folder: {p}")
-            return None
-        return p
+        if any(p.is_relative_to(r) for r in getattr(self, "_roots", [self._root])):
+            return p
+        self.log.write(f"Ignored, not in the target folder: {p}")
+        return None
 
     def _item_suffix(self) -> str:
         return f"  ({self.item_idx}/{self.item_total})" if self.item_total > 1 else ""
@@ -585,6 +607,7 @@ class YtDlpModule(ToolModule):
              "--print", "after_move:[HL:F]%(filepath)s",
              "--progress-template", "download:[HL:P]%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
              "-P", str(out_dir), "-o", template,
+             "--no-mtime",  # files dated now: "written by this download" (cleanup, chapters) relies on it
              "--yes-playlist" if o.playlist or collection else "--no-playlist"]
         ff = comps.get("ffmpeg").locate()
         if ff:
@@ -746,8 +769,8 @@ class YtDlpModule(ToolModule):
     def in_queue(self, url: str, o: DownloadOptions) -> bool:
         """The same link, downloaded the same way, is already waiting or running (double click, Enter + click):
         a second run would write the very same files at the same time."""
-        key, variant = url_key(url), download_variant(o)
-        return any(getattr(j, "source", None) == key and getattr(j, "variant", None) == variant
+        key = url_key(url)  # same options in every respect (playlist, format, quality, …): else it's another file
+        return any(getattr(j, "source", None) == key and getattr(j, "opts", None) == o and not j.state.finished
                    for j in self.lane_jobs())
 
     def downloaded_before(self, urls: list[str], o: DownloadOptions) -> dict[str, object]:

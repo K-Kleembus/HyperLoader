@@ -74,3 +74,26 @@ def test_foreign_folders_next_to_the_app_stay(monkeypatch, tmp_path, install):
     _run(monkeypatch, tmp_path)
     for f in ("bin/git.exe", "app/index.html", "runtime/node.exe"):
         assert (install / f).read_text() == "mine", f
+
+
+def test_runtime_in_use_keeps_app_and_runtime_old(monkeypatch, tmp_path, install):
+    real = os.replace
+
+    def locked(a, b):
+        if str(a).endswith(os.path.join("System", "runtime")):  # a file in the runtime is still open
+            raise PermissionError(32, "The process cannot access the file")
+        return real(a, b)
+    monkeypatch.setattr(au.os, "replace", locked)
+    log = _run(monkeypatch, tmp_path)
+    assert "old version stays" in log
+    assert (install / "System/app/hyperloader/__init__.py").read_text() == "old"
+    assert (install / "System/runtime/python.exe").read_text() == "old"
+    assert (install / "HyperLoader.exe").read_text() == "old"
+    assert not any(n.endswith((".new", ".old")) for n in os.listdir(install / "System"))
+
+
+def test_bin_with_yt_dlp_leftover_is_ours(tmp_path):
+    (tmp_path / "bin").mkdir()
+    for x in ("yt-dlp.exe", "yt-dlp.exe.old", "deno.old.exe"):
+        (tmp_path / "bin" / x).write_text("")
+    assert au.ours("bin", str(tmp_path / "bin"))

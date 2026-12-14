@@ -14,11 +14,12 @@ def _fatal(text: str) -> None:
 if __name__ == "__main__":
     try:
         from hyperloader.app import run  # creates System/data etc. on import
+        code = run()  # opens the log file, builds the window: can fail the same way
     except PermissionError:
         _fatal("HyperLoader can't write to its folder.\n\nMove the HyperLoader folder somewhere you can write to, "
                "like Documents.")
         sys.exit(1)
-    except OSError as e:
-        _fatal(f"HyperLoader couldn't start.\n\n{e}")
+    except Exception as e:  # noqa: BLE001 - anything else that stops the start: say so instead of nothing
+        _fatal(f"HyperLoader couldn't start.\n\n{type(e).__name__}: {e}")
         sys.exit(1)
-    sys.exit(run())
+    sys.exit(code)

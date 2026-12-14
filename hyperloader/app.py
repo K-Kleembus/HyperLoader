@@ -292,6 +292,9 @@ class MainWindow(QMainWindow):
         self.ctx.system_queue.cancel_all()
         settings.flush()
         self.tray.hide()
+        for srv in self.findChildren(QLocalServer):  # a start from now on opens a new window, not this closing one
+            srv.close()
+        _release_instance()
         comp_mod.launch_pending_update()
         e.accept()
 
@@ -319,6 +322,19 @@ def _claim_instance() -> bool:
     except Exception:  # noqa: BLE001
         pass
     return True
+
+
+def _release_instance() -> None:
+    """The window is closing: a start from now on is a new app, even if this process takes a while to end
+    (a download thread finishing, a slow taskkill)."""
+    global _instance_lock
+    if _instance_lock:
+        try:
+            import ctypes
+            ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(_instance_lock))
+        except Exception:  # noqa: BLE001
+            pass
+        _instance_lock = None
 
 
 def _send_to_running_instance(args: list[str]) -> bool:
@@ -439,8 +455,7 @@ def run() -> int:
                 log.info("other instance was starting - handed over %d argument(s)", len(args))
                 return 0
             QThread.msleep(200)
-        log.warning("another instance holds the lock but doesn't answer - not starting a second one")
-        return 0
+        log.warning("another instance holds the lock but doesn't answer in 15 s - starting anyway")
 
     # taskbar groups under our own icon instead of python's
     try:

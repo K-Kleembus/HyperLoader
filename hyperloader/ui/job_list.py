@@ -207,15 +207,28 @@ class JobCard(QFrame):
         self._elide()  # only the texts depend on the width
 
     def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
-        if self.job.state == JobState.DONE and self.job.main_output and self.job.main_output.exists():
-            self._open()
+        if self.job.state == JobState.DONE and self.job.main_output:
+            self._open()  # says so if the file is gone
+
+    def _gone(self) -> bool:
+        """The file was moved or deleted since the task ended: say so and drop the buttons."""
+        out = self.job.main_output
+        if out is not None and out.exists():
+            return False
+        self._out_for = None  # asked again on the refresh: Open / Show in folder disappear
+        self.refresh()
+        w = self.window()
+        ctx = getattr(w, "ctx", None)
+        if ctx is not None:
+            ctx.notify.emit("File not found", "It was moved or deleted.", "warning")
+        return True
 
     def _open(self) -> None:
-        if self.job.main_output:
+        if not self._gone():
             open_file(self.job.main_output)
 
     def _folder(self) -> None:
-        if self.job.main_output:
+        if not self._gone():
             open_in_explorer(self.job.main_output, select=True)
 
     def _menu(self, pos) -> None:
