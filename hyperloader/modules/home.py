@@ -260,9 +260,13 @@ class HomeModule(ToolModule):
         self._clear(c)
         c.add(hbox(label("Components", "h2"), "stretch",
                    icon_button("settings", "Manage", lambda: self.ctx.navigate.emit("settings:components"))))
-        for comp in self.ctx.components.items:
-            if comp.id == "app":
-                continue
+        tools = [x for x in self.ctx.components.items if x.id != "app"]
+        if all(x.installed and not x.update_available and not x.checking and x.id not in self.ctx.component_jobs
+               and x.id not in self.ctx.component_failures for x in tools):
+            # nothing to do: one line instead of four technical names (the list is under Settings › Updates)
+            c.add(hbox(GlyphLabel("check", 13, T.SUCCESS), label("All up to date"), "stretch", spacing=8))
+            tools = []
+        for comp in tools:
             job = self.ctx.component_jobs.get(comp.id)
             if job is not None:  # installing/updating right now: progress instead of the version
                 c.add(hbox(GlyphLabel("update", 13, T.INFO), label(comp.name), "stretch",
