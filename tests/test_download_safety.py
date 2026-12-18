@@ -4,7 +4,8 @@ import json
 import os
 from pathlib import Path
 
-from hyperloader.modules.ytdlp_base import DownloadOptions, YtDlpJob
+from hyperloader.modules.ytdlp_options import DownloadOptions
+from hyperloader.modules.ytdlp_job import YtDlpJob
 
 
 def _job(hl, tmp_path):
@@ -75,7 +76,7 @@ def test_same_link_twice_is_queued_once(hl):
     yt_start = type(yt).add_urls
 
     def fake_add(self, urls, o=None):  # queue only, never run yt-dlp
-        from hyperloader.modules.ytdlp_base import YtDlpJob
+        from hyperloader.modules.ytdlp_job import YtDlpJob
         for u in urls:
             j = YtDlpJob(self, u, o)
             j._start = lambda: started.append(u)

@@ -1,0 +1,188 @@
+"""What a yt-dlp download can be set to (DownloadOptions), the choices offered, and small helpers around them."""
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from PySide6.QtCore import QLocale
+
+from ..core import errors
+from .ytdlp_info import base_lang
+
+
+VIDEO_QUALITIES = [("Best quality", 0), ("2160p (4K)", 2160), ("1440p", 1440), ("1080p", 1080),
+                   ("720p", 720), ("480p", 480), ("360p", 360)]
+
+
+AUDIO_FORMATS = [("MP3", "mp3"), ("M4A (AAC)", "m4a"), ("Opus", "opus"), ("FLAC (lossless)", "flac"),
+                 ("WAV (lossless)", "wav")]
+
+
+AUDIO_QUALITIES = [("Best (VBR)", "0"), ("320 kbit/s", "320K"), ("192 kbit/s", "192K"), ("128 kbit/s", "128K")]
+
+
+BROWSERS = [("Firefox", "firefox"), ("Chrome", "chrome"), ("Edge", "edge"), ("Brave", "brave"),
+            ("Opera", "opera"), ("Vivaldi", "vivaldi")]
+
+
+FRIENDLY_ERRORS = [
+    (r"Sign in to confirm (your age|you.re not a bot)|age-restricted|inappropriate for some users",
+     "Sign-in required (age restriction/bot check). Sign in or set a current cookies.txt "
+     "(Settings › Download › {site})."),
+    (r"Account authentication is required|only works when logged.in|empty media response|login required"
+     r"|requires? (?:a )?(?:login|sign.?in)|Use --cookies",
+     "{site} only shows this when you're signed in. Sign in to {site} in your browser and set "
+     "“Use cookies” to “Always (read from browser)” (Settings › Download › {site})."),
+    (r"Private video", "The video is private."),
+    (r"Video unavailable|This video is not available|removed by the uploader", "The video is not available anymore."),
+    (r"not available in your country|geo.?restrict", "The video is blocked in your country."),
+    (r"members-only|Join this channel", "Channel members only."),
+    (r"Unsupported URL", "This link is not supported."),
+    (r"is not a valid URL", "Invalid link."),
+    (r"HTTP Error 403|Requested format is not available|nsig extraction failed|Signature extraction failed",
+     "{site} changed something. Update yt-dlp (Settings › Updates) and try again."),
+    (r"ffmpeg not found|ffprobe and ffmpeg not found", "FFmpeg was not found (Settings › Updates)."),
+    (r"Live event will begin|is upcoming", "The live stream hasn't started yet."),
+]
+
+
+def friendly_error(raw: str, site: str = "YouTube") -> str:
+    for pattern, msg in FRIENDLY_ERRORS:
+        if re.search(pattern, raw, re.I):
+            return msg.replace("{site}", site)
+    general = errors.match(raw)  # disk full, file in use, no permission, network …
+    if general:
+        return general
+    raw = re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*)?(\S+:\s*)?", "", raw).strip()
+    return raw[:220] or "Unknown error (see log)"
+
+
+def parse_time(text: str) -> str | None:
+    """'1:23' / '01:02:03' / '83' -> normalized 'H:MM:SS' string, '' for empty, None for invalid."""
+    text = text.strip()
+    if not text:
+        return ""
+    if not re.fullmatch(r"\d+(:\d{1,2}){0,2}(\.\d+)?", text):
+        return None
+    return text
+
+
+SUBTITLE_FORMATS = [("SRT file", "srt"), ("VTT file", "vtt"), ("Plain text", "txt")]
+
+
+SUB_PART = ".hl-part"  # marks yt-dlp's raw subtitle file until it is cleaned and converted
+
+
+THUMB_EXTS = (".webp", ".jpg", ".jpeg", ".png")
+
+
+# "Title.f137.mp4", "Title.fhls-1080p.mp4": one stream, before video and audio are merged
+UNMERGED_RE = re.compile(r"\.f(?:\d+|hls|dash|http)[\w-]*\.\w+$")
+
+
+# offered as subtitle languages while no video is analyzed (e.g. for several links at once)
+COMMON_LANGS = ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "tr", "ru", "uk", "ja", "ko", "zh", "ar", "hi"]
+
+
+def system_lang() -> str:
+    return base_lang(QLocale.system().name()) or "en"
+
+
+@dataclass
+class DownloadOptions:
+    mode: str = "video"            # video | audio | subtitles | thumbnail (the picture only, as a .jpg)
+    video_quality: int = 0
+    compat: bool = True            # H.264/AAC MP4 that plays everywhere
+    audio_format: str = "mp3"
+    audio_quality: str = "0"
+    embed_thumbnail: bool = True
+    embed_metadata: bool = True
+    embed_chapters: bool = True
+    embed_subs: bool = False
+    playlist: bool = False
+    sponsorblock: bool = False
+    clip_start: str = ""
+    clip_end: str = ""
+    audio_lang: str = ""           # audio track language ("" = the original)
+    audio_name: str = ""
+    sub_format: str = "srt"        # srt | vtt | txt
+    sub_lang: str = ""             # yt-dlp subtitle key ("de", "en-orig") or a preferred language
+    sub_kind: str = ""             # manual | auto | translated; "" = real subtitles, else auto captions
+    sub_name: str = ""
+    sync_id: str = ""              # a synced link: yt-dlp keeps an archive, only new items are downloaded
+    normalize: bool = False        # audio: even out the volume afterwards (core/loudness.py)
+    split_chapters: bool = False   # one file per chapter (in a folder named after the video)
+    save_thumbnail: bool = False   # the thumbnail as a .jpg next to the file
+
+    def summary(self) -> str:
+        if self.mode == "thumbnail":
+            return "Thumbnail · JPG" + (" · Playlist" if self.playlist else "")
+        if self.mode == "subtitles":
+            fmt = {v: t for t, v in SUBTITLE_FORMATS}.get(self.sub_format, self.sub_format)
+            s = "Subtitles · " + fmt.replace(" file", "")
+            if self.sub_name:
+                s += f" · {self.sub_name}"
+            return s + (" · Playlist" if self.playlist else "")
+        if self.mode == "audio":
+            s = dict(AUDIO_FORMATS).get(self.audio_format, self.audio_format).split(" ")[0]
+            q = dict((v, k) for k, v in AUDIO_QUALITIES).get(self.audio_quality, "")
+            if self.audio_format in ("mp3", "m4a", "opus") and self.audio_quality != "0":
+                s += f" {q.split(' ')[0]}k"
+        else:
+            s = "MP4 " + (f"{self.video_quality}p" if self.video_quality else "best quality")
+        if self.audio_lang:
+            s += f" · {self.audio_name or self.audio_lang} audio"
+        if self.clip_start or self.clip_end:
+            s += f" · clip {self.clip_start or '0'}–{self.clip_end or 'end'}"
+        elif self.split_chapters:
+            s += " · by chapters"
+        if self.normalize and self.mode == "audio":
+            s += " · normalized"
+        if self.playlist:
+            s += " · Playlist"
+        return s
+
+
+_PATH_TYPES = ("home", "temp", "chapter", "subtitle", "thumbnail", "description", "infojson", "link",
+               "pl_thumbnail", "pl_description", "pl_infojson", "pl_video", "annotation")
+
+
+def output_roots(args: list[str], root: Path) -> list[Path]:
+    """Folders the user's own settings send files to besides ``root``: an absolute "File name" template, or
+    -P / -o in "Extra yt-dlp arguments". Files there are the download's own, so they count as ours."""
+    found: list[Path] = []
+    for flag, value in zip(args, args[1:]):
+        if flag not in ("-P", "--paths", "-o", "--output"):
+            continue
+        m = re.match(r"^([a-z_]+):(?![\\/])", value)
+        if m and m.group(1) in _PATH_TYPES:
+            value = value[m.end():]
+        if flag in ("-o", "--output"):
+            value = os.path.dirname(value.split("%(", 1)[0])
+        if not value:
+            continue
+        p = Path(value)
+        p = Path(os.path.normpath(p if p.is_absolute() else root / p))
+        if p == Path(p.anchor):  # "D:\Vids-%(uploader)s\…": a whole drive would count as the download's own
+            continue
+        found.append(p)
+    return found
+
+
+def _plain(o: DownloadOptions) -> DownloadOptions:
+    """Without the bookkeeping that doesn't change what gets downloaded (display names, sync id)."""
+    return replace(o, sync_id="", sub_name="", audio_name="")
+
+
+def download_variant(o: DownloadOptions) -> str:
+    """What exactly was downloaded: the same link as audio, a clip or other subtitles is something new."""
+    v = o.mode + (f"-{o.sub_lang}" if o.mode == "subtitles" else "")
+    if o.clip_start or o.clip_end:
+        v += f"-clip {o.clip_start}-{o.clip_end}"
+    return v
+
+
+def dir_key(mode: str) -> str:
+    return {"audio": "audio_dir", "subtitles": "subs_dir"}.get(mode, "video_dir")

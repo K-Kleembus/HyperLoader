@@ -23,7 +23,7 @@ from ..ui.widgets import Banner, Card, button, hbox, label, page_container, page
 from ..ui.drop_zone import DropZone
 from ..ui.controls import ElidedCombo, Segmented
 from .converter import MEDIA_EXT
-from .ytdlp_base import SUBTITLE_FORMATS
+from .ytdlp_options import SUBTITLE_FORMATS
 from .ytdlp_info import language_name
 
 ACCENT = T.Accent("#E8590C", "#F5B83D", on_accent="#1C1C1C")

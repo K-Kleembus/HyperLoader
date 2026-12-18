@@ -55,6 +55,6 @@ def test_installed_copy_gets_the_new_uninstaller(monkeypatch, tmp_path):
 
 def test_finished_downloads_just_say_saved():
     import inspect
-    from hyperloader.modules import music_base, ytdlp_base
-    for m in (music_base, ytdlp_base):
+    from hyperloader.modules import music_base, ytdlp_base, ytdlp_job
+    for m in (music_base, ytdlp_base, ytdlp_job):
         assert "Saved to {" not in inspect.getsource(m)  # "Saved to Instagram" read like an upload

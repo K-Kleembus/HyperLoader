@@ -19,7 +19,7 @@ from ..ui.job_list import JobList
 from ..ui.widgets import Card, button, hbox, label, page_container, page_header
 from ..ui.drop_zone import DropZone
 from ..ui.controls import ElidedCombo, Segmented
-from .ytdlp_base import AUDIO_FORMATS, AUDIO_QUALITIES, parse_time
+from .ytdlp_options import AUDIO_FORMATS, AUDIO_QUALITIES, parse_time
 
 ACCENT = T.Accent("#7C5CFF", "#38BDF8")
 VIDEO_EXT = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".wmv", ".flv", ".m4v", ".mpg", ".mpeg", ".ts", ".3gp", ".gif"}

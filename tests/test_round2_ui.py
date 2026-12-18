@@ -14,7 +14,7 @@ class Fake(Job):
 
 
 def test_own_output_folders_from_settings_count_as_ours(tmp_path):
-    from hyperloader.modules.ytdlp_base import output_roots
+    from hyperloader.modules.ytdlp_options import output_roots
     root = tmp_path / "Output" / "YouTube"
     args = ["-P", str(root), "-o", "%(title)s.%(ext)s", "-o", "E:/Archive/%(uploader)s/%(title)s.%(ext)s",
             "-P", "temp:D:/Temp", "--paths", "home:F:/Videos", "-o", "../Shared/%(title)s.%(ext)s"]
@@ -25,7 +25,7 @@ def test_own_output_folders_from_settings_count_as_ours(tmp_path):
 
 def test_same_link_other_options_is_not_a_duplicate(hl):
     from dataclasses import replace
-    from hyperloader.modules.ytdlp_base import DownloadOptions
+    from hyperloader.modules.ytdlp_options import DownloadOptions
     yt = hl.module("youtube")
     o = DownloadOptions(mode="audio", audio_format="mp3")
     j = hl.module("download").queue.add(Fake("youtube", "Song", "MP3"))

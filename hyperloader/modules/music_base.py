@@ -22,9 +22,7 @@ from types import SimpleNamespace
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (
-    QDialog, QHeaderView, QLineEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QDialog, QHeaderView, QLineEdit, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 
 from ..core import errors, loudness, sync
 from ..core.components import ytdlp_speed_args
@@ -40,7 +38,7 @@ from ..music import enrich, lyrics, tagging
 from ..music.model import UA, Collection, TrackMeta, safe_name
 from ..music.sources import GOOD_MATCH, Candidate, SearchSettings, find
 from ..ui.widgets import button, hbox, label
-from .ytdlp_base import friendly_error
+from .ytdlp_options import friendly_error
 
 FORMATS = [("Best quality (original, no conversion)", "best"),
            ("M4A / AAC (plays everywhere, mostly no conversion)", "m4a"),

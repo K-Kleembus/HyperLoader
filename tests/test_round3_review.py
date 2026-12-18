@@ -45,7 +45,8 @@ def test_retried_swap_never_deletes_the_only_old_copy(monkeypatch, tmp_path):
 
 def test_a_running_sync_counts_as_in_the_queue(hl):
     from hyperloader.core.jobs import Job
-    from hyperloader.modules.ytdlp_base import DownloadOptions, url_key
+    from hyperloader.modules.ytdlp_options import DownloadOptions
+    from hyperloader.modules.ytdlp_base import url_key
 
     class Fake(Job):
         def _start(self):
@@ -67,7 +68,7 @@ def test_a_running_sync_counts_as_in_the_queue(hl):
 
 
 def test_a_template_with_a_field_in_the_folder_name_doesnt_claim_the_drive(tmp_path):
-    from hyperloader.modules.ytdlp_base import output_roots
+    from hyperloader.modules.ytdlp_options import output_roots
     assert output_roots(["-o", "D:/Vids-%(uploader)s/%(title)s.%(ext)s"], tmp_path) == []
 
 

@@ -41,10 +41,11 @@ from ..ui.sync_bar import SyncBar
 from ..ui.widgets import Banner, Card, IconTile, PageHeader, button, hbox, label, page_container, retain_size
 from ..ui.controls import Segmented
 from .music_base import FORMATS, SOUNDCLOUD, MusicLinkModule, MusicTrackJob
-from .ytdlp_base import (
-    AUDIO_FORMATS, AUDIO_QUALITIES, COMMON_LANGS, SUBTITLE_FORMATS, VIDEO_QUALITIES, DownloadOptions, YtDlpModule,
-    parse_time, system_lang,
+from .ytdlp_options import (
+    AUDIO_FORMATS, AUDIO_QUALITIES, COMMON_LANGS, SUBTITLE_FORMATS, VIDEO_QUALITIES, DownloadOptions, parse_time,
+    system_lang,
 )
+from .ytdlp_base import YtDlpModule
 from .ytdlp_info import MediaInfo, base_lang, language_name, pick_subtitle, probe
 
 log = logging.getLogger("hyperloader.download")

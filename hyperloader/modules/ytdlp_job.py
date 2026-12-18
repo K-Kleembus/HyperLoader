@@ -1,0 +1,334 @@
+"""One yt-dlp download as a job: runs yt-dlp, reads its progress, finds the files it wrote, cleans up."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from glob import escape as glob_escape
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from ..core import loudness, subtitles, sync
+from ..core.history import url_key
+from ..core.jobs import Job
+from ..core.paths import CACHE_DIR, output_root
+from ..core.process import ProcessRunner
+from ..core.tasks import run_in_thread
+from .ytdlp_info import base_lang, language_name
+from .ytdlp_options import (
+    DownloadOptions, SUB_PART, THUMB_EXTS, UNMERGED_RE, download_variant, friendly_error, output_roots,
+)
+
+if TYPE_CHECKING:  # only for the type: ytdlp_base imports this file
+    from .ytdlp_base import YtDlpModule
+
+
+# ====================================================================== job
+class YtDlpJob(Job):
+    kind_icon = "download"
+    retryable = True
+
+    def __init__(self, module: "YtDlpModule", url: str, opts: DownloadOptions) -> None:
+        summary = opts.summary()
+        if opts.mode == "thumbnail" and not module.supports_video:
+            summary = summary.replace("Thumbnail", "Cover", 1)
+        super().__init__(module.id, url, summary)
+        self.module, self.url, self.opts = module, url, opts
+        self.accent = module.accent  # the card in the Download tab's list takes its site's color
+        self.kind_icon = {"audio": "audio", "subtitles": "subtitles", "thumbnail": "image"}.get(opts.mode, "video")
+        self.runner: ProcessRunner | None = None
+        self.used_cookies = False
+        self.last_error = ""
+        self.item_idx, self.item_total = 1, 1
+        self.stream_idx, self.stream_total = 0, 1
+        self.sub_files: list[Path] = []  # raw subtitle files written by yt-dlp
+        self.thumb_files: list[Path] = []  # "thumbnail" mode: pictures written by yt-dlp (before the .jpg conversion)
+        self.streams: list[Path] = []  # "[download] Destination:" files (cleaned up when canceled)
+        self.chapter_files: list[Path] = []  # "split by chapters": parts of the item being processed
+        self.split_sources: list[Path] = []  # full files that were split (deleted at the end)
+        self.part_tag = f"{SUB_PART}-{os.urandom(3).hex()}"  # own raw file name, jobs may run in parallel
+        self.source, self.variant = url_key(url), download_variant(opts)  # "already downloaded?" (history)
+
+    def clone(self) -> "Job":
+        return YtDlpJob(self.module, self.url, self.opts)
+
+    @property
+    def out_dir(self) -> Path:
+        return self.module.ctx.settings.get_path(self.module.folder_key(self.opts.mode)) or output_root()
+
+    def _start(self) -> None:
+        cookies = self.module.cookie_args(force=False)
+        self._run(cookies)
+
+    def _run(self, cookie_args: list[str]) -> None:
+        exe = self.module.ctx.components.get("ytdlp").locate()
+        if not exe:
+            self.fail("yt-dlp was not found (Settings › Updates).")
+            return
+        args = self.module.build_args(self.url, self.opts, self.out_dir, self.part_tag)
+        args[-2:-2] = cookie_args  # options must come before "-- <url>"
+        self.used_cookies = bool(cookie_args)
+        self.log.section(f"Download {'with cookies' if cookie_args else ''}".strip())
+        self.log.write(f"URL: {self.url}")
+        self.log.write(f"Target: {self.out_dir}")
+        self.runner = ProcessRunner(exe, args, cwd=self.out_dir,
+                                    env={"DENO_DIR": str(CACHE_DIR / "deno")}, parent=self)
+        self.log.write("Command: " + self.runner.command_line())
+        self.runner.line.connect(self.guarded(self._on_line))
+        self.runner.finished.connect(self.guarded(self._on_finished))
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        self._root = Path(os.path.normpath(self.out_dir.absolute()))  # fixed for this run (see _ours)
+        self._roots = [self._root, *output_roots(args, self._root)]
+        self.update(None, "Loading video info …")
+        self.runner.start()
+
+    def _cancel(self) -> None:
+        if self.runner:
+            self.runner.kill(then=self._delete_partials)  # locked until yt-dlp and its FFmpeg are gone
+        else:
+            self._delete_partials()
+
+    def _delete_partials(self) -> None:
+        """What a canceled download leaves behind: half-written raw subtitles, yt-dlp's .part/.ytdl files and
+        streams that were never merged ("Title.f137.mp4"). Only files this job announced; finished items stay."""
+        junk: list[Path] = []
+        for raw in self.sub_files:
+            junk += [p for p in (raw, raw.with_suffix(".srt")) if self.part_tag in p.name]
+        junk += [p for p in self.thumb_files if p.suffix.lower() != ".jpg"]  # not converted yet
+        for dest in self.streams:
+            unmerged = bool(UNMERGED_RE.search(dest.name))
+            if not (unmerged or Path(f"{dest}.part").exists()):
+                continue  # a finished file (e.g. an earlier video of the playlist)
+            junk += [Path(f"{dest}.part"), Path(f"{dest}.ytdl")]
+            if unmerged:
+                junk.append(dest)
+            junk += list(dest.parent.glob(glob_escape(dest.name) + ".part-Frag*"))
+            base = UNMERGED_RE.sub("", dest.name) if unmerged else dest.stem
+            junk += [dest.with_name(base + ext) for ext in THUMB_EXTS]  # fetched for embedding, never used
+        for p in junk:
+            if not self._written_now(p):
+                continue  # e.g. the user's own "Title.jpg" saved earlier: never touched
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def _written_now(self, p: Path) -> bool:
+        """Was this file written while this task ran? Only those are ever cleaned up."""
+        try:
+            return p.stat().st_mtime >= (self.started_at or 0) - 2
+        except OSError:
+            return False
+
+    # ---------------------------------------------------------------- output parsing
+    def _on_line(self, line: str) -> None:
+        if line.startswith("[HL:P]"):
+            self._on_progress(line[6:])
+            return
+        self.log.write(line)
+        if "cookies are no longer valid" in line and hasattr(self.module, "cookies_rejected"):
+            self.module.cookies_rejected()  # YouTube rotated or revoked the sign-in
+        if line.startswith("[HL:T]"):
+            try:
+                info = json.loads(line[6:])
+            except ValueError:
+                return
+            idx, total, fmt = str(info.get("playlist_index") or ""), str(info.get("n_entries") or ""), \
+                str(info.get("format_id") or "")
+            pl_title, title = str(info.get("playlist_title") or ""), str(info.get("title") or "")
+            self.item_idx = int(idx) if idx.isdigit() else 1
+            self.item_total = int(total) if total.isdigit() else 1
+            self.stream_idx, self.stream_total = 0, fmt.count("+") + 1
+            if self.opts.mode == "subtitles":
+                self.stream_total = 1
+            if self.opts.playlist and pl_title:
+                self.title = pl_title
+                self.subtitle = f"{self.opts.summary()} · {title}"
+            else:
+                self.title = title or self.title
+            self.update(self._overall(0), "Starting download …")
+        elif line.startswith("[HL:F]"):
+            if self.opts.mode == "thumbnail":
+                return  # the video's path (never written); the pictures are collected below
+            p = self._ours(line[6:])
+            if p is None:
+                return
+            if self.chapter_files:  # split: the parts are the result, the full file goes away
+                self.split_sources.append(p)
+                self.outputs += [c for c in self.chapter_files if c not in self.outputs]
+                self.chapter_files = []
+            elif p not in self.outputs:
+                self.outputs.append(p)
+        elif line.startswith("[SplitChapters] Chapter") and "Destination:" in line:
+            p = self._ours(line.split("Destination:", 1)[1])
+            if p is not None:
+                self.chapter_files.append(p)
+            self.update(None, f"Splitting chapters … {len(self.chapter_files)}" + self._item_suffix())
+        elif line.startswith("[info] Writing video subtitles to:"):
+            p = self._ours(line.split(":", 1)[1])
+            if p is not None:
+                self.sub_files.append(p)
+            self.update(None, "Downloading subtitles …" + self._item_suffix())
+        elif line.startswith("[info] Writing video thumbnail") and " to: " in line:
+            p = self._ours(line.split(" to: ", 1)[1])
+            if p is not None:
+                self.thumb_files.append(p)
+            self.update(self._overall(100), ("Saving thumbnail …" if self.module.supports_video else "Saving cover …")
+                        + self._item_suffix())
+        elif line.startswith("[SubtitlesConvertor]"):
+            self.update(None, "Converting subtitles …" + self._item_suffix())
+        elif line.startswith("[download] Destination:"):
+            self.stream_idx += 1
+            p = self._ours(line.split("Destination:", 1)[1])
+            if p is not None:
+                self.streams.append(p)
+        elif "has already been downloaded" in line:
+            self.update(self._overall(100), "Already exists")
+        elif line.startswith("ERROR:"):
+            self.last_error = line
+        else:
+            for tag, text in (("[Merger]", "Merging video and audio …"),
+                              ("[ExtractAudio]", "Converting audio …"),
+                              ("[VideoConvertor]", "Converting video …"),
+                              ("[EmbedThumbnail]", "Embedding thumbnail …"),
+                              ("[Metadata]", "Writing metadata …"),
+                              ("[ModifyChapters]", "Removing segments …"),
+                              ("[SponsorBlock]", "Querying SponsorBlock …"),
+                              ("[EmbedSubtitle]", "Embedding subtitles …"),
+                              ("[FixupM3u8]", "Repairing container …"),
+                              ("[download] Downloading item", None)):
+                if line.startswith(tag):
+                    if text:
+                        self.update(None, text + self._item_suffix())
+                    break
+
+    def _ours(self, raw: str) -> Path | None:
+        """A path from yt-dlp's output, accepted only inside this job's folder: these paths get deleted,
+        converted and opened, so nothing may point them elsewhere. Checked as text – touching a network path
+        to resolve it would already connect to it."""
+        p = Path(raw.strip())
+        if not raw.strip():
+            return None
+        p = Path(os.path.normpath(p if p.is_absolute() else self._root / p))
+        if any(p.is_relative_to(r) for r in getattr(self, "_roots", [self._root])):
+            return p
+        self.log.write(f"Ignored, not in the target folder: {p}")
+        return None
+
+    def _item_suffix(self) -> str:
+        return f"  ({self.item_idx}/{self.item_total})" if self.item_total > 1 else ""
+
+    def _overall(self, stream_pct: float) -> float:
+        s_idx = max(0, min(self.stream_idx, self.stream_total) - 1)
+        item_frac = (s_idx + stream_pct / 100) / self.stream_total
+        return min(100.0, ((self.item_idx - 1) + item_frac) / self.item_total * 100)
+
+    def _on_progress(self, data: str) -> None:
+        pct, speed, eta = (data.split("|") + ["", "", ""])[:3]
+        try:
+            p = float(pct.strip().rstrip("%"))
+        except ValueError:
+            return
+        what = "Downloading"
+        if self.stream_total > 1:
+            what = "Downloading video" if self.stream_idx <= 1 else "Downloading audio"
+        parts = [f"{what} · {p:.0f}%"]
+        if speed.strip() and "Unknown" not in speed and speed.strip() != "NA":
+            parts.append(speed.strip())
+        if eta.strip() and "Unknown" not in eta and eta.strip() != "NA":
+            parts.append(f"{eta.strip()} left")
+        self.update(self._overall(p), " · ".join(parts) + self._item_suffix())
+
+    def _on_finished(self, code: int) -> None:
+        if self.state.finished:  # canceled
+            return
+        if code == 0 and self.opts.mode == "subtitles":
+            self._finish_subtitles()
+            return
+        if code == 0 and self.opts.mode == "thumbnail":
+            self._finish_thumbnails()
+            return
+        if code == 0:
+            for full in self.split_sources:
+                if full not in self.outputs and self._written_now(full):  # not a download from before
+                    full.unlink(missing_ok=True)
+            ff = self.module.ctx.components.get("ffmpeg").locate()
+            files = [o for o in self.outputs if o.exists()]
+            if self.opts.normalize and self.opts.mode == "audio" and ff and files:
+                self.update(None, "Normalizing volume …")
+                run_in_thread(lambda: self._normalize(ff, files), self.guarded(lambda _: self._complete()),
+                              lambda e: self.fail_error(e, "Couldn't normalize the volume"))
+                return
+            self._complete()
+            return
+        # automatic second try with cookies (age restriction, bot check ...)
+        if not self.used_cookies and self.module.cookies_on_error():
+            self.log.write("Retrying with cookies …")
+            self.last_error = ""
+            self._run(self.module.cookie_args(force=True))
+            return
+        self.fail(friendly_error(self.last_error or "yt-dlp exited with an error", self.module.title))
+
+    def _normalize(self, ffmpeg: Path, files: list[Path]) -> None:
+        """Worker thread: one file after the other; stops when the task is canceled."""
+        for i, f in enumerate(files, 1):
+            if self.state.finished:
+                return
+            if len(files) > 1:
+                self.update_from_thread(i / len(files) * 100, f"Normalizing volume … ({i}/{len(files)})")
+            self.log.write(f"{f.name}:")
+            loudness.normalize(ffmpeg, f, self.log.write)
+
+    def _complete(self) -> None:
+        if self.state.finished:  # canceled while normalizing
+            return
+        n = len([o for o in self.outputs if o.exists()])
+        if self.opts.sync_id:
+            changes = {"last_sync": time.time()}
+            if self.title != self.url:
+                changes["title"] = self.title
+            sync.update(self.opts.sync_id, **changes)
+            if not n:  # nothing new: no toast, no history entry
+                self.quiet = self.no_history = True
+                self.succeed("Nothing new")
+                return
+            self.succeed(f"{n} new · saved to {self.out_dir.name}")
+            return
+        self.succeed("Saved" + (f" ({n} files)" if n > 1 else ""))
+
+    def _finish_subtitles(self) -> None:
+        """yt-dlp wrote 'name.hl-part.<lang>.srt': clean it and save it as 'name.<lang>.<format>'."""
+        for raw in self.sub_files:
+            src = next((p for p in (raw, raw.with_suffix(".srt")) if p.is_file()), None)
+            if src is None:
+                continue
+            name = src.name.replace(self.part_tag + ".", ".", 1)
+            dst = src.with_name(name).with_suffix("." + self.opts.sub_format)
+            try:
+                out = subtitles.convert_file(src, self.opts.sub_format, dst)
+            except (OSError, ValueError) as e:
+                self.log.write(f"Could not convert {src.name}: {e}")
+                continue
+            self.log.write(f"Saved: {out}")
+            if out not in self.outputs:
+                self.outputs.append(out)
+        n = len([o for o in self.outputs if o.exists()])
+        if not n:
+            lang = language_name(base_lang(self.opts.sub_lang)) if self.opts.sub_lang else ""
+            self.fail(f"No {lang} subtitles for this video." if lang else "This video has no subtitles.")
+            return
+        self.succeed("Saved" + (f" ({n} files)" if n > 1 else ""))
+
+
+    def _finish_thumbnails(self) -> None:
+        """yt-dlp wrote 'name.webp' (or .jpg/.png) and converted it to 'name.jpg'."""
+        for raw in self.thumb_files:
+            jpg = raw.with_suffix(".jpg")
+            out = jpg if jpg.is_file() else raw if raw.is_file() else None
+            if out is not None and out not in self.outputs:
+                self.outputs.append(out)
+        n = len(self.outputs)
+        if not n:
+            self.fail("This video has no thumbnail." if self.module.supports_video else "This link has no cover.")
+            return
+        self.succeed("Saved" + (f" ({n} files)" if n > 1 else ""))
