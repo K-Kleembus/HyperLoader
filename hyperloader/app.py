@@ -9,9 +9,7 @@ import threading
 from PySide6.QtCore import QByteArray, QElapsedTimer, QEvent, Qt, QThread, QTimer
 from PySide6.QtGui import QFont, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QVBoxLayout,
-)
+from PySide6.QtWidgets import QApplication, QMainWindow, QMenu, QStackedWidget, QSystemTrayIcon, QVBoxLayout
 
 from .core import components as comp_mod
 from .core import errors, integration, sync, tabs
@@ -19,7 +17,8 @@ from .core.context import AppContext
 from .core.icons import app_icon, icon
 from .core.logs import cleanup_old_logs, setup_logging
 from .core.paths import (
-    APP_DIR, INSTALLED, MIGRATION_LOG, OLD_INSTALLED_OUTPUT, OUTPUT_KEY, output_root, refresh_uninstaller, update_uninstall_entry,
+    APP_DIR, INSTALLED, MIGRATION_LOG, OLD_INSTALLED_OUTPUT, OUTPUT_KEY, output_root, refresh_uninstaller,
+    update_uninstall_entry,
 )
 from .core.settings import settings
 from .core.theme import TEXT_MUTED, theme
@@ -29,7 +28,8 @@ from .ui.backdrop import Backdrop
 from .ui import motion
 from .ui.header import AccentLine, Header
 from .ui.tool_chooser import ToolChooser
-from .ui.widgets import ToastHost, confirm
+from .ui.toasts import ToastHost
+from .ui.dialogs import confirm
 from .version import APP_NAME, VERSION
 
 log = logging.getLogger("hyperloader")

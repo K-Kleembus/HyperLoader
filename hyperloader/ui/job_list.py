@@ -11,7 +11,8 @@ from ..core import theme as T
 from ..core.icons import icon
 from ..core.jobs import Job, JobQueue, JobState
 from ..core.paths import open_file, open_in_explorer
-from .widgets import EmptyState, GlyphLabel, button, confirm, icon_button, label, scroll
+from .widgets import EmptyState, GlyphLabel, button, icon_button, label, scroll
+from .dialogs import confirm
 from . import motion
 
 CHUNK = 25  # cards built per event-loop pass: a 1000-song playlist fills in quickly without freezing the window

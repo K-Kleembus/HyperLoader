@@ -59,7 +59,7 @@ def _drop(zone, paths):
 
 def test_dropped_folder_is_read_without_blocking(hl, tmp_path):
     from conftest import pump_until
-    from hyperloader.ui.widgets import DropZone
+    from hyperloader.ui.drop_zone import DropZone
     (tmp_path / "a" / "b").mkdir(parents=True)
     for n in ("a/one.mp3", "a/b/two.flac", "a/notes.txt"):
         (tmp_path / n).write_bytes(b"x")
@@ -73,7 +73,7 @@ def test_dropped_folder_is_read_without_blocking(hl, tmp_path):
 
 
 def test_drop_without_usable_files_says_so(hl, tmp_path):
-    from hyperloader.ui.widgets import DropZone
+    from hyperloader.ui.drop_zone import DropZone
     f = tmp_path / "notes.txt"
     f.write_text("x")
     zone = DropZone("Drop songs here", "", {".mp3"}, "music")

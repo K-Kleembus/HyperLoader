@@ -21,7 +21,9 @@ from ..core.settings import Field
 from ..core.tasks import run_in_thread
 from ..core.theme import ACCENT_PINK_YELLOW
 from ..ui.job_list import JobList
-from ..ui.widgets import Banner, Card, DropZone, ElidedCombo, Segmented, button, hbox, label, page_container, page_header
+from ..ui.widgets import Banner, Card, button, hbox, label, page_container, page_header
+from ..ui.drop_zone import DropZone
+from ..ui.controls import ElidedCombo, Segmented
 
 log = logging.getLogger("hyperloader.instrumentler")
 

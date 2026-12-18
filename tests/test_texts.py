@@ -41,7 +41,7 @@ def test_questions_have_verb_buttons_not_yes_no():
 
 def test_confirm_box_buttons(hl):
     from PySide6.QtWidgets import QMessageBox
-    from hyperloader.ui.widgets import confirm_box
+    from hyperloader.ui.dialogs import confirm_box
     box = confirm_box(hl.win, "Quit?", "2 tasks still running. They'll be canceled.", "Quit", "Keep running")
     texts = {box.buttonRole(b): b.text() for b in box.buttons()}
     assert texts == {QMessageBox.AcceptRole: "Quit", QMessageBox.RejectRole: "Keep running"}

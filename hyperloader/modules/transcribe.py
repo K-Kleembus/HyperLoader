@@ -19,7 +19,9 @@ from ..core.paths import CACHE_DIR, MODELS_DIR, OUTPUT_KEY, WORKERS_DIR, open_in
 from ..core.process import ProcessRunner
 from ..core.settings import Field
 from ..ui.job_list import JobList
-from ..ui.widgets import Banner, Card, DropZone, ElidedCombo, Segmented, button, hbox, label, page_container, page_header
+from ..ui.widgets import Banner, Card, button, hbox, label, page_container, page_header
+from ..ui.drop_zone import DropZone
+from ..ui.controls import ElidedCombo, Segmented
 from .converter import MEDIA_EXT
 from .ytdlp_base import SUBTITLE_FORMATS
 from .ytdlp_info import language_name

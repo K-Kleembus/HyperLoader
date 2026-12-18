@@ -42,7 +42,7 @@ def test_same_link_other_options_is_not_a_duplicate(hl):
 
 
 def test_drop_note_is_not_cut_short_by_an_older_one(hl, tmp_path):
-    from hyperloader.ui.widgets import DropZone
+    from hyperloader.ui.drop_zone import DropZone
     zone = DropZone("Drop songs here", "", {".mp3"}, "music")
     zone._say("No audio files in there", 200)
     zone._say("Reading folder …")

@@ -16,7 +16,9 @@ from ..core.paths import OUTPUT_KEY, open_in_explorer, output_root
 from ..core.process import ProcessRunner
 from ..core.settings import Field
 from ..ui.job_list import JobList
-from ..ui.widgets import Card, DropZone, ElidedCombo, Segmented, button, hbox, label, page_container, page_header
+from ..ui.widgets import Card, button, hbox, label, page_container, page_header
+from ..ui.drop_zone import DropZone
+from ..ui.controls import ElidedCombo, Segmented
 from .ytdlp_base import AUDIO_FORMATS, AUDIO_QUALITIES, parse_time
 
 ACCENT = T.Accent("#7C5CFF", "#38BDF8")

@@ -72,7 +72,7 @@ def test_a_template_with_a_field_in_the_folder_name_doesnt_claim_the_drive(tmp_p
 
 
 def test_exactly_the_limit_isnt_called_capped(hl, tmp_path):
-    from hyperloader.ui.widgets import DropZone
+    from hyperloader.ui.drop_zone import DropZone
     zone = DropZone("Drop songs here", "", {".mp3"}, "music")
     zone.LIMIT = 3
     d = tmp_path / "songs"
