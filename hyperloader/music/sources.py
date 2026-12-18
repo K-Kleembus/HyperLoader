@@ -272,7 +272,7 @@ def probe_soundcloud(exe: Path, c: Candidate) -> bool:
     """Look at the real formats. Returns False if the track can't be downloaded (DRM / private)."""
     d = _ytdlp_json(exe, [c.url], timeout=60)
     if not d or not d.get("formats"):
-        c.reasons.append("not downloadable (DRM/private)")
+        c.reasons.append("its formats couldn't be read: DRM, private or no connection")
         return False
     best = 0
     for f in d["formats"]:
@@ -368,6 +368,7 @@ def find(meta: TrackMeta, ytdlp: Path | None, cfg: SearchSettings, log_fn=lambda
                 break
             if not probe_soundcloud(ytdlp, c):
                 c.score = 0.0
+                log_fn(f"SoundCloud: “{c.title}” can't be downloaded ({c.reasons[-1]})")
             else:
                 log_fn(f"SoundCloud formats: {c.title} -> {c.quality_label}")
     if not cands and errs and not answered:  # nobody could be asked (offline): say that, not "no match"

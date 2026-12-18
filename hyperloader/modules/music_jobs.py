@@ -139,6 +139,8 @@ class MusicTrackJob(Job):
         self.runner: ProcessRunner | None = None
         self.last_error = ""
         self.got_format = ""
+        self._fid = ""  # format yt-dlp picked in this attempt
+        self._skip_formats: set[str] = set()  # formats of the chosen version whose server couldn't be reached
         self.no_match = False  # failed because no source had a good match -> offer "Choose version"
         self._tmp: Path | None = None
         self._ffmpeg: Path | None = None  # set when the volume gets normalized
@@ -279,6 +281,7 @@ class MusicTrackJob(Job):
         c = good[0]
         self.attempts.append(c)
         self.chosen = c
+        self._skip_formats = set()
         self._download(c)
 
     def _youtube_cookies(self) -> list[str]:
@@ -300,6 +303,7 @@ class MusicTrackJob(Job):
         sel = c.format_selector
         if fmt == "m4a" and c.source in ("ytmusic", "youtube"):
             sel = "141/140/bestaudio[ext=m4a]/bestaudio/best"
+        sel = without_formats(sel, self._skip_formats)
         args = ["--ignore-config", "--newline", "--no-colors", "--encoding", "utf-8", "--no-playlist",
                 "--no-quiet", "--progress", "--force-overwrites", "--cache-dir", str(CACHE_DIR / "yt-dlp"),
                 "--print", "before_dl:[HL:Q]%(format_id)s|%(acodec)s|%(abr)s",
@@ -335,6 +339,7 @@ class MusicTrackJob(Job):
         self.runner.finished.connect(self.guarded(self._on_finished))
         self._tmp = None
         self.last_error = ""
+        self._fid = ""
         self.update(0, f"Downloading from {c.source_label} …")
         self.runner.start()
 
@@ -365,8 +370,11 @@ class MusicTrackJob(Job):
             self.update(p * 0.9, txt)
             return
         self.log.write(line)
+        if self.last_error.strip() == "ERROR:":  # yt-dlp put the message on the next line
+            self.last_error = "ERROR: " + line
         if line.startswith("[HL:Q]"):
             fid, acodec, abr = (line[6:].split("|") + ["", ""])[:3]
+            self._fid = fid.strip()
             codec = {"opus": "Opus", "mp4a.40.2": "AAC", "mp4a.40.5": "AAC", "mp3": "MP3", "flac": "FLAC",
                      "vorbis": "Vorbis"}.get(acodec, acodec.split(".")[0].upper() if acodec not in ("", "NA", "none") else "")
             try:
@@ -397,6 +405,14 @@ class MusicTrackJob(Job):
                     and self._youtube_cookies()):
                 self.log.write("Age-restricted. Retrying with your YouTube sign-in …")
                 self._download(self.chosen, with_cookies=True)
+                return
+            # the page loaded, but the server of this one format can't be found (YouTube sometimes hands out a
+            # server name that doesn't exist): the same version in another format usually lives elsewhere
+            if (self._fid and self._fid not in self._skip_formats and len(self._skip_formats) < 3
+                    and re.search(r"Failed to resolve|getaddrinfo failed|Errno 1100[14]", self.last_error)):
+                self._skip_formats.add(self._fid)
+                self.log.write(f"The server for format {self._fid} can't be reached. Trying another format …")
+                self._download(self.chosen, with_cookies=self.used_cookies)
                 return
             self._next_candidate()
             return
@@ -462,6 +478,16 @@ class MusicTrackJob(Job):
     def _end(self) -> None:
         self.cover = None  # the original-size picture (MBs): a 1000-song list must not keep 1000 of them
         super()._end()
+
+
+def without_formats(sel: str, skip: set[str]) -> str:
+    """A yt-dlp format selector that leaves out the given format ids: "774/251/140/bestaudio" without 251 is
+    "774/140/bestaudio[format_id!=251]"."""
+    if not skip:
+        return sel
+    no = "".join(f"[format_id!={f}]" for f in sorted(skip))
+    parts = [p for p in sel.split("/") if p not in skip]
+    return "/".join(p if p.isdigit() else p + no for p in parts)
 
 
 # final file -> the song (source id) that wrote it in this session: same name, other song = keep both

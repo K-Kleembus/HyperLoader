@@ -5,9 +5,15 @@ so a 4 MB song takes minutes. Every piece fetched with its own request starts fa
 https formats of known size this downloads the file in pieces over several connections into yt-dlp's
 usual ".part" file – same bytes, same file names, same progress lines – and falls back to yt-dlp's own
 download on any problem. Importing the module installs it (yt-dlp imports every plugin module on start).
+
+Also: YouTube sometimes hands out a server name that no DNS knows (seen Dec 2026: "rr4---sn-2oh0j5-5c" was
+NXDOMAIN even at Google's own name servers). Every link names a second server for that case ("mn" = the two
+nodes, "fvip" = the number to use there), which is what YouTube's own player falls back to; so does this.
 """
 import os
+import socket
 import time
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 try:  # a future yt-dlp may move these: then yt-dlp simply downloads as usual
@@ -102,7 +108,46 @@ def _parallel(fd, filename, info):
     return True
 
 
+def fallback_url(url: str, resolves=None) -> str | None:
+    """The same link on YouTube's fallback server, if its own server can't be found; else None."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if not host.endswith(".googlevideo.com"):
+        return None
+    q = parse_qs(parts.query)
+    nodes = (q.get("mn") or [""])[0].split(",")
+    fvip = (q.get("fvip") or [""])[0]
+    if len(nodes) < 2 or not fvip.isdigit() or not nodes[1].startswith("sn-"):
+        return None
+    if (resolves or _resolves)(host):
+        return None
+    return urlunsplit(parts._replace(netloc=f"rr{fvip}---{nodes[1]}.googlevideo.com"))
+
+
+_known: dict = {}
+
+
+def _resolves(host: str) -> bool:
+    if host not in _known:
+        try:
+            socket.getaddrinfo(host, 443)
+            _known[host] = True
+        except socket.gaierror:
+            _known[host] = False
+        except OSError:  # anything else (offline …): not this case, leave the link alone
+            _known[host] = True
+    return _known[host]
+
+
 def real_download(self, filename, info_dict):
+    try:
+        alt = fallback_url(info_dict.get("url") or "")
+        if alt:
+            self.to_screen(f"[HL] YouTube's server {urlsplit(info_dict['url']).hostname} doesn't exist, "
+                           f"using its fallback server {urlsplit(alt).hostname}")
+            info_dict["url"] = alt
+    except Exception:  # noqa: BLE001 - never stop a download over this
+        pass
     try:
         suitable = _suitable(self, filename, info_dict)
     except Exception:  # noqa: BLE001 - e.g. a renamed internal in a future yt-dlp

@@ -126,6 +126,8 @@ class YtDlpJob(Job):
             self._on_progress(line[6:])
             return
         self.log.write(line)
+        if self.last_error.strip() == "ERROR:":  # yt-dlp put the message on the next line
+            self.last_error = "ERROR: " + line
         if "cookies are no longer valid" in line and hasattr(self.module, "cookies_rejected"):
             self.module.cookies_rejected()  # YouTube rotated or revoked the sign-in
         if line.startswith("[HL:T]"):

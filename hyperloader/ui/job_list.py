@@ -4,7 +4,7 @@ from __future__ import annotations
 import bisect
 import weakref
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QProgressBar, QVBoxLayout, QWidget
 
 from ..core import theme as T
@@ -77,7 +77,7 @@ class JobCard(QFrame):
         self.btn_retry = icon_button("retry", "Try again", lambda: self.queue.retry(self.job))
         self.btn_cancel = icon_button("cancel", "Cancel", self.job.cancel)
         # everything else (log, remove, clear finished, cancel all ...) is in this menu / right-click
-        self.btn_more = icon_button("more", "More", lambda: self._menu(self.btn_more.geometry().center()))
+        self.btn_more = icon_button("more", "More", lambda: self._menu(None))
         # queue actions that can show up as a labeled button on the card (e.g. "Choose version")
         self.inline_btns = [(a, button(a.inline_label, a.icon, on_click=lambda a=a: a.callback(self.job)))
                             for a in queue.actions if a.can_inline]
@@ -262,7 +262,15 @@ class JobCard(QFrame):
             m.addAction(icon("clear"), "Clear all finished", lambda: q.remove_many(finished))
         if sum(1 for x in jobs if not x.state.finished) > 1:
             m.addAction(icon("cancel"), "Cancel all", self._cancel_all)
-        m.exec(self.mapToGlobal(pos))
+        if pos is None:  # the "…" button: right under it, right edges lined up (as menus open from a button)
+            b = self.btn_more
+            self._show_menu(m, b.mapToGlobal(QPoint(b.width() - m.sizeHint().width(), b.height() + 2)))
+        else:  # right-click: at the mouse
+            self._show_menu(m, self.mapToGlobal(pos))
+
+    @staticmethod
+    def _show_menu(m: QMenu, at: QPoint) -> None:
+        m.exec(at)
 
     def _cancel_all(self) -> None:
         if confirm(self, "Cancel all", "Cancel all running and queued tasks?", "Cancel all", "Keep running"):
