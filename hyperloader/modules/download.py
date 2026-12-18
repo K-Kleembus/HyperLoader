@@ -193,14 +193,14 @@ class DownloaderView(QObject):
         self._build(q)
 
     def _site_chips(self) -> list[QWidget]:
-        """One chip per site the Download tab takes ("Other sites" last, as "1000+ more sites")."""
-        sites = self.hub.sites()
-        sites = [m for m in sites if m.id != "web"] + [m for m in sites if m.id == "web"]
+        """One chip per named site the Download tab takes. Not "Other sites": the page says "1000+" already,
+        and a generic chip among the brands breaks the row."""
         chips = []
-        for m in sites:
+        for m in self.hub.sites():
+            if m.id == "web":
+                continue
             c = Card(padding=10, spacing=0)
-            c.add(hbox(IconTile(m.icon, 26, m.accent), label("1000+ more sites" if m.id == "web" else m.title),
-                       spacing=10))
+            c.add(hbox(IconTile(m.icon, 26, m.accent), label(m.title), spacing=10))
             c.setToolTip(m.description)
             chips.append(c)
         return chips

@@ -1,8 +1,9 @@
 """A row of chips that drifts from right to left in an endless loop (e.g. the sites the Download tab takes).
 
 Two copies of the chips side by side: when the first copy has scrolled out, the strip jumps back by exactly
-its width, which looks the same, so the loop has no seam. Hovering pauses it (time to read a tooltip),
-it only runs while it's on screen, and stands still when Windows' animation effects are off.
+its width, which looks the same, so the loop has no seam. It keeps running under the mouse (a strip that
+stops on hover looks stuck); it only runs while it's on screen, and stands still when Windows' animation
+effects are off.
 The edges fade out instead of cutting chips off.
 """
 from __future__ import annotations
@@ -32,7 +33,6 @@ class Marquee(QWidget):
         self.strip.adjustSize()
         self.setFixedHeight(self.strip.sizeHint().height())
         self.offset = 0.0
-        self.paused = False
         self.moving = motion.enabled()
         self._clock = QElapsedTimer()
         self._timer = QTimer(self, interval=16, timerType=Qt.PreciseTimer, timeout=self._tick)
@@ -47,7 +47,7 @@ class Marquee(QWidget):
     def _tick(self) -> None:
         dt = self._clock.restart() / 1000
         win = self.window()
-        if self.paused or not self.moving or (win is not None and win.isMinimized()):
+        if not self.moving or (win is not None and win.isMinimized()):
             return
         self.offset = (self.offset + self.speed * min(dt, 0.1)) % self.loop_width()
         self.strip.move(-round(self.offset), 0)
@@ -60,14 +60,6 @@ class Marquee(QWidget):
     def hideEvent(self, e) -> None:  # noqa: N802
         super().hideEvent(e)
         self._timer.stop()
-
-    def enterEvent(self, e) -> None:  # noqa: N802
-        self.paused = True
-        super().enterEvent(e)
-
-    def leaveEvent(self, e) -> None:  # noqa: N802
-        self.paused = False
-        super().leaveEvent(e)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
