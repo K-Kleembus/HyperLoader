@@ -1,15 +1,12 @@
 """Settings tab: General, Tab bar, Updates, About, then the settings of each tool (pinned ones listed, the rest under
-"More tools") – forms are generated from the modules' fields."""
+"More tools") – forms are generated from the modules' fields (building blocks: ``settings_form.py``)."""
 from __future__ import annotations
 
 import subprocess
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QGuiApplication
-from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QSpinBox, QStackedWidget,
-    QWidget,
-)
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QListWidget, QListWidgetItem, QStackedWidget, QWidget
 
 from ..core import integration, sync, tabs
 from ..core import theme as T
@@ -25,13 +22,10 @@ from ..core.theme import ACCENT_BLUE
 from ..ui.component_progress import ComponentProgress
 from ..ui.job_list import open_log
 from ..ui.tab_bar_editor import SECTIONS as TOOL_SECTIONS, TabBarEditor
-from ..ui.widgets import (
-    Card, ClickableCard, GlyphLabel, IconTile, button, hbox, icon_button, label, page_container, retain_size, scroll,
-    vbox,
-)
-from ..ui.controls import PathPicker
+from ..ui.widgets import Card, ClickableCard, GlyphLabel, IconTile, button, hbox, label, page_container, scroll, vbox
 from ..ui.dialogs import confirm
 from ..version import APP_NAME, VERSION
+from .settings_form import FieldEditor, TabFolders, build_form, form_card, hbox_widget
 
 
 def general_fields(modules) -> list[Field]:
@@ -55,12 +49,6 @@ OUTPUT_FIELD = Field(OUTPUT_KEY, "Output folder", "folder", section="Folders",
                      default_factory=lambda: str(DEFAULT_OUTPUT_DIR))
 
 
-def tab_folder_fields(modules) -> list[tuple["ToolModule", Field]]:
-    """The save folders of all tabs (AI model folders are not output)."""
-    return [(m, f) for m in modules if m.id != "settings" for f in m.settings_fields()
-            if f.kind == "folder" and "model" not in f.key]
-
-
 # "Windows integration" card on the General page (applied by app.py when they change)
 INTEGRATION_FIELDS = [
     Field(integration.PROTOCOL_KEY, "Links from the browser", "bool", False, section="Windows integration",
@@ -78,188 +66,6 @@ UPDATE_FIELDS = [
     Field("updates.token", "GitHub token", "secret", "", section="Update settings",
           help="Only needed for private update channels. Empty = taken from the signed-in GitHub CLI (gh)."),
 ]
-
-
-def secret_edit(text: str = "") -> QLineEdit:
-    """Line edit for confidential values: hidden, with an eye button to show/hide them."""
-    w = QLineEdit(text)
-    w.setEchoMode(QLineEdit.Password)
-    act = w.addAction(icon("eye", T.TEXT_MUTED), QLineEdit.TrailingPosition)
-    act.setToolTip("Show")
-
-    def toggle() -> None:
-        hidden = w.echoMode() == QLineEdit.Password
-        w.setEchoMode(QLineEdit.Normal if hidden else QLineEdit.Password)
-        act.setIcon(icon("eye_off" if hidden else "eye", T.TEXT_MUTED))
-        act.setToolTip("Hide" if hidden else "Show")
-    act.triggered.connect(toggle)
-    return w
-
-
-class FieldEditor(QWidget):
-    """The control for one Field + a reset button (space is always reserved, so rows line up)."""
-
-    def __init__(self, ctx, f: Field) -> None:
-        super().__init__()
-        self.ctx, self.f = ctx, f
-        s = ctx.settings
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(T.GAP)
-        v = s.get(f.key)
-        if f.kind == "bool":
-            w = QCheckBox()
-            w.setChecked(bool(v))
-            w.toggled.connect(lambda x: s.set(f.key, x))
-        elif f.kind == "int":
-            w = QSpinBox()
-            w.setRange(f.minimum, f.maximum)
-            w.setValue(int(v or 0))
-            w.setFixedWidth(110)
-            w.valueChanged.connect(lambda x: s.set(f.key, x))
-            if f.unit:  # "30 days" / "1 day"
-                def set_suffix(x: int, w=w, unit=f.unit) -> None:
-                    w.setSuffix(f" {unit}" + ("" if x == 1 else "s"))
-                set_suffix(w.value())
-                w.valueChanged.connect(set_suffix)
-        elif f.kind == "choice":
-            w = QComboBox()
-            for t, val in f.choices:
-                w.addItem(t, val)
-            w.setCurrentIndex(max(0, w.findData(v)))
-            w.setMinimumWidth(320)
-            w.currentIndexChanged.connect(lambda *_: s.set(f.key, w.currentData()))
-        elif f.kind in ("folder", "file", "exe"):
-            w = PathPicker("folder" if f.kind == "folder" else "file", f.file_filter,
-                           placeholder="Use default" if not f.default_factory else "")
-            p = s.get_path(f.key)
-            w.set_text(str(p) if p else "")
-            w.changed.connect(lambda t: s.set(f.key, t) if t else s.reset(f.key))
-        else:
-            w = secret_edit(str(v or "")) if f.kind == "secret" else QLineEdit(str(v or ""))
-            w.setPlaceholderText(str(f.default or ""))
-            w.editingFinished.connect(lambda: s.set(f.key, w.text().strip()))
-        self.editor = w
-        expand = not isinstance(w, (QSpinBox, QCheckBox, QComboBox))
-        lay.addWidget(w, 1 if expand else 0)
-        if not expand:
-            lay.addStretch(1)
-        self.reset_btn = retain_size(icon_button("retry", "Reset to default", self._reset))
-        lay.addWidget(self.reset_btn)
-        self.reset_btn.setVisible(not s.is_default(f.key))
-        s.changed.connect(self._on_changed)
-
-    def _on_changed(self, key, _v) -> None:
-        follows = self.f.kind == "folder" and key != self.f.key and self.ctx.settings.is_default(self.f.key)
-        if key == OUTPUT_KEY and follows:  # a default folder inside the output folder moved along
-            p = self.ctx.settings.get_path(self.f.key)
-            self.editor.set_text(str(p) if p else "")
-        if key == self.f.key:
-            try:
-                self.reset_btn.setVisible(not self.ctx.settings.is_default(key))
-            except RuntimeError:
-                pass
-
-    def _reset(self) -> None:
-        s, f, w = self.ctx.settings, self.f, self.editor
-        s.reset(f.key)
-        v = s.get(f.key)
-        if isinstance(w, QCheckBox):
-            w.setChecked(bool(v))
-        elif isinstance(w, QSpinBox):
-            w.setValue(int(v or 0))
-        elif isinstance(w, QComboBox):
-            w.setCurrentIndex(max(0, w.findData(v)))
-        elif isinstance(w, PathPicker):
-            p = s.get_path(f.key)
-            w.set_text(str(p) if p else "")
-        else:
-            w.setText(str(v or ""))
-
-
-class TabFolders(QWidget):
-    """Which tabs save somewhere else than the output folder – and one click to bring them all back."""
-
-    def __init__(self, ctx) -> None:
-        super().__init__()
-        self.ctx = ctx
-        self.text = label("", "muted", wrap=True)
-        self.btn = button("Use the output folder everywhere", "retry", on_click=self._reset)
-        lay = hbox(self.text, self.btn, spacing=T.GAP)
-        lay.setStretch(0, 1)
-        self.setLayout(lay)
-        ctx.settings.changed.connect(self._on_setting)
-        self.refresh()
-
-    def custom(self) -> list[tuple[str, str]]:
-        """(key, "YouTube (video)") of every tab folder that was set by hand."""
-        out = []
-        for m, f in tab_folder_fields(self.ctx.modules):
-            if not self.ctx.settings.is_default(f.key):
-                kind = f.label.replace(" folder", "").lower()
-                out.append((f.key, m.title + (f" ({kind})" if f.label not in ("Folder", "Output folder") else "")))
-        return out
-
-    def _on_setting(self, key: str, _v) -> None:
-        if key.endswith(("_dir", ".dir")):
-            self.refresh()
-
-    def refresh(self) -> None:
-        own = self.custom()
-        self.text.setText("Own folder: " + ", ".join(n for _, n in own) if own
-                          else "All tabs save into the output folder.")
-        self.btn.setVisible(bool(own))
-
-    def _reset(self) -> None:
-        own = self.custom()
-        names = "\n".join(f"• {n}" for _, n in own)
-        if confirm(self, "Use the output folder everywhere",
-                   f"These tabs save into the output folder again:\n\n{names}\n\nFiles already saved stay where they are.",
-                   "Use output folder"):
-            for key, _ in own:
-                self.ctx.settings.reset(key)
-
-
-def form_card(title: str, rows: list[tuple[str, QWidget, str]]) -> Card:
-    """A card with a 2-column grid: fixed-width label column | control column. Help text sits under the control."""
-    card = Card(padding=20, spacing=14)
-    card.add(label(title, "h3"))
-    grid = QGridLayout()
-    grid.setHorizontalSpacing(16)
-    grid.setVerticalSpacing(4)
-    grid.setColumnMinimumWidth(0, T.LABEL_COL)
-    grid.setColumnStretch(1, 1)
-    r = 0
-    for i, (text, widget, help_text) in enumerate(rows):
-        if i:
-            grid.setRowMinimumHeight(r, 10)  # gap between fields
-            r += 1
-        lb = label(text, "formlabel", wrap=True)
-        lb.setFixedWidth(T.LABEL_COL)
-        lb.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        grid.addWidget(lb, r, 0, Qt.AlignTop)
-        grid.addWidget(widget, r, 1)
-        r += 1
-        if help_text:
-            grid.addWidget(label(help_text, "faint", wrap=True), r, 1)
-            r += 1
-    card.body.addLayout(grid)
-    return card
-
-
-def build_form(ctx, fields: list[Field]) -> QWidget:
-    """Render a list of fields grouped by section into cards."""
-    host = QWidget()
-    host.setObjectName("Transparent")
-    lay = vbox(spacing=16)
-    host.setLayout(lay)
-    sections: dict[str, list[Field]] = {}
-    for f in fields:
-        sections.setdefault(f.section or "General", []).append(f)
-    for name, fs in sections.items():
-        lay.addWidget(form_card(name, [(f.label, FieldEditor(ctx, f), f.help) for f in fs]))
-    lay.addStretch(1)
-    return host
 
 
 class SettingsModule(ToolModule):
@@ -689,11 +495,3 @@ class SettingsModule(ToolModule):
             return
         self.ctx.uninstalling = True
         self.ctx.window.close()
-
-
-def hbox_widget(*items) -> QWidget:
-    """Row of widgets as one widget, left-aligned (for the control column of a form)."""
-    w = QWidget()
-    w.setObjectName("Transparent")
-    w.setLayout(hbox(*items, "stretch"))
-    return w
