@@ -40,7 +40,8 @@ from ..ui.marquee import Marquee
 from ..ui.sync_bar import SyncBar
 from ..ui.widgets import Banner, Card, IconTile, PageHeader, button, hbox, label, page_container, retain_size
 from ..ui.controls import Segmented
-from .music_base import FORMATS, SOUNDCLOUD, MusicLinkModule, MusicTrackJob
+from .music_jobs import FORMATS, SOUNDCLOUD, MusicTrackJob
+from .music_base import MusicLinkModule
 from .ytdlp_options import (
     AUDIO_FORMATS, AUDIO_QUALITIES, COMMON_LANGS, SUBTITLE_FORMATS, VIDEO_QUALITIES, DownloadOptions, parse_time,
     system_lang,

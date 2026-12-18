@@ -3,7 +3,7 @@ a canceled song leaves no temp file behind."""
 import time
 
 from hyperloader.core.jobs import Job
-from hyperloader.modules.music_base import MusicTrackJob
+from hyperloader.modules.music_jobs import MusicTrackJob
 from hyperloader.music.model import TrackMeta
 
 

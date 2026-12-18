@@ -123,7 +123,7 @@ def test_sync_runs_once_at_a_time(hl):
 
 def test_m3u_names_stay_on_one_line(hl, tmp_path):
     from types import SimpleNamespace
-    from hyperloader.modules.music_base import CollectionRun
+    from hyperloader.modules.music_jobs import CollectionRun
     song = tmp_path / "a.mp3"
     song.write_bytes(b"x")
     meta = SimpleNamespace(duration=200, artist="Band\n\\\\evil.test\\share\\x.exe", title="T")
@@ -136,7 +136,7 @@ def test_m3u_names_stay_on_one_line(hl, tmp_path):
 
 
 def test_covers_only_from_web_addresses():
-    from hyperloader.modules.music_base import full_size
+    from hyperloader.modules.music_jobs import full_size
     assert full_size("file:///C:/Users/me/secret.jpg") == []
     assert full_size("https://i.scdn.co/image/ab67616d0000b273abc")[0].endswith("ab67616d000082c1abc")
 

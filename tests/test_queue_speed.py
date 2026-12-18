@@ -59,7 +59,7 @@ def test_cards_build_only_buttons_they_can_show(hl):
 
 
 def test_finished_song_lets_go_of_its_cover(hl):
-    from hyperloader.modules.music_base import MusicTrackJob
+    from hyperloader.modules.music_jobs import MusicTrackJob
     job = MusicTrackJob.__new__(MusicTrackJob)
     Job.__init__(job, "spotify", "Song", "")
     job.cover = b"x" * 1000
