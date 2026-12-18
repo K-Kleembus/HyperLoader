@@ -23,8 +23,6 @@ AUDIO_FORMATS = [("MP3", "mp3"), ("M4A (AAC)", "m4a"), ("Opus", "opus"), ("FLAC 
 AUDIO_QUALITIES = [("Best (VBR)", "0"), ("320 kbit/s", "320K"), ("192 kbit/s", "192K"), ("128 kbit/s", "128K")]
 
 
-BROWSERS = [("Firefox", "firefox"), ("Chrome", "chrome"), ("Edge", "edge"), ("Brave", "brave"),
-            ("Opera", "opera"), ("Vivaldi", "vivaldi")]
 
 
 FRIENDLY_ERRORS = [
@@ -33,8 +31,8 @@ FRIENDLY_ERRORS = [
      "(Settings › Download › {site})."),
     (r"Account authentication is required|only works when logged.in|empty media response|login required"
      r"|requires? (?:a )?(?:login|sign.?in)|Use --cookies",
-     "{site} only shows this when you're signed in. Sign in to {site} in your browser and set "
-     "“Use cookies” to “Always (read from browser)” (Settings › Download › {site})."),
+     "{site} only shows this when you're signed in. Set a cookies.txt from {site} under Settings › Download › "
+     "{site} › Cookies."),
     (r"Private video", "The video is private."),
     (r"Video unavailable|This video is not available|removed by the uploader", "The video is not available anymore."),
     (r"not available in your country|geo.?restrict", "The video is blocked in your country."),

@@ -14,6 +14,7 @@ The options themselves are in ``ytdlp_options.py``, one running download in ``yt
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -28,9 +29,13 @@ from ..core.paths import APP_DIR, CACHE_DIR, output_root
 from ..core.settings import Field
 from .ytdlp_info import base_lang
 from .ytdlp_job import YtDlpJob
-from .ytdlp_options import BROWSERS, DownloadOptions, SUB_PART, _plain, dir_key, download_variant, system_lang
+from .ytdlp_options import DownloadOptions, SUB_PART, _plain, dir_key, download_variant, system_lang
 
 URL_RE = re.compile(r"https?://\S+", re.I)
+
+
+def firefox_installed() -> bool:
+    return (Path(os.environ.get("APPDATA", "")) / "Mozilla" / "Firefox" / "Profiles").is_dir()
 
 
 # ====================================================================== module
@@ -83,12 +88,9 @@ class YtDlpModule(ToolModule):
             Field(f"{p}.sub_langs", "Subtitle languages", "text", "de.*,en.*", section="Downloads",
                   help="Used by “Embed subtitles” in video downloads"),
             Field(f"{p}.cookies_mode", "Use cookies", "choice", "on_error", section="Cookies",
-                  choices=[("Never", "never"), ("Only when a download fails", "on_error"),
-                           ("Always (cookies.txt)", "always"), ("Always (read from browser)", "browser")],
-                  help="Only needed for age-restricted/private videos. Firefox works most reliably."),
+                  choices=self.cookie_choices(), help="For age-restricted and private videos."),
             Field(f"{p}.cookies_file", "cookies.txt", "file", section="Cookies",
                   default_factory=lambda: str(APP_DIR / "cookies.txt"), file_filter="Cookies (*.txt)"),
-            Field(f"{p}.cookies_browser", "Browser for cookies", "choice", "firefox", choices=BROWSERS, section="Cookies"),
             Field(f"{p}.extra_args", "Extra yt-dlp arguments", "text", "", section="Advanced"),
         ]
 
@@ -96,6 +98,11 @@ class YtDlpModule(ToolModule):
         return self.ctx.settings.get(f"{self.id}.{name}", default)
 
     # ---------------------------------------------------------------- cookies
+    def cookie_choices(self) -> list[tuple[str, str]]:
+        """Only what works here: Chrome, Edge, Opera & co. lock their cookies away from other programs, so reading
+        them straight from a browser only works with Firefox, and is offered only when it's installed."""
+        out = [("Never", "never"), ("Only when a download fails", "on_error"), ("Always (cookies.txt)", "always")]
+        return out + [("Always, from Firefox", "browser")] if firefox_installed() else out
     def _cookie_file(self) -> Path | None:
         p = self.ctx.settings.get_path(f"{self.id}.cookies_file")
         return p if p and p.is_file() else None
@@ -107,7 +114,7 @@ class YtDlpModule(ToolModule):
     def cookie_args(self, force: bool) -> list[str]:
         mode = self.s("cookies_mode")
         if mode == "browser":
-            return ["--cookies-from-browser", self.s("cookies_browser") or "firefox"]
+            return ["--cookies-from-browser", "firefox"]
         if mode == "always" or (force and mode == "on_error"):
             f = self._cookie_file()
             return ["--cookies", str(f)] if f else []

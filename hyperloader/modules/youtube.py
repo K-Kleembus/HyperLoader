@@ -35,10 +35,16 @@ class YouTubeModule(YtDlpModule):
 
     def settings_fields(self) -> list[Field]:
         fields = super().settings_fields()
-        for f in fields:
-            if f.key == "youtube.cookies_file":
-                f.help = "Filled in when you sign in above."
+        for f in fields:  # the account card above replaces "read from browser" (which can't work with Chrome & co.)
+            if f.key == "youtube.cookies_mode":
+                f.label, f.section = "Use sign-in", "Sign-in"
+                f.help = "For age-restricted videos, bot checks and Premium audio."
+            elif f.key == "youtube.cookies_file":
+                f.section, f.help = "Sign-in", "Set by signing in above. Or pick a cookies.txt of your own."
         return fields
+
+    def cookie_choices(self) -> list[tuple[str, str]]:
+        return [("Never", "never"), ("When a video needs it", "on_error"), ("Always", "always")]
 
     # ---------------------------------------------------------------- sign-in (instead of exporting cookies.txt)
     @property
@@ -166,7 +172,7 @@ class AccountCard(Card):
             except ValueError:
                 when = ""
             mode = s.get("youtube.cookies_mode")
-            use = {"never": "Not used right now (“Use cookies” is set to Never).",
+            use = {"never": "Not used right now (“Use sign-in” is set to Never).",
                    "always": "Used for every download."}.get(mode, "Used when a video needs it (age restriction, "
                                                                    "bot check) and for Premium audio.")
             self.title.setText("Signed in to YouTube" + (f" · since {when}" if when else ""))

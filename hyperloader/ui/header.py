@@ -31,6 +31,11 @@ class TabButton(QAbstractButton):
         if self.isChecked():
             self.update()
 
+    def nextCheckState(self) -> None:  # noqa: N802
+        """A tab is selected by a click, never deselected (a second click on the open tab used to uncheck it:
+        its icon went grey while the page stayed)."""
+        self.setChecked(True)
+
     def set_shortcut(self, keys: str) -> None:
         self.shortcut = keys
         self._tip()

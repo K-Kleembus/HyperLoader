@@ -11,7 +11,7 @@ import ctypes
 import sys
 import time
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
 
 # Spice, not a show: every animation is only a look – the new state is there (and clickable) at once, any new
@@ -88,8 +88,10 @@ def reveal(w: QWidget, show: bool, apply=None) -> None:
         w.setMaximumHeight(start)
         apply(True)
         end = max(w.sizeHint().height(), w.minimumSizeHint().height())
+        _settle(w)  # its width is the real one now (a hidden widget keeps an old one)
     else:
         end = 0
+    _freeze(w, max(start, end))
     fx = w.graphicsEffect()
     if not isinstance(fx, QGraphicsOpacityEffect) or getattr(w, "_hl_fx", None) is not fx:
         fx = QGraphicsOpacityEffect(w)
@@ -101,16 +103,46 @@ def reveal(w: QWidget, show: bool, apply=None) -> None:
     anim.setStartValue(start)
     anim.setEndValue(end)
     full = max(1, end if show else start)
-    anim.valueChanged.connect(lambda v: fx.setOpacity(min(1.0, max(0.0, v / full))))
+    def frame(v) -> None:
+        fx.setOpacity(min(1.0, max(0.0, v / full)))
+        _settle(w)  # the card around grows in the same frame, not one later (that squeezed the rows above)
+    anim.valueChanged.connect(frame)
     anim.finished.connect(lambda: _finish(w, apply, show))
     w._hl_reveal, w._hl_target_hidden = anim, target_hidden
     anim.start()
 
 
+def _freeze(w: QWidget, height: int) -> None:
+    """While it grows or shrinks, the content keeps its full size and is only cut off at the bottom, like a
+    curtain. Squeezed into the changing height every frame, rows overlapped and jumped."""
+    lay = w.layout()
+    if lay is None:
+        return
+    lay.setEnabled(True)
+    lay.setGeometry(QRect(0, 0, w.width(), height))
+    lay.setEnabled(False)
+
+
+def _settle(w: QWidget) -> None:
+    """Lay out the widgets around ``w`` right now instead of with the next event round."""
+    p = w.parentWidget()
+    while p is not None:
+        if p.layout() is not None:
+            p.layout().activate()
+        if p.isWindow():
+            break
+        p = p.parentWidget()
+
+
 def _finish(w: QWidget, apply, show: bool) -> None:
     try:
+        lay = w.layout()
+        if lay is not None and not lay.isEnabled():
+            lay.setEnabled(True)
         apply(show)
         w.setMaximumHeight(WIDGET_MAX)
+        if lay is not None:
+            lay.activate()
         fx = getattr(w, "_hl_fx", None)
         if fx is not None:
             fx.setOpacity(1.0)
