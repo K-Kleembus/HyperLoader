@@ -1,5 +1,5 @@
 APP_NAME = "HyperLoader"
-VERSION = "1.9.2"
+VERSION = "1.9.3"
 
 # GitHub repository ("owner/name") whose releases deliver app updates.
 # Each release needs a zip asset containing the HyperLoader folder (see build.ps1).
