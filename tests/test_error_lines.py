@@ -94,7 +94,7 @@ def test_format_on_a_server_that_doesnt_exist_is_skipped(hl, tmp_path):
 
 
 def test_link_moves_to_youtubes_fallback_server():
-    """The yt-dlp plugin: a googlevideo server that doesn't exist -> the second node of "mn", number "fvip"."""
+    """The yt-dlp plugin: a googlevideo server that doesn't answer -> the second node of "mn", number "fvip"."""
     import importlib.util
     from pathlib import Path
     f = Path(__file__).parents[1] / "hyperloader/ytdlp_plugins/hyperloader/yt_dlp_plugins/postprocessor/hl_parallel_http.py"
@@ -103,6 +103,7 @@ def test_link_moves_to_youtubes_fallback_server():
     spec.loader.exec_module(mod)
     url = ("https://rr4---sn-2oh0j5-5c.googlevideo.com/videoplayback?expire=1&mn=sn-2oh0j5-5c%2Csn-ajh0j5-5x"
            "&fvip=5&sig=abc")
-    assert mod.fallback_url(url, resolves=lambda h: False) == url.replace("rr4---sn-2oh0j5-5c", "rr5---sn-ajh0j5-5x")
-    assert mod.fallback_url(url, resolves=lambda h: True) is None  # its own server works: untouched
-    assert mod.fallback_url("https://example.com/a?mn=sn-a%2Csn-b&fvip=1", resolves=lambda h: False) is None
+    assert mod.fallback_url(url, answers=lambda h: "sn-2oh0j5" not in h) == url.replace("rr4---sn-2oh0j5-5c", "rr5---sn-ajh0j5-5x")
+    assert mod.fallback_url(url, answers=lambda h: True) is None  # its own server works: untouched
+    assert mod.fallback_url("https://example.com/a?mn=sn-a%2Csn-b&fvip=1", answers=lambda h: False) is None
+    assert mod.fallback_url(url, answers=lambda h: False) is None  # offline: the fallback is silent too

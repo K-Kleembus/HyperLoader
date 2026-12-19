@@ -6,9 +6,11 @@ https formats of known size this downloads the file in pieces over several conne
 usual ".part" file – same bytes, same file names, same progress lines – and falls back to yt-dlp's own
 download on any problem. Importing the module installs it (yt-dlp imports every plugin module on start).
 
-Also: YouTube sometimes hands out a server name that no DNS knows (seen Dec 2026: "rr4---sn-2oh0j5-5c" was
-NXDOMAIN even at Google's own name servers). Every link names a second server for that case ("mn" = the two
-nodes, "fvip" = the number to use there), which is what YouTube's own player falls back to; so does this.
+Also: YouTube sometimes hands out a server that can't be reached (seen Dec 2026: "rr4---sn-2oh0j5-5c" was
+NXDOMAIN even at Google's own name servers; days later the same group resolved but never answered, so yt-dlp
+waited 20 s per try, ten times). Every link names a second server for that case ("mn" = the two nodes,
+"fvip" = the number to use there), which is what YouTube's own player falls back to; so does this, when that
+server answers.
 """
 import os
 import socket
@@ -24,6 +26,7 @@ except ImportError:
     HttpFD = None
 
 WORKERS = 8
+CONNECT_TIMEOUT = 5  # a working server answers in well under a second
 PIECE = 256 * 1024
 MIN_SIZE = 1024 * 1024
 TRIES = 3
@@ -108,8 +111,8 @@ def _parallel(fd, filename, info):
     return True
 
 
-def fallback_url(url: str, resolves=None) -> str | None:
-    """The same link on YouTube's fallback server, if its own server can't be found; else None."""
+def fallback_url(url: str, answers=None) -> str | None:
+    """The same link on YouTube's fallback server, if its own server doesn't answer and that one does; else None."""
     parts = urlsplit(url)
     host = parts.hostname or ""
     if not host.endswith(".googlevideo.com"):
@@ -119,23 +122,26 @@ def fallback_url(url: str, resolves=None) -> str | None:
     fvip = (q.get("fvip") or [""])[0]
     if len(nodes) < 2 or not fvip.isdigit() or not nodes[1].startswith("sn-"):
         return None
-    if (resolves or _resolves)(host):
+    check = answers or _answers
+    if check(host):
         return None
-    return urlunsplit(parts._replace(netloc=f"rr{fvip}---{nodes[1]}.googlevideo.com"))
+    alt = f"rr{fvip}---{nodes[1]}.googlevideo.com"
+    if alt == host or not check(alt):  # offline, or a proxy only: leave the link to yt-dlp
+        return None
+    return urlunsplit(parts._replace(netloc=alt))
 
 
 _known: dict = {}
 
 
-def _resolves(host: str) -> bool:
+def _answers(host: str) -> bool:
+    """The server's name exists and it takes a connection."""
     if host not in _known:
         try:
-            socket.getaddrinfo(host, 443)
+            socket.create_connection((host, 443), timeout=CONNECT_TIMEOUT).close()
             _known[host] = True
-        except socket.gaierror:
+        except OSError:  # unknown name, timeout, refused
             _known[host] = False
-        except OSError:  # anything else (offline …): not this case, leave the link alone
-            _known[host] = True
     return _known[host]
 
 
@@ -143,7 +149,7 @@ def real_download(self, filename, info_dict):
     try:
         alt = fallback_url(info_dict.get("url") or "")
         if alt:
-            self.to_screen(f"[HL] YouTube's server {urlsplit(info_dict['url']).hostname} doesn't exist, "
+            self.to_screen(f"[HL] YouTube's server {urlsplit(info_dict['url']).hostname} doesn't answer, "
                            f"using its fallback server {urlsplit(alt).hostname}")
             info_dict["url"] = alt
     except Exception:  # noqa: BLE001 - never stop a download over this
