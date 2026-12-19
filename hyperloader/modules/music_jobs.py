@@ -158,6 +158,10 @@ class MusicTrackJob(Job):
             self.run.replace(self, j)
         return j
 
+    def _usable(self, c: Candidate) -> bool:
+        """A good match, a link of the user's own, or the version they picked themselves."""
+        return c.score >= GOOD_MATCH or c.source == "custom" or c is self.forced
+
     @property
     def cancel_requested(self) -> bool:
         return self.state.finished
@@ -212,7 +216,7 @@ class MusicTrackJob(Job):
         if self.cancel_requested:
             return "canceled"
 
-        good = [c for c in self.candidates if c.score >= GOOD_MATCH or c.source == "custom"]
+        good = [c for c in self.candidates if self._usable(c)]
         if not good:
             return "nomatch"
         self.log.section("Info")
@@ -248,7 +252,7 @@ class MusicTrackJob(Job):
 
     # ---------------------------------------------------------------- phase 2: download (yt-dlp)
     def _next_candidate(self) -> None:
-        good = [c for c in self.candidates if (c.score >= GOOD_MATCH or c.source == "custom") and c not in self.attempts]
+        good = [c for c in self.candidates if self._usable(c) and c not in self.attempts]
         limit = 6 if self.extended else 3  # tries before / after the wider search
         if (not good or len(self.attempts) >= limit) and not self.extended and not self.forced:
             # the good versions failed (age restriction, DRM ...): look on the other sources too
