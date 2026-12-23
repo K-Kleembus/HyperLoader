@@ -161,8 +161,10 @@ class MusicLinkModule(ToolModule):
         hub = self.hub
         hub.page()  # makes sure the queue exists
         o = self.current_options()
-        if songs_only and o.fmt == "cover":
-            o.fmt = "best"
+        if songs_only:
+            o.sync = True
+            if o.fmt == "cover":
+                o.fmt = "best"
         for u in urls:
             hub.queue.add(ResolveJob(self, u, o))
 
@@ -189,6 +191,8 @@ class MusicLinkModule(ToolModule):
             self.queue.add(j, None if idx is None else idx + i - 1)
         if col.kind != "track":
             self.ctx.notify.emit(f"{col.kind_label}: {col.name}", f"{songs(len(col.tracks))} queued", "info")
+        if col.notice:
+            self.ctx.notify.emit(f"{self.service}: {col.name}", col.notice, "warning")
         if col.truncated:
             self.ctx.notify.emit(*self.truncated_notice(col), "warning")
 

@@ -27,12 +27,10 @@ AUDIO_QUALITIES = [("Best (VBR)", "0"), ("320 kbit/s", "320K"), ("192 kbit/s", "
 
 FRIENDLY_ERRORS = [
     (r"Sign in to confirm (your age|you.re not a bot)|age-restricted|inappropriate for some users",
-     "Sign-in required (age restriction/bot check). Sign in or set a current cookies.txt "
-     "(Settings › Download › {site})."),
+     "Sign-in required (age restriction/bot check). Sign in or set up cookies under Settings › Download › {site}."),
     (r"Account authentication is required|only works when logged.in|empty media response|login required"
      r"|requires? (?:a )?(?:login|sign.?in)|Use --cookies",
-     "{site} only shows this when you're signed in. Set a cookies.txt from {site} under Settings › Download › "
-     "{site} › Cookies."),
+     "{site} only shows this when you're signed in. Set up cookies under Settings › Download › {site} › Cookies."),
     (r"Private video", "The video is private."),
     (r"Video unavailable|This video is not available|removed by the uploader", "The video is not available anymore."),
     (r"not available in your country|geo.?restrict", "The video is blocked in your country."),
@@ -44,6 +42,34 @@ FRIENDLY_ERRORS = [
     (r"ffmpeg not found|ffprobe and ffmpeg not found", "FFmpeg was not found (Settings › Updates)."),
     (r"Live event will begin|is upcoming", "The live stream hasn't started yet."),
 ]
+
+
+def split_args(text: str) -> list[str]:
+    r""""Extra yt-dlp arguments" as typed in Windows style: quotes group words and are then removed
+    (``--user-agent "Mozilla 5.0"``, ``-o "C:\My Videos\%(title)s.%(ext)s"``), backslashes stay as they are."""
+    out, cur, quote, has = [], [], "", False
+    for ch in text or "":
+        if quote:
+            if ch == quote:
+                quote = ""
+            else:
+                cur.append(ch)
+        elif ch in "\"'":
+            quote, has = ch, True
+        elif ch.isspace():
+            if cur or has:
+                out.append("".join(cur))
+            cur, has = [], False
+        else:
+            cur.append(ch)
+    if cur or has:
+        out.append("".join(cur))
+    return out
+
+
+def needs_sign_in(raw: str) -> bool:
+    """Is this yt-dlp error one that cookies (signing in) can fix? The first two FRIENDLY_ERRORS."""
+    return any(re.search(pattern, raw, re.I) for pattern, _msg in FRIENDLY_ERRORS[:2])
 
 
 def friendly_error(raw: str, site: str = "YouTube") -> str:
@@ -177,6 +203,12 @@ def _plain(o: DownloadOptions) -> DownloadOptions:
 def download_variant(o: DownloadOptions) -> str:
     """What exactly was downloaded: the same link as audio, a clip or other subtitles is something new."""
     v = o.mode + (f"-{o.sub_lang}" if o.mode == "subtitles" else "")
+    if o.mode == "audio":  # an MP3 and a FLAC of the same video are two different files
+        v += f"-{o.audio_format}-{o.audio_quality}"
+    elif o.mode == "video" and o.video_quality:
+        v += f"-{o.video_quality}p"
+    if o.mode in ("video", "audio") and o.audio_lang:  # another audio track is another file
+        v += f"-lang {o.audio_lang}"
     if o.clip_start or o.clip_end:
         v += f"-clip {o.clip_start}-{o.clip_end}"
     return v

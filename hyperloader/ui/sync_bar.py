@@ -46,7 +46,7 @@ class SyncBar(QFrame):
         last = max(i.get("last_sync") or 0 for i in its)
         n = len(its)
         what = f"{n} synced {'link' if n == 1 else 'links'}"
-        self.text.setText(f"{what} · new videos come in on start or with “Sync now”"
+        self.text.setText(f"{what} · new items come in on start or with “Sync now”"
                           + (f" · last synced {ago(last)}" if last else ""))
         self.show()
 
@@ -54,7 +54,9 @@ class SyncBar(QFrame):
         m = QMenu(self)
         for it in self._items():
             title = it.get("title") or it["url"]
-            sub = m.addMenu(title if len(title) < 60 else title[:57] + "…")
+            title = title if len(title) < 60 else title[:57] + "…"
+            kind = sync.variant_label(it.get("variant") or "")
+            sub = m.addMenu(f"{title}  ({kind})" if kind else title)
             sub.addAction(icon("retry", T.TEXT_MUTED), "Sync now", lambda i=it: self.module.sync_item(i))
             sub.addAction(icon("link", T.TEXT_MUTED), "Open link", lambda i=it: QDesktopServices.openUrl(QUrl(i["url"])))
             sub.addSeparator()

@@ -29,7 +29,9 @@ from ..core.paths import APP_DIR, CACHE_DIR, output_root
 from ..core.settings import Field
 from .ytdlp_info import base_lang
 from .ytdlp_job import YtDlpJob
-from .ytdlp_options import DownloadOptions, SUB_PART, _plain, dir_key, download_variant, system_lang
+from .ytdlp_options import (
+    DownloadOptions, SUB_PART, _plain, dir_key, download_variant, split_args, system_lang,
+)
 
 URL_RE = re.compile(r"https?://\S+", re.I)
 
@@ -43,6 +45,9 @@ def firefox_installed() -> bool:
 OPTION_ATTRS = {"thumb": "embed_thumbnail", "thumbfile": "save_thumbnail", "meta": "embed_metadata",
                 "chapters": "embed_chapters", "split": "split_chapters", "sponsor": "sponsorblock",
                 "compat": "compat", "subs": "embed_subs", "normalize": "normalize", "playlist": "playlist"}
+
+# channels and profiles: "newest first", so a position in the list says nothing (see is_channel)
+CHANNEL_RE = re.compile(r"youtube\.com/(@|channel/|c/|user/)", re.I)
 
 
 class YtDlpModule(ToolModule):
@@ -127,6 +132,8 @@ class YtDlpModule(ToolModule):
         collection = self.is_collection(url)
         if collection:
             template = "%(playlist_title)s/" + template
+        elif o.playlist and self.is_channel(url):
+            template = "%(playlist_title|Playlist)s/%(upload_date>%Y-%m-%d|)s - " + template
         elif o.playlist:
             template = "%(playlist_title|Playlist)s/%(playlist_index|0)02d - " + template
         subs_only = o.mode == "subtitles"
@@ -145,6 +152,8 @@ class YtDlpModule(ToolModule):
              "--progress-template", "download:[HL:P]%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
              "-P", str(out_dir), "-o", template,
              "--no-mtime",  # files dated now: "written by this download" (cleanup, chapters) relies on it
+             # names short enough that folder + (playlist folder +) name stay under Windows' 260 characters
+             "--trim-filenames", str(max(40, min(180, 240 - len(str(out_dir)) - (90 if "/" in template else 0)))),
              "--yes-playlist" if o.playlist or collection else "--no-playlist"]
         ff = comps.get("ffmpeg").locate()
         if ff:
@@ -215,8 +224,7 @@ class YtDlpModule(ToolModule):
         a = ["--limit-rate", self.s("rate_limit")] if self.s("rate_limit") else []
         extra = (self.s("extra_args") or "").strip()
         if extra:
-            import shlex
-            a += shlex.split(extra, posix=False)
+            a += split_args(extra)
         return a
 
     # ---------------------------------------------------------------- options for this site
@@ -251,6 +259,33 @@ class YtDlpModule(ToolModule):
 
     def is_collection(self, url: str) -> bool:
         return bool(self.collection_regex and re.search(self.collection_regex, url, re.I))
+
+    def playlist_kind(self, url: str) -> str | None:
+        """What the link itself says: "list" (playlist/channel: everything), "single" (one video), "both" (a
+        video inside a playlist: ask) or None (can't tell: the "Download whole playlist" box decides)."""
+        return None
+
+    def is_channel(self, url: str) -> bool:
+        """A channel or profile ("newest first"): its items are named by date, not by a position that changes
+        with every new upload (a synced channel got "01 - …" again on every sync)."""
+        return bool(CHANNEL_RE.search(url)) or self.is_collection(url)
+
+    def split_by_playlist(self, urls: list[str], o: DownloadOptions, ask=None) -> list[tuple[DownloadOptions, list[str]]]:
+        """The links with the playlist choice each of them needs. ``ask(n)`` is asked once for the links that are
+        a video inside a playlist: True = whole playlist, False = only the video, None = don't download them."""
+        out: dict[bool, list[str]] = {}
+        both = []
+        for u in urls:
+            kind = self.playlist_kind(u)
+            if kind == "both":
+                both.append(u)
+            else:
+                out.setdefault(o.playlist if kind is None else kind == "list", []).append(u)
+        if both:
+            answer = ask(len(both)) if ask else o.playlist
+            if answer is not None:
+                out.setdefault(bool(answer), []).extend(both)
+        return [(replace(o, playlist=flag), us) for flag, us in out.items() if us]
 
     # ---------------------------------------------------------------- routing
     @property

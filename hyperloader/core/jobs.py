@@ -76,6 +76,7 @@ class Job(QObject):
         self.state = JobState.QUEUED
         self.outputs: list[Path] = []
         self.error: str = ""
+        self.warning: str = ""  # done, but not everything worked (e.g. 3 videos of a playlist were private)
         self.created = time.time()
         self.started_at: float | None = None
         self.ended_at: float | None = None
@@ -120,13 +121,17 @@ class Job(QObject):
         self.log.write("Canceled by the user.")
         self._end()
 
-    def succeed(self, detail: str = "Done") -> None:
+    def succeed(self, detail: str = "Done", warning: str = "") -> None:
+        """Done. With ``warning``: done, but not everything worked - the card turns yellow ("done with warnings")."""
         if self.state.finished:
             return
         self.state = JobState.DONE
         self.progress = 100.0
         self.detail = detail
+        self.warning = warning
         self.log.write(f"SUCCESS: {detail}")
+        if warning:
+            self.log.write(f"WARNING: {warning}")
         for o in self.outputs:
             self.log.write(f"Output: {o}")
         self._end()

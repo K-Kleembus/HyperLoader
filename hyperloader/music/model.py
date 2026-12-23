@@ -24,6 +24,7 @@ class TrackMeta:
     source_id: str = ""            # e.g. spotify track id
     source_url: str = ""
     album_exact: bool = False      # album/track number come from the streaming service itself
+    artists_exact: bool = True     # False: split from one "A, B" text ("Tyler, The Creator" would be two)
 
     @property
     def artist(self) -> str:
@@ -55,6 +56,7 @@ class Collection:
     tracks: list[TrackMeta] = field(default_factory=list)
     truncated: bool = False        # the source returned only part of the list
     total: int = 0                 # real number of tracks if known
+    notice: str = ""               # something the user should know (e.g. "Your Spotify access failed: …")
 
     @property
     def kind_label(self) -> str:

@@ -1,7 +1,9 @@
 import logging
+import re
 import sys
 from datetime import date
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from PySide6.QtCore import QProcess
 from PySide6.QtWidgets import QWidget
@@ -19,6 +21,25 @@ log = logging.getLogger("hyperloader.youtube")
 SIGNIN_SCRIPT = Path(__file__).resolve().parent.parent / "workers" / "youtube_signin.py"
 
 
+def youtube_playlist_kind(url: str) -> str | None:
+    """What a YouTube link is: "list" (playlist, channel), "single" (one video) or "both" (a video opened from a
+    playlist: watch?v=…&list=…). Mixes ("list=RD…") and "Watch later"/"Liked" count as one video: a mix is an
+    endless list YouTube makes up, the other two need a sign-in."""
+    u = url if "://" in url else "https://" + url
+    parts = urlsplit(u)
+    host, path = (parts.hostname or "").lower(), parts.path
+    q = parse_qs(parts.query)
+    lst = (q.get("list") or [""])[0]
+    video = bool((q.get("v") or [""])[0]) or host == "youtu.be" or path.startswith(("/shorts/", "/live/"))
+    if lst and (lst.startswith(("RD", "UL")) or lst in ("WL", "LL", "LM")):
+        lst = ""
+    if re.match(r"/(@[^/]+|channel/[^/]+|c/[^/]+|user/[^/]+)(/(videos|shorts|streams|featured|playlists)?)?/?$", path):
+        return "list"
+    if lst:
+        return "both" if video else "list"
+    return "single" if video else None
+
+
 class YouTubeModule(YtDlpModule):
     id = "youtube"
     title = "YouTube"
@@ -32,6 +53,9 @@ class YouTubeModule(YtDlpModule):
     page_subtitle = "Download videos or playlists"
 
     _signin: QProcess | None = None
+
+    def playlist_kind(self, url: str) -> str | None:
+        return youtube_playlist_kind(url)
 
     def settings_fields(self) -> list[Field]:
         fields = super().settings_fields()

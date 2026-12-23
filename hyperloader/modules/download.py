@@ -553,18 +553,24 @@ class DownloaderView(VideoOptions, QObject):
                     title = self._info.title if u == self._info_url and self._info is not None else ""
                     site.keep_in_sync(u, so, title)
                 continue
-            queued = [u for u in urls if site.in_queue(u, so)]
-            waiting += len(queued)
-            urls = [u for u in urls if u not in queued]
-            before = site.downloaded_before(urls, so)
-            fresh = [u for u in urls if u not in before]
-            if fresh:
-                site.add_urls(fresh, so)
-            dupes += [(site, u, so, e) for u, e in before.items()]
+            # the link says whether it's a playlist; a video opened from a playlist: asked once
+            for so, part in site.split_by_playlist(urls, so, self.ask_playlist):
+                queued = [u for u in part if site.in_queue(u, so)]
+                waiting += len(queued)
+                part = [u for u in part if u not in queued]
+                before = site.downloaded_before(part, so)
+                fresh = [u for u in part if u not in before]
+                if fresh:
+                    site.add_urls(fresh, so)
+                dupes += [(site, u, so, e) for u, e in before.items()]
         self._show_dupes(dupes)
         if waiting:
             self.ctx.notify.emit("Already in the queue" if waiting == 1 else f"{waiting} links already in the queue",
                                  "", "info")
+
+    def ask_playlist(self, n: int) -> bool | None:
+        from ..ui.dialogs import ask_playlist
+        return ask_playlist(self.page, n)
 
     def _show_dupes(self, dupes: list) -> None:
         b = self.dup_banner

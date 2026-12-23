@@ -138,7 +138,7 @@ def _downloads_dir() -> Path:
                             r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
             value, _ = winreg.QueryValueEx(k, "{374DE290-123F-4565-9164-39C4925E467B}")
         return Path(os.path.expandvars(value))
-    except OSError:
+    except (OSError, ImportError):  # ImportError: not on Windows (tests, linting on Linux)
         return Path.home() / "Downloads"
 
 

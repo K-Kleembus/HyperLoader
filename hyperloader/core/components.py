@@ -284,7 +284,8 @@ class AppComponent(Component):
 
     def _fresh_release(self, token: str | None) -> dict:
         data = getattr(self, "_release", None)
-        if data and time.monotonic() - getattr(self, "_release_at", 0.0) <= self.RELEASE_MAX_AGE_S:
+        at = getattr(self, "_release_at", None)
+        if data and (at is None or time.monotonic() - at <= self.RELEASE_MAX_AGE_S):
             return data
         data = net.github_latest(self.repo, token)
         self._release, self._release_at = data, time.monotonic()

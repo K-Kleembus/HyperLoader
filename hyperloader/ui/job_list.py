@@ -152,8 +152,9 @@ class JobCard(QFrame):
             self.status_stretch.setVisible(show_bar)
         self._elide()
         self.title.setToolTip(j.title)
-        self.detail.setToolTip(j.detail)
-        role = "danger" if j.state == JobState.FAILED else "muted"
+        self.detail.setToolTip(f"{j.detail}\n{j.warning}" if j.warning else j.detail)
+        warned = j.state == JobState.DONE and bool(j.warning)
+        role = "danger" if j.state == JobState.FAILED else "warning" if warned else "muted"
         if self.detail.property("role") != role:
             self.detail.setProperty("role", role)
             self.detail.style().polish(self.detail)
@@ -171,7 +172,7 @@ class JobCard(QFrame):
             else:
                 motion.smooth_value(self.bar, int((j.progress or 0) * 10))
 
-        ic, color = STATE_STYLE[j.state]
+        ic, color = ("warning", T.WARNING) if warned else STATE_STYLE[j.state]
         self.glyph.set_glyph(ic or j.kind_icon, color or self.accent.light())
 
         if self._out_for != j.state:  # once per state, not per progress line or resize: it asks the disk

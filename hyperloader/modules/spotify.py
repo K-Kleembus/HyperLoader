@@ -21,11 +21,13 @@ class SpotifyModule(MusicLinkModule):
         return spotify.read(link, self.s("client_id") or "", self.s("client_secret") or "")
 
     def refine(self, meta: TrackMeta) -> None:
-        if not meta.source_id or (meta.album_exact and meta.date):
+        if not meta.source_id or (meta.album_exact and meta.date and meta.artists_exact):
             return
         d = spotify.track_details(meta.source_id)
-        if not meta.album_exact:  # exact artist list and cover of this very song
+        if not meta.album_exact or not meta.artists_exact:  # the exact artist list of this very song
             meta.artists = d.artists or meta.artists
+            meta.artists_exact = bool(d.artists) or meta.artists_exact
+        if not meta.album_exact:
             meta.cover_url = meta.cover_url or d.cover_url
         meta.date = meta.date or d.date
 

@@ -120,7 +120,7 @@ class AppContext(QObject):
         if on_screen(job):  # its card already says it, right where you're looking: no second message on top
             return
         if job.state == JobState.DONE:
-            self.notify.emit(job.title, job.detail, "success")
+            self.notify.emit(job.title, job.detail, "warning" if job.warning else "success")
         elif job.state == JobState.FAILED:
             self.notify.emit(job.title, job.error or "Failed", "error")
 

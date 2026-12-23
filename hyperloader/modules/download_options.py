@@ -85,6 +85,8 @@ class VideoOptions:
         self.cb_compat = QCheckBox("Maximum compatibility (H.264)")
         self.cb_compat.setToolTip("Plays everywhere (Windows, phones, video editors). Off = sometimes higher quality (VP9/AV1).")
         self.cb_playlist = QCheckBox("Download whole playlist")
+        self.cb_playlist.setToolTip("For sites whose links don't say it. YouTube links decide themselves: a playlist or channel "
+                                    "downloads everything, a video in a playlist asks.")
         self.cb_sponsor = QCheckBox("Remove sponsor segments")
         self.cb_sponsor.setToolTip("Removes sponsors, self-promotion and “subscribe” reminders through SponsorBlock.")
         self.cb_split = QCheckBox("Split by chapters")

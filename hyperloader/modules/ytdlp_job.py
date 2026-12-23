@@ -16,11 +16,16 @@ from ..core.process import ProcessRunner
 from ..core.tasks import run_in_thread
 from .ytdlp_info import base_lang, language_name
 from .ytdlp_options import (
-    DownloadOptions, SUB_PART, THUMB_EXTS, UNMERGED_RE, download_variant, friendly_error, output_roots,
+    DownloadOptions, SUB_PART, THUMB_EXTS, UNMERGED_RE, download_variant, friendly_error, needs_sign_in,
+    output_roots,
 )
 
 if TYPE_CHECKING:  # only for the type: ytdlp_base imports this file
     from .ytdlp_base import YtDlpModule
+
+
+SIDE_EXTS = {".vtt", ".srt", ".ass", ".ssa", ".ttml", ".srv1", ".srv2", ".srv3", ".json3", ".lrc"}
+MERGE_EXTS = (".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".ogg", ".flac")  # what a merge/convert may write
 
 
 # ====================================================================== job
@@ -39,6 +44,7 @@ class YtDlpJob(Job):
         self.runner: ProcessRunner | None = None
         self.used_cookies = False
         self.last_error = ""
+        self.item_errors: list[str] = []  # one "ERROR:" line per item yt-dlp skipped (private, removed ...)
         self.item_idx, self.item_total = 1, 1
         self.stream_idx, self.stream_total = 0, 1
         self.sub_files: list[Path] = []  # raw subtitle files written by yt-dlp
@@ -68,6 +74,7 @@ class YtDlpJob(Job):
         args = self.module.build_args(self.url, self.opts, self.out_dir, self.part_tag)
         args[-2:-2] = cookie_args  # options must come before "-- <url>"
         self.used_cookies = bool(cookie_args)
+        self.item_errors = []
         self.log.section(f"Download {'with cookies' if cookie_args else ''}".strip())
         self.log.write(f"URL: {self.url}")
         self.log.write(f"Target: {self.out_dir}")
@@ -97,6 +104,10 @@ class YtDlpJob(Job):
         junk += [p for p in self.thumb_files if p.suffix.lower() != ".jpg"]  # not converted yet
         for dest in self.streams:
             unmerged = bool(UNMERGED_RE.search(dest.name))
+            stem = UNMERGED_RE.sub("", dest.name) if unmerged else dest.stem  # "Title.f137.mp4" -> "Title"
+            # a merge / embed / metadata step that was cut off writes "Title.temp.mp4" - never a result
+            junk += [dest.with_name(f"{stem}.temp{ext}") for ext in {dest.suffix, *MERGE_EXTS}]
+            junk.append(Path(f"{dest}.part.hlparallel"))  # our yt-dlp plugin's marker (hl_parallel_http.py)
             if not (unmerged or Path(f"{dest}.part").exists()):
                 continue  # a finished file (e.g. an earlier video of the playlist)
             junk += [Path(f"{dest}.part"), Path(f"{dest}.ytdl")]
@@ -128,6 +139,8 @@ class YtDlpJob(Job):
         self.log.write(line)
         if self.last_error.strip() == "ERROR:":  # yt-dlp put the message on the next line
             self.last_error = "ERROR: " + line
+            if self.item_errors and self.item_errors[-1].strip() == "ERROR:":
+                self.item_errors[-1] = self.last_error
         if "cookies are no longer valid" in line and hasattr(self.module, "cookies_rejected"):
             self.module.cookies_rejected()  # YouTube rotated or revoked the sign-in
         if line.startswith("[HL:T]"):
@@ -180,14 +193,17 @@ class YtDlpJob(Job):
         elif line.startswith("[SubtitlesConvertor]"):
             self.update(None, "Converting subtitles …" + self._item_suffix())
         elif line.startswith("[download] Destination:"):
-            self.stream_idx += 1
             p = self._ours(line.split("Destination:", 1)[1])
+            if p is not None and p.suffix.lower() in SIDE_EXTS:
+                return  # a subtitle (embedded later) is no video/audio stream: the bar would start at 50 %
+            self.stream_idx += 1
             if p is not None:
                 self.streams.append(p)
         elif "has already been downloaded" in line:
             self.update(self._overall(100), "Already exists")
         elif line.startswith("ERROR:"):
             self.last_error = line
+            self.item_errors.append(line)
         else:
             for tag, text in (("[Merger]", "Merging video and audio …"),
                               ("[ExtractAudio]", "Converting audio …"),
@@ -263,13 +279,23 @@ class YtDlpJob(Job):
                 return
             self._complete()
             return
-        # automatic second try with cookies (age restriction, bot check ...)
-        if not self.used_cookies and self.module.cookies_on_error():
+        partial = self._is_collection() and any(o.exists() for o in self.outputs)
+        # automatic second try with cookies (age restriction, bot check ...). After a partial playlist only when
+        # an item needed a sign-in: else it would just run the whole list again for the same private videos.
+        if not self.used_cookies and self.module.cookies_on_error() and (
+                not partial or any(needs_sign_in(e) for e in self.item_errors)):
             self.log.write("Retrying with cookies …")
             self.last_error = ""
             self._run(self.module.cookie_args(force=True))
             return
+        if partial:  # a playlist with a few unavailable videos: what could be saved is saved
+            self._complete(skipped=max(1, len(self.item_errors)))
+            return
         self.fail(friendly_error(self.last_error or "yt-dlp exited with an error", self.module.title))
+
+    def _is_collection(self) -> bool:
+        """A playlist, channel or profile (several items), as opposed to one video."""
+        return bool(self.opts.playlist or self.opts.sync_id or self.item_total > 1)
 
     def _normalize(self, ffmpeg: Path, files: list[Path]) -> None:
         """Worker thread: one file after the other; stops when the task is canceled."""
@@ -281,10 +307,19 @@ class YtDlpJob(Job):
             self.log.write(f"{f.name}:")
             loudness.normalize(ffmpeg, f, self.log.write)
 
-    def _complete(self) -> None:
+    def _complete(self, skipped: int = 0) -> None:
+        """Done. ``skipped``: items yt-dlp couldn't get (private, removed ...) - done with a warning, and a synced
+        link still counts as up to date (the next sync doesn't try them again and again)."""
         if self.state.finished:  # canceled while normalizing
             return
         n = len([o for o in self.outputs if o.exists()])
+        warning = ""
+        if skipped:
+            reasons = sorted({friendly_error(e, self.module.title) for e in self.item_errors})
+            warning = (f"{skipped} not available" if skipped > 1 else "1 not available") + (
+                f" ({'; '.join(reasons[:2])})" if reasons else "")
+            for e in self.item_errors:
+                self.log.write(f"Skipped: {e}")
         if self.opts.sync_id:
             changes = {"last_sync": time.time()}
             if self.title != self.url:
@@ -294,9 +329,9 @@ class YtDlpJob(Job):
                 self.quiet = self.no_history = True
                 self.succeed("Nothing new")
                 return
-            self.succeed(f"{n} new · saved to {self.out_dir.name}")
+            self.succeed(f"{n} new · saved to {self.out_dir.name}" + (f" · {warning}" if warning else ""), warning)
             return
-        self.succeed("Saved" + (f" ({n} files)" if n > 1 else ""))
+        self.succeed("Saved" + (f" ({n} files)" if n > 1 else "") + (f" · {warning}" if warning else ""), warning)
 
     def _finish_subtitles(self) -> None:
         """yt-dlp wrote 'name.hl-part.<lang>.srt': clean it and save it as 'name.<lang>.<format>'."""

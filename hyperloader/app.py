@@ -384,6 +384,7 @@ def _startup_checks(ctx: AppContext) -> None:
         refresh_uninstaller()
 
     threading.Thread(target=cleanup, name="startup-cleanup", daemon=True).start()
+    sync.migrate()  # synced links of 1.9.x get their variant (video/audio ...) written down, once
     update_uninstall_entry(VERSION)
     integration.refresh(settings)  # the portable folder may have moved since the last start
     _announce_output_folder(ctx)

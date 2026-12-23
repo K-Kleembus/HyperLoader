@@ -20,7 +20,9 @@ log = logging.getLogger("hyperloader.apple_music")
 LINK_RE = re.compile(
     r"(?:music|itunes)\.apple\.com/(?:([a-z]{2})/)?(album|song|playlist|artist)/(?:[^/?#\s]+/)?(pl\.[\w-]+|\d+)"
     r"(?:\?(?:[^\s#]*&)?i=(\d+))?", re.I)
-URL_RE = re.compile(r"https?://(?:geo\.)?(?:music|itunes)\.apple\.com/[a-z]{2}/(?:album|song|playlist|artist)/\S+", re.I)
+# with or without a country, also from the embed player (embed.music.apple.com)
+URL_RE = re.compile(r"https?://(?:geo\.|embed\.)?(?:music|itunes)\.apple\.com/(?:[a-z]{2}/)?"
+                    r"(?:album|song|playlist|artist)/\S+", re.I)
 COVER_SIZE = 1200
 
 

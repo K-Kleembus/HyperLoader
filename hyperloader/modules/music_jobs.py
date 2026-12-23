@@ -6,7 +6,6 @@ import hashlib
 import os
 import re
 import time
-import shlex
 import urllib.request
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -23,7 +22,7 @@ from ..core.tasks import run_in_thread
 from ..music import enrich, lyrics, tagging
 from ..music.model import UA, Collection, TrackMeta, safe_name
 from ..music.sources import GOOD_MATCH, Candidate, SearchSettings, find
-from .ytdlp_options import friendly_error
+from .ytdlp_options import friendly_error, split_args
 
 if TYPE_CHECKING:  # only for the type: music_base imports this file
     from .music_base import MusicLinkModule
@@ -55,10 +54,20 @@ def songs(n: int) -> str:
     return f"{n} song" + ("" if n == 1 else "s")
 
 
+MAX_PATH = 250  # Windows' 260 characters, less room for the extension and " (2)"
+
+
+def name_limit(folder: Path, longest: int = 150) -> int:
+    """How long a file name in ``folder`` may be so the whole path stays under Windows' limit (a deep folder and
+    a long album name made os.replace fail with a puzzling "Couldn't finish the file")."""
+    return max(40, min(longest, MAX_PATH - len(str(folder)) - 1))
+
+
 @dataclass
 class MusicOptions:
     fmt: str = "best"
     search: SearchSettings = None  # type: ignore[assignment]
+    sync: bool = False  # a synced link: songs that exist are always skipped (else every sync loads it all again)
 
     def label(self) -> str:
         return {"best": "Best quality", "m4a": "M4A", "mp3": "MP3", "cover": "Cover"}.get(self.fmt, self.fmt)
@@ -176,7 +185,7 @@ class MusicTrackJob(Job):
         name = tpl.format(artist=m.main_artist if len(artist) > 80 else artist, title=m.title)
         if self.run and self.run.col.kind == "album" and m.track_no:
             name = f"{m.track_no:02d} - {name}"
-        return safe_name(name, 150)
+        return safe_name(name, name_limit(self.folder))
 
     def existing(self) -> Path | None:
         """The file of this song in the chosen format – another format doesn't count."""
@@ -192,6 +201,16 @@ class MusicTrackJob(Job):
         self.update(None, "Reading song info …")
         run_in_thread(self._prepare, self.guarded(self._prepared), self.fail_error)
 
+    def _site(self) -> str:
+        """The source the last error came from, for its message ("SoundCloud changed something …")."""
+        c = self.chosen
+        return "SoundCloud" if c is not None and c.source == "soundcloud" else "YouTube"
+
+    def skips_existing(self) -> bool:
+        """Is a song that already exists skipped? Per the setting, and always for a synced link."""
+        return (bool(self.module.s("skip_existing")) or bool(getattr(self.opts, "sync", False))) \
+            and not self.forced and not self.replaces
+
     def _prepare(self) -> str:
         m, log = self.meta, self.log.write
         self.log.section("Song")
@@ -202,7 +221,7 @@ class MusicTrackJob(Job):
             self.title = m.display
         except Exception as e:  # noqa: BLE001
             log(f"{service} details unavailable: {e}")
-        if self.module.s("skip_existing") and not self.forced and not self.replaces:
+        if self.skips_existing():
             ex = self.existing()
             if ex:
                 self.outputs.append(ex)
@@ -280,7 +299,7 @@ class MusicTrackJob(Job):
             run_in_thread(work, done, self.fail_error)
             return
         if not good or len(self.attempts) >= limit:
-            self.fail(friendly_error(self.last_error) if self.last_error else "Download failed")
+            self.fail(friendly_error(self.last_error, self._site()) if self.last_error else "Download failed")
             return
         c = good[0]
         self.attempts.append(c)
@@ -332,7 +351,7 @@ class MusicTrackJob(Job):
             args += ["--limit-rate", mod.s("rate_limit")]
         extra = (mod.s("extra_args") or "").strip()
         if extra:
-            args += shlex.split(extra, posix=False)
+            args += split_args(extra)
         args += ["--", c.url]
 
         self.log.section(f"Download from {c.source_label}")

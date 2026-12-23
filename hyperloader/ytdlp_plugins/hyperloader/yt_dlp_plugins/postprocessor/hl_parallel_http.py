@@ -30,6 +30,10 @@ CONNECT_TIMEOUT = 5  # a working server answers in well under a second
 PIECE = 256 * 1024
 MIN_SIZE = 1024 * 1024
 TRIES = 3
+# Next to a ".part" this plugin is filling: the file has its full size from the start and is filled in any
+# order, so it must never be resumed by yt-dlp (it would find the length complete and keep the gaps).
+# A ".part" with this marker left by a canceled or crashed run is deleted and fetched again.
+MARK = ".hlparallel"
 
 _original = HttpFD.real_download if HttpFD is not None else None
 
@@ -43,6 +47,19 @@ def _suitable(fd, filename, info):
             and not fd.params.get("test") and not fd.params.get("ratelimit")
             and not fd.params.get("throttledratelimit")
             and not os.path.exists(fd.temp_name(filename)))  # resume a file yt-dlp started itself
+
+
+def _drop_unfinished(fd, filename) -> bool:
+    """Deletes a ".part" this plugin left unfinished (app closed, crash). True if there was one."""
+    tmp = fd.temp_name(filename)
+    if not os.path.exists(tmp + MARK):
+        return False
+    for f in (tmp, tmp + MARK):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+    return True
 
 
 def _parallel(fd, filename, info):
@@ -72,6 +89,8 @@ def _parallel(fd, filename, info):
         raise OSError(f"short read for bytes {a}-{b}")
 
     fd.report_destination(filename)
+    with open(tmp + MARK, "wb"):
+        pass
     start = time.time()
     done = 0
     modified = None
@@ -102,6 +121,10 @@ def _parallel(fd, filename, info):
                 f.cancel()
             raise
     fd.try_rename(tmp, filename)
+    try:
+        os.remove(tmp + MARK)
+    except OSError:
+        pass
     if fd.params.get("updatetime"):
         info["filetime"] = fd.try_utime(filename, modified)
     fd._hook_progress({
@@ -155,6 +178,11 @@ def real_download(self, filename, info_dict):
     except Exception:  # noqa: BLE001 - never stop a download over this
         pass
     try:
+        if _drop_unfinished(self, filename):
+            self.to_screen("[HL] Deleted an unfinished parallel download, starting it again")
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         suitable = _suitable(self, filename, info_dict)
     except Exception:  # noqa: BLE001 - e.g. a renamed internal in a future yt-dlp
         suitable = False
@@ -163,10 +191,11 @@ def real_download(self, filename, info_dict):
             return _parallel(self, filename, info_dict)
         except Exception as e:  # noqa: BLE001
             self.report_warning(f"Parallel download failed ({e}), downloading normally")
-            try:
-                os.remove(self.temp_name(filename))  # never let yt-dlp resume a file with gaps
-            except OSError:
-                pass
+            for f in (self.temp_name(filename), self.temp_name(filename) + MARK):
+                try:
+                    os.remove(f)  # never let yt-dlp resume a file with gaps
+                except OSError:
+                    pass
     return _original(self, filename, info_dict)
 
 
