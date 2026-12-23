@@ -99,7 +99,7 @@ Audio & video tools (Instrumentler, Converter, Transcribe).
 
 On the Download tab the option row (`opts_row`) and "Options" are greyed out (disabled + opacity) until the field
 holds a link, since they depend on the site; the folder button stays usable. With an empty queue and no link, the
-sites drift by as chips (`ui/marquee.Marquee`: two copies of the chips for a seamless loop, pauses on hover, runs only
+sites drift by as chips (`ui/marquee.Marquee`: two copies of the chips for a seamless loop, keeps running under the mouse, runs only
 while visible, stands still when Windows' animation effects are off) along the bottom edge; it hides (keeping its space) once there is a link. Empty states have a title only – no instructions.
 
 ### Motion

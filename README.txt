@@ -99,9 +99,11 @@ More
   own tab that only handles its links); Settings › Tab bar sorts them (drag a row, or the arrows)
   and pins or unpins them. Right-click a tab: "Remove from tab bar".
   Instagram, Reddit & co. often only show posts when you're signed in:
-  sign in to the site in your browser and set "Use cookies" to "Always
-  (read from browser)" in that site's settings (Settings › Download ›
-  the site).
+  in that site's settings (Settings › Download › the site) set "Use
+  cookies" to "Always, from Firefox" (if you're signed in there in
+  Firefox) or to "Always (cookies.txt)" with a cookies.txt exported from
+  your browser. Chrome and Edge don't let other programs read their
+  cookies.
 
 When all tasks are done
   While something runs, a power button shows up next to the settings

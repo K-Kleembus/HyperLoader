@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -128,7 +129,7 @@ class Settings(QObject):
             if not f.exists():
                 continue
             try:
-                data = json.loads(f.read_text(encoding="utf-8"))
+                data = read_json_retrying(f)
                 if not isinstance(data, dict):
                     raise ValueError("not a settings object")
             except (OSError, ValueError):
@@ -174,11 +175,36 @@ class Settings(QObject):
     def flush(self, force: bool = False) -> None:
         if not (self._dirty or force):
             return
-        self._dirty = False
+        text = json.dumps(self._data, indent=2, ensure_ascii=False)
+        for attempt in range(SAVE_TRIES):
+            try:
+                write_atomic(SETTINGS_FILE, text)
+                self._dirty = False  # only now: a failed save is tried again with the next change or on quit
+                return
+            except OSError:  # locked by a virus scanner/OneDrive a moment, disk full …: the value still applies
+                if attempt == SAVE_TRIES - 1:
+                    log.exception("Could not save settings")
+                else:
+                    time.sleep(0.1)
+
+
+SAVE_TRIES = 3
+READ_TRIES = 5
+
+
+def read_json_retrying(f: Path) -> Any:
+    """The file's JSON. A file that is only locked for a moment (OneDrive, a virus scanner) is read again a few
+    times: taken for broken, it was moved aside and the backup from the start of the last session was loaded -
+    with every change of that session lost. Invalid JSON (ValueError) is not retried."""
+    for attempt in range(READ_TRIES):
         try:
-            write_atomic(SETTINGS_FILE, json.dumps(self._data, indent=2, ensure_ascii=False))
-        except OSError:  # locked by a virus scanner/OneDrive, disk full …: the value still applies for now
-            log.exception("Could not save settings")
+            return json.loads(f.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if attempt == READ_TRIES - 1:
+                raise
+            time.sleep(0.2 * (attempt + 1))
 
 
 def _checked(f: Field, v: Any) -> Any:

@@ -48,3 +48,20 @@
 - Links: two links glued by a comma, links in Chinese/Japanese text, "Foo_(bar)" links, `spotify:track:…` and
   Apple Music links without a country or from the embed player are recognized.
 - Music errors from SoundCloud name SoundCloud, not YouTube; sign-in errors point to sign-in or cookies.
+
+### Converter, Instrumentler, Transcribe, settings
+- Converter: videos with an odd width or height (screen recordings) convert to MP4/MKV instead of failing.
+- Converter "Shrink": a result that is still over the limit says so (yellow); audio that can't fit in listenable
+  quality is refused up front, like video.
+- Converter "Only a part" applies only while "Options" is open (a closed panel no longer trims later files
+  unnoticed); an end before the start is refused with a clear message.
+- Instrumentler never overwrites an earlier result ("Song (Instrumental) (2).mp3"), also for key/tempo changes;
+  a separation that produced no file is an error, not "Done · 0 file(s)".
+- Transcribe: "Translate to English" never uses large-v3-turbo (it can't translate); if the GPU fails while
+  transcribing (missing CUDA library), the file is done on the CPU instead of failing.
+- Dropdowns keep their explanation tooltip (e.g. "Longer videos get a lower resolution.").
+- A setting changed elsewhere (e.g. "Use the output folder everywhere") shows its new value in the open settings.
+- settings.json locked for a moment by OneDrive/a virus scanner is read again instead of being replaced by the
+  backup; a save that fails is tried again.
+- Version check: "1.10" and "1.10.0" are the same version.
+- README: the cookie options named as they are in the app.

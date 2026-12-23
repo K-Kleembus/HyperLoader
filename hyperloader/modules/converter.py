@@ -100,6 +100,24 @@ def output_ext(o: ConvOptions, facts: MediaFacts) -> str:
     return "mp4" if o.vformat == "mp4copy" else o.vformat
 
 
+AUDIO_MIN_KBPS = 32  # below that, speech already sounds broken
+
+
+def shrink_audio_kbps(size_mb: int, duration: float) -> int | None:
+    """MP3 bitrate so an audio file lands under ``size_mb``; None = impossible in listenable quality."""
+    kbps = int(size_mb * 8_000 * 0.96 / max(duration, 0.1))
+    return None if kbps < AUDIO_MIN_KBPS else min(320, kbps)
+
+
+def check_trim(start: str, end: str) -> str:
+    """'' if the trim times can be used, else what's wrong with them."""
+    if (start and parse_time(start) is None) or (end and parse_time(end) is None):
+        return "Enter times as 1:23 or 1:02:03."
+    if start and end and seconds(end) <= seconds(start):
+        return "The end must come after the start."
+    return ""
+
+
 def shrink_bitrates(size_mb: int, duration: float, has_audio: bool) -> tuple[int, int, int] | None:
     """(video kbit/s, audio kbit/s, max height) so the file lands just under ``size_mb``; None = impossible."""
     total = size_mb * 8_000 * 0.94 / max(duration, 0.1)  # kbit/s, a bit of room for the container
@@ -120,11 +138,14 @@ def build_args(src: Path, dst: Path, o: ConvOptions, facts: MediaFacts, factor: 
         a += ["-to", o.end]
     a += ["-i", str(src), "-map_metadata", "0"]
     scale = lambda h: f"scale=-2:'min(ih,{h})'"  # noqa: E731 - never upscales
+    # H.264 in yuv420p needs even width and height (a 1080×721 screen recording made libx264 give up)
+    even = lambda h: (f"scale=-2:'2*trunc(min(ih,{h})/2)'" if h  # noqa: E731
+                      else "scale='2*trunc(iw/2)':'2*trunc(ih/2)'")
 
     if o.mode == "audio" or (o.mode == "shrink" and not facts.has_video):
         a += ["-vn", "-map", "0:a:0?"]
         if o.mode == "shrink":
-            kbps = max(32, min(320, int(o.size_mb * 8_000 * 0.96 / max(facts.duration, 0.1) * factor)))
+            kbps = max(AUDIO_MIN_KBPS, min(320, int(o.size_mb * 8_000 * 0.96 / max(facts.duration, 0.1) * factor)))
             return a + ["-c:a", "libmp3lame", "-b:a", f"{kbps}k", str(dst)]
         fmt, q = o.aformat, o.aquality
         if fmt == "mp3":
@@ -143,7 +164,7 @@ def build_args(src: Path, dst: Path, o: ConvOptions, facts: MediaFacts, factor: 
         br = shrink_bitrates(o.size_mb, facts.duration, facts.has_audio)
         v, au, h = br if br else (90, 64, 360)
         v = int(v * factor)
-        a += ["-map", "0:v:0", "-map", "0:a:0?", "-vf", scale(h), "-c:v", "libx264", "-preset", "medium",
+        a += ["-map", "0:v:0", "-map", "0:a:0?", "-vf", even(h), "-c:v", "libx264", "-preset", "medium",
               "-b:v", f"{v}k", "-maxrate", f"{int(v * 1.25)}k", "-bufsize", f"{v * 2}k", "-pix_fmt", "yuv420p"]
         a += (["-c:a", "aac", "-b:a", f"{au}k"] if au else ["-an"])
         return a + ["-movflags", "+faststart", str(dst)]
@@ -155,7 +176,10 @@ def build_args(src: Path, dst: Path, o: ConvOptions, facts: MediaFacts, factor: 
         h = o.height or 480
         return a + ["-an", "-vf", f"fps=15,{scale(h)}:flags=lanczos,split[x][y];[x]palettegen[p];[y][p]paletteuse",
                     "-loop", "0", str(dst)]
-    vf = ["-vf", scale(o.height)] if o.height else []
+    if fmt == "webm":
+        vf = ["-vf", scale(o.height)] if o.height else []
+    else:  # libx264
+        vf = ["-vf", even(o.height)]
     a += ["-map", "0:v:0", "-map", "0:a?"] + vf
     if fmt == "webm":
         a += ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4",
@@ -253,6 +277,9 @@ class ConvertJob(Job):
             if f.has_video and shrink_bitrates(o.size_mb, f.duration, f.has_audio) is None:
                 self.fail(f"Too long to fit into {o.size_mb} MB in watchable quality. Trim it or pick a bigger size.")
                 return
+            if not f.has_video and f.duration and shrink_audio_kbps(o.size_mb, f.duration) is None:
+                self.fail(f"Too long to fit into {o.size_mb} MB in listenable quality. Trim it or pick a bigger size.")
+                return
         folder = self.src.parent if self.module.ctx.settings.get("converter.next_to_source") else \
             (self.module.ctx.settings.get_path("converter.output_dir") or output_root() / "Converted")
         folder.mkdir(parents=True, exist_ok=True)
@@ -309,6 +336,9 @@ class ConvertJob(Job):
         self.part.replace(self.dst)
         self.outputs = [self.dst]
         detail = f"Saved · {size / 1e6:.1f} MB" if size >= 1e6 else f"Saved · {size / 1e3:.0f} KB"
+        if self.opts.mode == "shrink" and size > limit:  # still too big after the second try: say so
+            self.succeed(detail, f"Still over {self.opts.size_mb} MB. Trim it or pick a bigger size.")
+            return
         self.succeed(detail)
 
     def _end(self) -> None:
@@ -357,8 +387,9 @@ class ConverterModule(ToolModule):
     def receive_files(self, paths: list[Path]) -> None:
         self.page()
         o = self.current_options()
-        if (o.start and parse_time(o.start) is None) or (o.end and parse_time(o.end) is None):
-            self.ctx.notify.emit("Check the trim times", "Enter times as 1:23 or 1:02:03.", "warning")
+        problem = check_trim(o.start, o.end)
+        if problem:
+            self.ctx.notify.emit("Check the trim times", problem, "warning")
             return
         for p in paths:
             if p.suffix.lower() in MEDIA_EXT:
@@ -456,9 +487,10 @@ class ConverterModule(ToolModule):
         if self._page is None:
             raw = self.ctx.settings.get("converter.last_options") or {}
             return ConvOptions(**{k: v for k, v in raw.items() if k in ConvOptions.__dataclass_fields__})
+        trim = self.more_btn.isChecked()  # "Only a part" counts while it can be seen: a closed panel = whole file
         return ConvOptions(mode=self.mode.value() or "video", vformat=self.vf.currentData(), height=self.vr.currentData(),
                            aformat=self.af.currentData(), aquality=self.aq.currentData(), size_mb=self.sz.currentData(),
-                           start=self.t_from.text().strip(), end=self.t_to.text().strip())
+                           start=self.t_from.text().strip() if trim else "", end=self.t_to.text().strip() if trim else "")
 
     def _load_options(self) -> None:
         raw = self.ctx.settings.get("converter.last_options") or {}

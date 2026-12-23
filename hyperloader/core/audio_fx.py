@@ -37,6 +37,15 @@ def id3_key(key: str) -> str:
     return root + ("m" if mode == "minor" else "")
 
 
+def free_path(p: Path) -> Path:
+    """``p`` if it doesn't exist yet, else "name (2).ext" …: an earlier result is never replaced."""
+    n, out = 2, p
+    while out.exists():
+        out = p.with_name(f"{p.stem} ({n}){p.suffix}")
+        n += 1
+    return out
+
+
 def change_suffix(semitones: int, tempo_pct: int) -> str:
     parts = ([f"{semitones:+d} st"] if semitones else []) + ([f"{tempo_pct}%"] if tempo_pct != 100 else [])
     return f" [{' · '.join(parts)}]" if parts else ""
@@ -47,7 +56,7 @@ def change(ffmpeg: Path, src: Path, semitones: int, tempo_pct: int, log: Callabl
     """Writes "<name> [+2 st · 90%].<ext>" next to ``src`` and deletes ``src``. Returns the new file."""
     if not semitones and tempo_pct == 100:
         return src
-    dst = src.with_name(src.stem + change_suffix(semitones, tempo_pct) + src.suffix)
+    dst = free_path(src.with_name(src.stem + change_suffix(semitones, tempo_pct) + src.suffix))
     tmp = src.with_name(f"{src.stem}.hl-part{src.suffix}")
     vocals = "(Vocals)" in src.name
     filt = (f"rubberband=pitch={2 ** (semitones / 12):.6f}:tempo={tempo_pct / 100:.4f}:pitchq=quality"

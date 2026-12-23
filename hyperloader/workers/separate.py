@@ -82,6 +82,18 @@ def get_separator(cmd):
     return sep
 
 
+def free_path(p):
+    """``p`` if it doesn't exist yet, else "name (2).ext", "name (3).ext" …"""
+    from pathlib import Path
+    p = Path(p)
+    n = 2
+    out = p
+    while out.exists():
+        out = p.with_name(f"{p.stem} ({n}){p.suffix}")
+        n += 1
+    return out
+
+
 def separate(cmd):
     sep = get_separator(cmd)
     out_dir = cmd["out_dir"]
@@ -90,7 +102,14 @@ def separate(cmd):
     if getattr(sep, "model_instance", None) is not None:
         sep.model_instance.output_dir = out_dir
     base = os.path.splitext(os.path.basename(cmd["file"]))[0]
-    names = {"Instrumental": f"{base} (Instrumental)", "Vocals": f"{base} (Vocals)"}
+    ext = "." + str(getattr(sep, "output_format", "") or "wav").lower()
+    # never over an earlier result (the same song again, another model, a "song.mp3" from another folder)
+    n = 1
+    while any(os.path.exists(os.path.join(out_dir, f"{base} ({stem}){'' if n == 1 else f' ({n})'}{ext}"))
+              for stem in ("Instrumental", "Vocals")):
+        n += 1
+    tail = "" if n == 1 else f" ({n})"
+    names = {"Instrumental": f"{base} (Instrumental){tail}", "Vocals": f"{base} (Vocals){tail}"}
     sys.stderr.last = -1
     emit("status", text="Separating vocals and instrumental …")
     files = sep.separate(cmd["file"], custom_output_names=names)

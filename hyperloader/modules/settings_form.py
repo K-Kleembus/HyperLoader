@@ -98,12 +98,21 @@ class FieldEditor(QWidget):
         if key == self.f.key:
             try:
                 self.reset_btn.setVisible(not self.ctx.settings.is_default(key))
-            except RuntimeError:
+                # changed somewhere else ("Use the output folder everywhere", a toggle on a page): show it here
+                self.editor.blockSignals(True)
+                try:
+                    self._show_value()
+                finally:
+                    self.editor.blockSignals(False)
+            except RuntimeError:  # the editor is gone already
                 pass
 
     def _reset(self) -> None:
+        self.ctx.settings.reset(self.f.key)
+        self._show_value()
+
+    def _show_value(self) -> None:
         s, f, w = self.ctx.settings, self.f, self.editor
-        s.reset(f.key)
         v = s.get(f.key)
         if isinstance(w, QCheckBox):
             w.setChecked(bool(v))

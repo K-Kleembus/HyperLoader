@@ -216,6 +216,10 @@ class SeparationJob(Job):
         elif kind == "done":
             self.outputs = [Path(p) for p in ev.get("outputs", [])]
             self.module.worker.job_finished(self)
+            problem = self.result_problem(self.outputs)
+            if problem:
+                self.fail(problem)
+                return
             self.analysis = ev.get("analysis") or {}
             if self.analysis:
                 self.log.write(f"Tempo: {self.analysis.get('bpm')} BPM · Key: {self.analysis.get('key')} "
@@ -244,6 +248,14 @@ class SeparationJob(Job):
                 audio_fx.write_bpm_key(f, bpm, key)
             except Exception as e:  # noqa: BLE001 - tags are a bonus
                 self.log.write(f"Couldn't write BPM/key tags to {f.name}: {e}")
+
+    @staticmethod
+    def result_problem(outputs: list[Path]) -> str:
+        """Why a separation that "finished" has no result (e.g. a model whose parts aren't called
+        Instrumental/Vocals), or "" when there are files."""
+        if outputs:
+            return ""
+        return "The model wrote no file. Try another model (Options › Model)."
 
     def result_tempo_key(self) -> tuple[float, str]:
         """Tempo and key of the result (a key/tempo change moves them too)."""

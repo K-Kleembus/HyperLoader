@@ -114,6 +114,17 @@ class ElidedCombo(QComboBox):
         super().__init__()
         self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.setMinimumContentsLength(min_chars)
+        self._hint = ""  # the tooltip set from outside ("Longer videos get a lower resolution.")
+        self.currentIndexChanged.connect(lambda _i: self._update_tip())
+
+    def setToolTip(self, text: str) -> None:  # noqa: N802 - the explanation stays; the full entry is added
+        self._hint = text or ""
+        self._update_tip()
+
+    def _update_tip(self) -> None:
+        cut = self.width() < self._full_width()
+        parts = ([self.currentText()] if cut and self.currentText() else []) + ([self._hint] if self._hint else [])
+        super().setToolTip("\n".join(parts))
 
     def _full_width(self) -> int:
         fm = self.fontMetrics()
@@ -130,7 +141,7 @@ class ElidedCombo(QComboBox):
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
-        self.setToolTip(self.currentText() if self.width() < self._full_width() else "")
+        self._update_tip()
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QStylePainter(self)

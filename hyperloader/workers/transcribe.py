@@ -63,14 +63,22 @@ def add_cuda_dlls():
             os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
 
 
-def load_model(job):
+def pick_model(name: str, gpu: bool, task: str) -> str:
+    """The Whisper model to load. "large-v3-turbo" was never trained to translate: asked to, it mostly writes the
+    original language (saved as .en.srt) - so a translation gets large-v3 instead."""
+    if name == "auto":
+        name = "large-v3-turbo" if gpu else "small"
+    if task == "translate" and name == "large-v3-turbo":
+        name = "large-v3"
+    return name
+
+
+def load_model(job, force_cpu: bool = False):
     from faster_whisper import WhisperModel
     import ctranslate2
 
-    name = job["model"]
-    want_gpu = job.get("device") != "cpu" and ctranslate2.get_cuda_device_count() > 0
-    if name == "auto":
-        name = "large-v3-turbo" if want_gpu else "small"
+    want_gpu = not force_cpu and job.get("device") != "cpu" and ctranslate2.get_cuda_device_count() > 0
+    name = pick_model(job["model"], want_gpu, job.get("task", "transcribe"))
     emit("status", text="Loading speech model …")
     sys.stderr = DownloadSniffer(sys.__stderr__)
     try:
@@ -101,6 +109,26 @@ def decode_audio(job):
     return np.frombuffer(r.stdout, dtype=np.float32)
 
 
+def listen(job, audio, model, name, device):
+    """Transcribes; returns (segments as dicts, faster-whisper's info)."""
+    emit("status", text=f"Listening … ({device})")
+    print(f"Model: {name} on {device}", flush=True)
+    segments, info = model.transcribe(audio, language=job.get("language") or None, task=job.get("task", "transcribe"),
+                                      vad_filter=True, word_timestamps=True, beam_size=5)
+    emit("info", language=info.language, probability=round(info.language_probability, 3), duration=info.duration,
+         device=device, model=name)
+    out = []
+    last = -1
+    for seg in segments:
+        words = [[round(w.start, 3), round(w.end, 3), w.word] for w in (seg.words or [])]
+        out.append({"start": round(seg.start, 3), "end": round(seg.end, 3), "text": seg.text.strip(), "words": words})
+        pct = int(min(99, seg.end / max(info.duration, 0.1) * 100))
+        if pct != last:
+            last = pct
+            emit("progress", pct=pct, text=seg.text.strip()[:80])
+    return out, info
+
+
 def main():
     with open(sys.argv[1], encoding="utf-8") as fh:
         job = json.load(fh)
@@ -110,21 +138,16 @@ def main():
     try:
         audio = decode_audio(job)
         model, name, device = load_model(job)
-        emit("status", text=f"Listening … ({device})")
-        print(f"Model: {name} on {device}", flush=True)
-        segments, info = model.transcribe(audio,language=job.get("language") or None, task=job.get("task", "transcribe"),
-                                          vad_filter=True, word_timestamps=True, beam_size=5)
-        emit("info", language=info.language, probability=round(info.language_probability, 3), duration=info.duration,
-             device=device, model=name)
-        out = []
-        last = -1
-        for seg in segments:
-            words = [[round(w.start, 3), round(w.end, 3), w.word] for w in (seg.words or [])]
-            out.append({"start": round(seg.start, 3), "end": round(seg.end, 3), "text": seg.text.strip(), "words": words})
-            pct = int(min(99, seg.end / max(info.duration, 0.1) * 100))
-            if pct != last:
-                last = pct
-                emit("progress", pct=pct, text=seg.text.strip()[:80])
+        try:
+            out, info = listen(job, audio, model, name, device)
+        except Exception as e:  # noqa: BLE001
+            # CUDA libraries that load fine but fail on first use (cublas64_12.dll missing, old driver): once
+            # more on the CPU instead of failing the whole file
+            if device != "GPU" or not re.search(r"cublas|cudnn|cuda", str(e), re.I):
+                raise
+            print(f"GPU failed while transcribing ({e}) - using the CPU", flush=True)
+            model, name, device = load_model(job, force_cpu=True)
+            out, info = listen(job, audio, model, name, device)
         with open(job["out"], "w", encoding="utf-8") as fh:
             json.dump({"language": info.language, "segments": out}, fh, ensure_ascii=False)
         emit("done", segments=len(out), language=info.language)

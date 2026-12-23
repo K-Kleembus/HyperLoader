@@ -92,4 +92,7 @@ def version_tuple(v: str | None) -> tuple[int, ...]:
 
 def is_newer(latest: str | None, current: str | None) -> bool:
     lt, ct = version_tuple(latest), version_tuple(current)
-    return bool(lt) and bool(ct) and lt > ct
+    if not (lt and ct):
+        return False
+    n = max(len(lt), len(ct))  # "1.10" and "1.10.0" are the same version
+    return tuple(lt) + (0,) * (n - len(lt)) > tuple(ct) + (0,) * (n - len(ct))
