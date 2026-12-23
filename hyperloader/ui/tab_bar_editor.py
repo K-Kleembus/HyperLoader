@@ -273,7 +273,7 @@ class TabBarEditor(QWidget):
 
         self.list = _PinnedList(self)
         self.empty = EmptyState("pin", "Nothing pinned", "Pin a tool below to give it a tab.")
-        self.reset_btn = retain_size(button("Reset", "retry", kind="ghost", on_click=lambda: ctx.settings.reset(tabs.KEY),
+        self.reset_btn = retain_size(button("Reset", "retry", kind="ghost", on_click=self._reset_tabs,
                                             tooltip="Back to the standard tab bar"))
         pinned_card = Card(padding=20, spacing=10)
         head = hbox(label("In the tab bar", "h3"), "stretch", self.reset_btn)
@@ -303,7 +303,16 @@ class TabBarEditor(QWidget):
             tabs.set_pinned(ids)
 
     def unpin(self, mid: str) -> None:
-        tabs.set_pinned([i for i in tabs.pinned_ids(self.ctx.modules) if i != mid])
+        before = tabs.pinned_ids(self.ctx.modules)
+        tabs.set_pinned([i for i in before if i != mid])
+        m = self.ctx.module(mid)
+        self.ctx.undoable.emit(f"{m.title if m else mid} unpinned", "", lambda: tabs.set_pinned(before))
+
+    def _reset_tabs(self) -> None:
+        before = tabs.pinned_ids(self.ctx.modules)
+        self.ctx.settings.reset(tabs.KEY)
+        if tabs.pinned_ids(self.ctx.modules) != before:
+            self.ctx.undoable.emit("Tab bar reset", "", lambda: tabs.set_pinned(before))
 
     def pin(self, mid: str) -> None:
         tabs.set_pinned(tabs.pinned_ids(self.ctx.modules) + [mid])

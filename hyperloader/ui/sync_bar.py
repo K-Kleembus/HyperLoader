@@ -50,6 +50,10 @@ class SyncBar(QFrame):
                           + (f" · last synced {ago(last)}" if last else ""))
         self.show()
 
+    def _stop(self, it: dict) -> None:
+        removed = sync.remove(it["id"])
+        self.module.ctx.undoable.emit("Stopped syncing", it.get("title") or it["url"], lambda: sync.restore(removed))
+
     def _menu(self) -> None:
         m = QMenu(self)
         for it in self._items():
@@ -60,5 +64,5 @@ class SyncBar(QFrame):
             sub.addAction(icon("retry", T.TEXT_MUTED), "Sync now", lambda i=it: self.module.sync_item(i))
             sub.addAction(icon("link", T.TEXT_MUTED), "Open link", lambda i=it: QDesktopServices.openUrl(QUrl(i["url"])))
             sub.addSeparator()
-            sub.addAction(icon("delete", T.TEXT_MUTED), "Stop syncing", lambda i=it: sync.remove(i["id"]))
+            sub.addAction(icon("delete", T.TEXT_MUTED), "Stop syncing", lambda i=it: self._stop(i))
         m.exec(self.manage_btn.mapToGlobal(self.manage_btn.rect().bottomLeft()))

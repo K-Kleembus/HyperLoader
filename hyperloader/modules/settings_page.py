@@ -370,9 +370,9 @@ class SettingsModule(ToolModule):
         self.ctx.notify.emit("Bookmark address copied", "Paste it as the address of a new bookmark.", "success")
 
     def _clear_history(self) -> None:
-        if confirm(self.page(), "Clear history", "Remove all entries under “Recent” on the home page? Your files stay.",
-                   "Clear history"):
-            self.ctx.history.clear()
+        old = self.ctx.history.clear()
+        if old:  # no "Are you sure?": undone with one click instead
+            self.ctx.undoable.emit("History cleared", "Your files stay.", lambda: self.ctx.history.restore(old))
 
     # ---------------------------------------------------------------- components
     def _components_page(self) -> QWidget:

@@ -158,3 +158,57 @@ def test_file_dialog_starts_in_the_last_folder(hl, tmp_path, monkeypatch):
         assert Path(seen[-1]) == tmp_path
     finally:
         z.deleteLater()
+
+
+# ---------------------------------------------------------------- Undo instead of "Are you sure?" (Lukas)
+def _last_undo(hl):
+    got = []
+    hl.ctx.undoable.connect(lambda title, text, undo: got.append((title, undo)))
+    return got
+
+
+def test_clear_history_can_be_undone(hl):
+    from hyperloader.core.history import HistoryEntry
+    h = hl.ctx.history
+    h.entries.insert(0, HistoryEntry(module_id="youtube", title="Kept", state="done", detail="", outputs=[], log="",
+                                     time=1.0))
+    got = _last_undo(hl)
+    hl.module("settings")._clear_history()  # no dialog
+    assert h.entries == [] and got
+    got[-1][1]()
+    assert h.entries and h.entries[0].title == "Kept"
+    h.entries[:] = [e for e in h.entries if e.title != "Kept"]
+
+
+def test_stop_syncing_can_be_undone():
+    from hyperloader.core import sync
+    it = sync.add("youtube", "https://www.youtube.com/playlist?list=PLundo", "L", {"mode": "video"})
+    sync.archive(it["id"]).write_text("youtube a\n")
+    removed = sync.remove(it["id"])
+    assert sync.get(it["id"]) is None and not sync.archive(it["id"]).exists()
+    sync.restore(removed)
+    assert sync.get(it["id"]) and sync.archive(it["id"]).read_text() == "youtube a\n"
+    sync.remove(it["id"])
+
+
+def test_unpin_can_be_undone(hl):
+    from hyperloader.core import tabs
+    from hyperloader.ui.tab_bar_editor import TabBarEditor
+    before = tabs.pinned_ids(hl.ctx.modules)
+    ed = TabBarEditor(hl.ctx)
+    got = _last_undo(hl)
+    try:
+        ed.unpin(before[0])
+        assert tabs.pinned_ids(hl.ctx.modules) != before and got
+        got[-1][1]()
+        assert tabs.pinned_ids(hl.ctx.modules) == before
+    finally:
+        tabs.set_pinned(before)
+        ed.deleteLater()
+
+
+def test_undo_toast_runs_the_undo(hl):
+    done = []
+    t = hl.win.toasts.show("Removed", "", "info", ("Undo", lambda: done.append(1)))
+    t.action_btn.click()
+    assert done == [1]

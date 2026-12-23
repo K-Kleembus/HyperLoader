@@ -73,8 +73,16 @@ class History(QObject):
                 return e
         return None
 
-    def clear(self) -> None:
+    def clear(self) -> list:
+        """Empties the history; returns the entries for ``restore`` (Undo)."""
+        old = list(self.entries)
         self.entries.clear()
+        self._save()
+        return old
+
+    def restore(self, entries: list) -> None:
+        self.entries = list(entries) + [e for e in self.entries if e not in entries]
+        del self.entries[MAX_ENTRIES:]
         self._save()
 
     def _save(self) -> None:

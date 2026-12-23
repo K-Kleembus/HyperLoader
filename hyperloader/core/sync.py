@@ -105,9 +105,27 @@ def update(item_id: str, **changes) -> None:
     _save(all_items)
 
 
-def remove(item_id: str) -> None:
+def remove(item_id: str):
+    """Stops syncing a link. Returns what ``restore`` needs to undo it (the entry and its archive)."""
+    gone = get(item_id)
+    f = archive(item_id)
+    try:
+        kept = f.read_text(encoding="utf-8") if f.exists() else ""
+    except OSError:
+        kept = ""
     _save([i for i in items() if i["id"] != item_id])
-    archive(item_id).unlink(missing_ok=True)
+    f.unlink(missing_ok=True)
+    return gone, kept
+
+
+def restore(removed) -> None:
+    """Undo of ``remove``: the entry and its archive come back."""
+    item, kept = removed
+    if not item or get(item["id"]):
+        return
+    _save(items() + [item])
+    if kept:
+        archive(item["id"]).write_text(kept, encoding="utf-8")
 
 
 def archive(item_id: str) -> Path:

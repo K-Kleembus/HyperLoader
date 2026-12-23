@@ -12,7 +12,6 @@ from ..core.paths import OUTPUT_KEY
 from ..core.settings import Field
 from ..ui.widgets import Card, button, hbox, icon_button, label, retain_size, vbox
 from ..ui.controls import PathPicker
-from ..ui.dialogs import confirm
 
 
 def tab_folder_fields(modules) -> list[tuple["ToolModule", Field]]:
@@ -162,12 +161,17 @@ class TabFolders(QWidget):
 
     def _reset(self) -> None:
         own = self.custom()
-        names = "\n".join(f"• {n}" for _, n in own)
-        if confirm(self, "Use the output folder everywhere",
-                   f"These tabs save into the output folder again:\n\n{names}\n\nFiles already saved stay where they are.",
-                   "Use output folder"):
-            for key, _ in own:
-                self.ctx.settings.reset(key)
+        s = self.ctx.settings
+        before = {key: s.get(key) for key, _ in own}
+        for key in before:
+            s.reset(key)
+
+        def undo() -> None:
+            for key, v in before.items():
+                s.set(key, v)
+        n = len(before)
+        self.ctx.undoable.emit("All tabs use the output folder", f"{n} tab{'' if n == 1 else 's'} changed. "
+                               "Files already saved stay where they are.", undo)
 
 
 def form_card(title: str, rows: list[tuple[str, QWidget, str]]) -> Card:

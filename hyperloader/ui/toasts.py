@@ -6,12 +6,13 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFrame, QGraphicsOpacityEffect, QWidget
 
 from ..core import theme as T
-from .widgets import Banner, GlyphLabel, hbox, label, vbox
+from .widgets import Banner, GlyphLabel, button, hbox, label, vbox
 
 
 # ====================================================================== toasts
 class Toast(QFrame):
-    def __init__(self, parent: QWidget, title: str, text: str, level: str) -> None:
+    def __init__(self, parent: QWidget, title: str, text: str, level: str, action=None) -> None:
+        """``action``: (label, callback) - a button on the toast, e.g. ("Undo", put_it_back)."""
         super().__init__(parent)
         c = QColor(Banner.COLORS.get(level, T.INFO))
         self.setStyleSheet(
@@ -28,7 +29,19 @@ class Toast(QFrame):
         t.setText(t.fontMetrics().elidedText(title, Qt.ElideRight, text_w))
         if not text:
             m.hide()  # hide() only: showing a widget before it has a parent opens it as a window of its own
-        lay = hbox(g, vbox(t, m, spacing=2), spacing=12, margins=(14, 12, 16, 12))
+        self.action_btn = None
+        if action is not None:
+            label_text, callback = action
+            text_w -= 80
+            t.setFixedWidth(text_w)
+            m.setFixedWidth(text_w)
+            t.setText(t.fontMetrics().elidedText(title, Qt.ElideRight, text_w))
+            self.action_btn = button(label_text, kind="ghost")
+            self.action_btn.clicked.connect(lambda: (self.dismiss(), callback()))
+            lay = hbox(g, vbox(t, m, spacing=2), "stretch", self.action_btn, spacing=12, margins=(14, 12, 16, 12))
+            lay.setAlignment(self.action_btn, Qt.AlignVCenter)
+        else:
+            lay = hbox(g, vbox(t, m, spacing=2), spacing=12, margins=(14, 12, 16, 12))
         lay.setAlignment(g, Qt.AlignTop)
         self.setLayout(lay)
         self.adjustSize()
@@ -41,7 +54,7 @@ class Toast(QFrame):
         self._fade.start()
         # stays while the mouse is on it (reading a long error), then the rest of its time
         self._life = QTimer(self, singleShot=True, timeout=self.dismiss)
-        self._life.start(8000 if level in ("error", "warning") and text else 4500)
+        self._life.start(10000 if action is not None else 8000 if level in ("error", "warning") and text else 4500)
 
     def enterEvent(self, e) -> None:  # noqa: N802
         super().enterEvent(e)
@@ -78,16 +91,17 @@ class ToastHost:
 
     MAX = 4  # 40 links done at once: the newest few, not a tower over the whole window
 
-    def show(self, title: str, text: str, level: str = "info") -> None:
+    def show(self, title: str, text: str, level: str = "info", action=None) -> Toast:
         staying = [x for x in self.toasts if not getattr(x, "leaving", False)]
         for old in staying[:max(0, len(staying) - self.MAX + 1)]:
             old.dismiss()
-        t = Toast(self.window, title, text, level)
+        t = Toast(self.window, title, text, level, action)
         t.destroyed.connect(lambda *_: self._forget(t))
         self.toasts.append(t)
         t.show()
         t.raise_()
         self.relayout()
+        return t
 
     def _forget(self, t) -> None:
         if t in self.toasts:

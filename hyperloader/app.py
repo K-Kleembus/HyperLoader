@@ -88,6 +88,7 @@ class MainWindow(QMainWindow):
         self.tray.activated.connect(lambda *_: self.bring_to_front())
         self.tray.messageClicked.connect(self.bring_to_front)
         ctx.notify.connect(self.notify)
+        ctx.undoable.connect(lambda title, text, undo: self.toasts.show(title, text, "info", ("Undo", undo)))
         self.after_done = AfterDone(ctx, self)  # "when all tasks are done: sleep / shut down"
         self.header.add_right_widget(self.after_done.button)
         ctx.choose_tool.connect(self._choose_tool)
@@ -188,7 +189,7 @@ class MainWindow(QMainWindow):
             return
         menu = QMenu(self)
         if mid not in tabs.FIXED:
-            menu.addAction(icon("pin", TEXT_MUTED), "Remove from tab bar", lambda: tabs.toggle(self.ctx.modules, mid))
+            menu.addAction(icon("pin", TEXT_MUTED), "Remove from tab bar", lambda: self._unpin(mid))
         menu.addAction(icon("settings", TEXT_MUTED), "Edit tab bar …", lambda: self.navigate("settings:tabbar"))
         menu.exec(pos)
 
@@ -229,6 +230,12 @@ class MainWindow(QMainWindow):
         self._icon_clock.restart()
         a = theme.shown
         self.setWindowIcon(app_icon(a.start, a.stop, a.mid, sizes=(16, 24, 32, 48, 64)))
+
+    def _unpin(self, mid: str) -> None:
+        before = tabs.pinned_ids(self.ctx.modules)
+        tabs.toggle(self.ctx.modules, mid)
+        m = self.ctx.module(mid)
+        self.ctx.undoable.emit(f"{m.title if m else mid} removed from the tab bar", "", lambda: tabs.set_pinned(before))
 
     # ---------------------------------------------------------------- notifications
     def notify(self, title: str, text: str, level: str) -> None:

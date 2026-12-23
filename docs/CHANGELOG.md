@@ -87,3 +87,10 @@
 - Contrast: buttons, the chosen segment and ticked boxes use a darker shade of each tab's colors under white text,
   so every one reaches WCAG AA (4.5:1; before down to 1.4:1 on TikTok). Glow, lines and icons keep the bright
   brand colors. Spotify, Instrumentler and Transcribe now have white text too (was dark).
+- Undo instead of "Are you sure?": clearing the history, "Use the output folder everywhere", "Stop syncing",
+  unpinning a tab and resetting the tab bar happen at once and show a notification with "Undo" (10 s, longer while
+  the mouse is on it). Uninstall, "Cancel all" and quitting with running tasks still ask (they can't be undone).
+
+### Music
+- New setting "Cover in the file" (Spotify, Apple Music): "Original size" stays the default; "Smaller: 1400 px"
+  is there for car radios and old players. "Cover only (JPG)" always saves the original.

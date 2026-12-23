@@ -57,6 +57,23 @@ def songs(n: int) -> str:
 MAX_PATH = 250  # Windows' 260 characters, less room for the extension and " (2)"
 
 
+def shrink_cover(data: bytes, max_px: int) -> bytes:
+    """The picture at most ``max_px`` wide/high as a JPEG (quality 92); unchanged if it is smaller already or
+    can't be read. Only when asked for (setting "Cover size"): the original is the default."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+    from PySide6.QtGui import QImage
+    img = QImage()
+    if not img.loadFromData(data) or max(img.width(), img.height()) <= max_px:
+        return data
+    img = img.scaled(max_px, max_px, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    buf = QByteArray()
+    dev = QBuffer(buf)
+    dev.open(QIODevice.WriteOnly)
+    img.save(dev, "JPG", 92)
+    dev.close()
+    return bytes(buf) or data
+
+
 def name_limit(folder: Path, longest: int = 150) -> int:
     """How long a file name in ``folder`` may be so the whole path stays under Windows' limit (a deep folder and
     a long album name made os.replace fail with a puzzling "Couldn't finish the file")."""
@@ -250,6 +267,12 @@ class MusicTrackJob(Job):
                 break
             except Exception as e:  # noqa: BLE001
                 log(f"Cover not loaded ({url}): {e}")
+        limit = int(self.module.s("cover_size") or 0)  # 0 = the original, as the service has it (the default)
+        if self.cover and limit:
+            smaller = shrink_cover(self.cover, limit)
+            if smaller is not self.cover:
+                log(f"Cover made smaller: {len(self.cover) // 1024} KB -> {len(smaller) // 1024} KB")
+                self.cover = smaller
         if (self.module.s("lyrics") or "off") != "off":
             self.update_from_thread(None, "Looking for lyrics …")
             try:

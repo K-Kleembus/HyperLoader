@@ -164,3 +164,23 @@ def test_versions_with_and_without_trailing_zero_are_equal():
     from hyperloader.core.net import is_newer
     assert not is_newer("1.10", "1.10.0") and not is_newer("1.10.0", "1.10")
     assert is_newer("1.10.1", "1.10") and is_newer("1.10", "1.9.5")
+
+
+# ---------------------------------------------------------------- cover size (Lukas: original stays the default)
+def test_cover_stays_original_unless_asked(hl):
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QColor, QImage
+    from hyperloader.modules.music_jobs import shrink_cover
+    img = QImage(3000, 3000, QImage.Format_RGB32)
+    img.fill(QColor("#336699"))
+    buf = QByteArray()
+    dev = QBuffer(buf)
+    dev.open(QIODevice.WriteOnly)
+    img.save(dev, "PNG")
+    dev.close()
+    data = bytes(buf)
+    small = shrink_cover(data, 1400)
+    out = QImage()
+    assert out.loadFromData(small) and max(out.width(), out.height()) == 1400
+    assert shrink_cover(data, 4000) is data  # already small enough: untouched
+    assert hl.ctx.settings.get("spotify.cover_size") == 0  # the default: the original
