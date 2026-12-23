@@ -191,7 +191,7 @@ class AccentGlyph(QWidget):
 class Banner(QFrame):
     """A colored info strip with optional action buttons."""
 
-    COLORS = {"info": "#5B8DEF", "success": T.SUCCESS, "warning": T.WARNING, "error": T.DANGER}
+    COLORS = {"info": T.INFO, "success": T.SUCCESS, "warning": T.WARNING, "error": T.DANGER}
 
     def __init__(self, text: str = "", level: str = "info") -> None:
         super().__init__()
@@ -212,7 +212,7 @@ class Banner(QFrame):
         motion.reveal(self, visible, apply=lambda v: QFrame.setVisible(self, v))
 
     def set(self, text: str, level: str = "info") -> None:
-        c = QColor(self.COLORS.get(level, "#5B8DEF"))
+        c = QColor(self.COLORS.get(level, T.INFO))
         self.text.setText(text)
         self.glyph.set_glyph({"info": "info", "success": "check", "warning": "warning", "error": "error"}[level],
                              c.name())

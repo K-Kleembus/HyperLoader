@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import subprocess
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QListWidget, QListWidgetItem, QStackedWidget, QWidget
 
@@ -389,11 +389,28 @@ class SettingsModule(ToolModule):
         form.layout().takeAt(form.layout().count() - 1)  # drop the trailing stretch
         lay.addWidget(form)
         lay.addStretch(1)
-        self.ctx.components.changed.connect(self._fill_components)
-        self.ctx.component_jobs_changed.connect(self._fill_components)
+        # many signals in a row (start-up checks every component): rebuilt once, and only while it can be seen
+        self._comp_timer = QTimer(host, singleShot=True, interval=80, timeout=self._fill_components_if_shown)
+        self.ctx.components.changed.connect(self._comp_timer.start)
+        self.ctx.component_jobs_changed.connect(self._comp_timer.start)
+        self._comp_dirty = False
         self._fill_components()
         check = button("Check for updates", "retry", on_click=lambda: self.ctx.components.refresh_all(True))
         return self._wrap("Updates", host, check)
+
+    def _fill_components_if_shown(self) -> None:
+        if self.comp_cards.isVisible():
+            self._fill_components()
+        else:
+            self._comp_dirty = True  # rebuilt when it is shown again (see showEvent filter below)
+            self.comp_cards.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):  # noqa: N802
+        if obj is getattr(self, "comp_cards", None) and ev.type() == QEvent.Show and self._comp_dirty:
+            self._comp_dirty = False
+            obj.removeEventFilter(self)
+            QTimer.singleShot(0, self._fill_components)
+        return super().eventFilter(obj, ev)
 
     def _fill_components(self) -> None:
         lay = self.comp_cards_lay

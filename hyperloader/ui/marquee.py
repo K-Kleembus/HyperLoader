@@ -44,10 +44,18 @@ class Marquee(QWidget):
         return (self.strip.sizeHint().width() + self.gap) / 2
 
     # ---------------------------------------------------------------- motion
+    FRAME_MS, IDLE_MS = 16, 1000  # while it drifts / while it stands (window minimized, animations off)
+
     def _tick(self) -> None:
         dt = self._clock.restart() / 1000
         win = self.window()
-        if not self.moving or (win is not None and win.isMinimized()):
+        self.moving = motion.enabled()  # the user may switch Windows' animation effects on or off meanwhile
+        idle = not self.moving or (win is not None and win.isMinimized())
+        # standing still: a check once a second instead of 60 frames a second for nothing (battery)
+        want = self.IDLE_MS if idle else self.FRAME_MS
+        if self._timer.interval() != want:
+            self._timer.setInterval(want)
+        if idle:
             return
         self.offset = (self.offset + self.speed * min(dt, 0.1)) % self.loop_width()
         self.strip.move(-round(self.offset), 0)

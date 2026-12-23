@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QComboBox, QGridLayout, QWidget
 
 from ..core import errors, subtitles
 from ..core import theme as T
-from ..core.engines import PythonEngine, engine_env, has_nvidia_gpu
+from ..core.engines import PythonEngine, engine_env
 from ..core.jobs import Job
 from ..core.module import ToolModule
 from ..core.paths import CACHE_DIR, MODELS_DIR, OUTPUT_KEY, WORKERS_DIR, open_in_explorer, output_root
@@ -49,9 +49,11 @@ class SpeechEngine(PythonEngine):
     packages_cpu = ["faster-whisper"]
     # CTranslate2 needs the CUDA 12 / cuDNN 9 libraries, which come as pip packages
     packages_gpu = ["faster-whisper", "nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"]
-
-    def install_size_hint(self) -> str:
-        return "approx. 1.3 GB" if has_nvidia_gpu() else "approx. 250 MB"
+    device_key = "transcribe.device"
+    gpu_min_driver = 525  # CUDA 12 (CTranslate2) …
+    gpu_min_cc = 5.0      # … runs on older cards than PyTorch's build
+    size_gpu, size_cpu = "approx. 1.3 GB", "approx. 250 MB"
+    space_gpu_gb, space_cpu_gb = 3.0, 1.0
 
 
 @dataclass
@@ -255,7 +257,8 @@ class TranscribeModule(ToolModule):
             Field("transcribe.model_dir", "Speech model folder", "folder", section="Save locations",
                   default_factory=lambda: str(MODELS_DIR / "whisper")),
             Field("transcribe.device", "Compute on", "choice", "auto", section="AI engine",
-                  choices=[("Automatic (GPU if available)", "auto"), ("CPU only", "cpu")]),
+                  choices=[("Automatic (GPU if available)", "auto"), ("CPU only", "cpu")],
+                  help="“CPU only” also installs the much smaller CPU version of the AI engine."),
         ]
 
     def receive_files(self, paths: list[Path]) -> None:
@@ -328,7 +331,7 @@ class TranscribeModule(ToolModule):
             c.currentIndexChanged.connect(lambda *_: self._save_options())
         self.ctx.settings.changed.connect(
             lambda k, _v: self._update_target() if k.startswith("transcribe.") or k == OUTPUT_KEY else None)
-        self.engine.status_changed.connect(self._update_engine_banner)
+        self.engine.status_changed.connect(lambda: self._update_engine_banner())
         self._update_engine_banner()
         self._update_target()
         return page
@@ -365,20 +368,26 @@ class TranscribeModule(ToolModule):
     def _save_options(self) -> None:
         self.ctx.settings.set("transcribe.last_options", asdict(self.current_options()))
 
-    def _update_engine_banner(self) -> None:
+    def _update_engine_banner(self, error: str = "") -> None:
+        """``error``: why the last install failed - said here, else the banner just asked to install again."""
+        if error:
+            self._engine_error = error
         b = self.engine_banner
         b.clear_actions()
         if self.engine.installed:
             b.setVisible(False)
             return
-        b.set(f"AI engine isn't installed. Download size: {self.engine.install_size_hint()}.", "warning")
+        err = getattr(self, "_engine_error", "")
+        b.set(f"Installing the AI engine failed: {err}" if err else
+              f"AI engine isn't installed. Download size: {self.engine.install_size_hint()}.", "warning")
         b.add_action("Install now", self._install_engine, kind="primary")
         b.setVisible(True)
 
     def _install_engine(self) -> None:
         if any(getattr(j, "is_maintenance", False) and not j.state.finished for j in self.queue.jobs):
             return
+        self._engine_error = ""
         self.ctx.run_component_job(self.engine, install=True, queue=self.queue,
-                                   on_done=lambda j: self._update_engine_banner())
+                                   on_done=lambda j: self._update_engine_banner(j.error))
         self.engine_banner.set("Installing the AI engine.", "info")
         self.engine_banner.clear_actions()

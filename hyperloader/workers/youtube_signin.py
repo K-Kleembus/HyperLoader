@@ -12,6 +12,9 @@ Exit codes: 0 saved · 1 window closed before signing in · 2 error (message on 
 """
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -53,7 +56,27 @@ def write_netscape(rows: list[dict], out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp")
     tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    owner_only(tmp)
     tmp.replace(out)
+
+
+def owner_only(path: Path) -> None:
+    """Only the signed-in Windows user may read the file: a portable folder often sits on a shared or USB
+    drive, and these cookies are a logged-in Google session. Best effort - the file works either way."""
+    if os.name != "nt":
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        return
+    user = os.environ.get("USERNAME")
+    if not user:
+        return
+    try:
+        subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"], capture_output=True,
+                       timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def main() -> int:
@@ -104,14 +127,16 @@ def main() -> int:
                 except Exception:  # noqa: BLE001
                     pass
 
+    storage = tempfile.mkdtemp(prefix="hl-signin-")
     try:
         # private_mode: a fresh session, deleted when the window closes
-        webview.start(watch, gui="edgechromium", private_mode=True,
-                      storage_path=tempfile.mkdtemp(prefix="hl-signin-"))
+        webview.start(watch, gui="edgechromium", private_mode=True, storage_path=storage)
     except Exception as e:  # noqa: BLE001 - mostly: no WebView2 runtime
         print(f"Couldn't open the sign-in window ({e}). It needs the Microsoft Edge WebView2 Runtime.",
               file=sys.stderr)
         return 2
+    finally:  # nothing of the Google session may stay in %TEMP%
+        shutil.rmtree(storage, ignore_errors=True)
     return state["code"]
 
 

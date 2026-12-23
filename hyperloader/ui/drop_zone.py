@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFileDialog, QFrame
 
 from ..core import theme as T
+from ..core.settings import settings
 from ..core.tasks import run_in_thread
 from .widgets import AccentGlyph, label, vbox
 
@@ -110,8 +111,12 @@ class DropZone(QFrame):
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.LeftButton:
             exts = " ".join(f"*{x}" for x in sorted(self.extensions))
-            paths, _ = QFileDialog.getOpenFileNames(self, "Choose files", "", f"{self.filter_name} ({exts})")
+            key = "general.last_file_folder"  # the folder of the last files picked, in every tab
+            start = settings.get(key) or ""
+            paths, _ = QFileDialog.getOpenFileNames(self, "Choose files", start if Path(start).is_dir() else "",
+                                                    f"{self.filter_name} ({exts})")
             if paths:
+                settings.set(key, str(Path(paths[0]).parent))
                 self.files_dropped.emit([Path(p) for p in paths])
 
     def paintEvent(self, e) -> None:  # noqa: N802

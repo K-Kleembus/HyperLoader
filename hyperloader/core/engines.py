@@ -26,6 +26,51 @@ def has_nvidia_gpu() -> bool:
     return shutil.which("nvidia-smi") is not None
 
 
+def parse_gpus(csv: str) -> list[tuple[tuple[int, ...], float]]:
+    """``nvidia-smi --query-gpu=driver_version,compute_cap --format=csv,noheader`` -> [(driver, compute cap)]."""
+    out = []
+    for line in csv.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) < 2:
+            continue
+        try:
+            out.append((net.version_tuple(parts[0]), float(parts[1])))
+        except ValueError:
+            continue
+    return out
+
+
+_gpu_cache: list | None = None
+
+
+def nvidia_gpus() -> list[tuple[tuple[int, ...], float]]:
+    """Driver version and compute capability of each NVIDIA graphics card (asked once per run)."""
+    global _gpu_cache
+    if _gpu_cache is None:
+        smi = shutil.which("nvidia-smi")
+        _gpu_cache = []
+        if smi:
+            try:
+                code, out = run_capture([smi, "--query-gpu=driver_version,compute_cap", "--format=csv,noheader"],
+                                        timeout=15)
+                _gpu_cache = parse_gpus(out) if code == 0 else []
+            except OSError:
+                _gpu_cache = []
+    return _gpu_cache
+
+
+def gpu_problem(gpus: list[tuple[tuple[int, ...], float]], min_driver: int, min_cc: float) -> str:
+    """"" if one of the cards can run the GPU version, else why not (said to the user, the CPU is used)."""
+    if not gpus:
+        return "No NVIDIA graphics card found."
+    if any(d and d[0] >= min_driver and cc >= min_cc for d, cc in gpus):
+        return ""
+    if all(cc < min_cc for _d, cc in gpus):
+        return f"The graphics card is too old for the GPU version (needs compute capability {min_cc} or newer)."
+    return (f"The NVIDIA driver is too old for the GPU version (needs version {min_driver} or newer). "
+            "Update it, then install the engine again.")
+
+
 def torch_wheel(index: str, py_tag: str = "cp312") -> tuple[str, str, str] | None:
     """Newest stable Windows x64 torch wheel on a PyTorch index: (url, file name, sha256 or "")."""
     page = index.rstrip("/") + "/torch/"
@@ -55,6 +100,36 @@ class PythonEngine(Component):
     main_package = ""            # package used for the version display / update check
     overrides: list[str] = []    # uv overrides (e.g. to drop deps that don't build on Windows)
     custom_python_key = ""       # settings key for "use my own python" override
+    device_key = ""              # settings key "Compute on": "cpu" installs the (much smaller) CPU version
+    gpu_min_driver = 570         # PyTorch's CUDA 12.8 build needs this NVIDIA driver …
+    gpu_min_cc = 7.5             # … and a Turing card or newer (older cards: the CPU version)
+    size_gpu, size_cpu = "approx. 4–5 GB", "approx. 1.5 GB"
+    space_gpu_gb, space_cpu_gb = 9.0, 3.5  # free space the install needs (download + cache + unpacked)
+
+    def use_gpu(self, log=None) -> bool:
+        """Install/run the GPU version? Not with "Compute on: CPU only", nor when card or driver can't run it."""
+        if self.device_key and settings.get(self.device_key) == "cpu":
+            if log:
+                log("Compute on: CPU only - installing the CPU version")
+            return False
+        problem = gpu_problem(nvidia_gpus(), self.gpu_min_driver, self.gpu_min_cc)
+        if problem and log and has_nvidia_gpu():
+            log(f"{problem} Installing the CPU version.")
+        return not problem
+
+    def check_space(self, gpu: bool) -> None:
+        """Refuse up front instead of failing after gigabytes when the drive is too full."""
+        need = self.space_gpu_gb if gpu else self.space_cpu_gb
+        where = self.root
+        while not where.exists() and where.parent != where:
+            where = where.parent
+        try:
+            free = shutil.disk_usage(where).free / 1e9
+        except OSError:
+            return
+        if free < need:
+            raise RuntimeError(f"Not enough space on the drive: {free:.1f} GB free, about {need:.0f} GB needed. "
+                               "Free up some space and try again.")
 
     @property
     def root(self) -> Path:
@@ -104,7 +179,7 @@ class PythonEngine(Component):
         return True
 
     def install_size_hint(self) -> str:
-        return "approx. 4–5 GB" if has_nvidia_gpu() else "approx. 1.5 GB"
+        return self.size_gpu if self.use_gpu() else self.size_cpu
 
     # ---------------------------------------------------------------- install / update
     def _uv(self) -> Path:
@@ -147,11 +222,13 @@ class PythonEngine(Component):
         self._run(job, args + packages, what)
 
     def do_install(self, job) -> str:
-        gpu = has_nvidia_gpu()
+        job.log.write(f"Target: {self.root}")
+        job.log.write(f"NVIDIA graphics cards (driver, compute capability): {nvidia_gpus() or 'none'}")
+        gpu = self.use_gpu(job.log.write)
+        self.check_space(gpu)
         self.root.mkdir(parents=True, exist_ok=True)
         self.ready_marker.unlink(missing_ok=True)
-        job.log.write(f"Target: {self.root}")
-        job.log.write(f"NVIDIA GPU detected: {'yes' if gpu else 'no'}")
+        job.log.write(f"Version: {'GPU' if gpu else 'CPU'}")
         steps = 3 if self.torch else 2
 
         job.update_from_thread(0, f"1/{steps}: Downloading Python {PYTHON_VERSION} …")
@@ -177,7 +254,7 @@ class PythonEngine(Component):
 
         job.update_from_thread(None, "Cleaning up …")
         run_streaming([self._uv(), "cache", "clean"], job.log.write, env=self._env())
-        self.ready_marker.write_text("ok", encoding="utf-8")
+        self.ready_marker.write_text("gpu" if gpu else "cpu", encoding="utf-8")
         return f"Installed ({'GPU' if gpu else 'CPU'})"
 
     def _install_torch(self, job, py: Path, gpu: bool, step: str, start: float, span: float) -> None:
@@ -220,11 +297,19 @@ class PythonEngine(Component):
         py = self.managed_python()
         if not py:
             return self.do_install(job)
-        gpu = has_nvidia_gpu()
+        gpu = self.installed_variant() != "cpu"  # the version that is installed, not another one on top
         self._pip(job, py, self.packages_gpu if gpu else self.packages_cpu, "Update",
                   ["--upgrade-package", self.main_package])
         run_streaming([self._uv(), "cache", "clean"], job.log.write, env=self._env())
         return f"{self.name} is up to date ({self.read_version()})"
+
+    def installed_variant(self) -> str:
+        """"gpu" / "cpu" as installed ("" for installs before 1.10, which wrote "ok": GPU if there was a card)."""
+        try:
+            v = self.ready_marker.read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+        return v if v in ("gpu", "cpu") else ("gpu" if has_nvidia_gpu() else "cpu")
 
     def uninstall(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)

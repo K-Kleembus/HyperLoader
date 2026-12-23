@@ -28,6 +28,7 @@ from .ui.backdrop import Backdrop
 from .ui import motion
 from .ui.header import AccentLine, Header
 from .ui.tool_chooser import ToolChooser
+from .ui import focus
 from .ui.toasts import ToastHost
 from .ui.dialogs import confirm
 from .version import APP_NAME, VERSION
@@ -80,6 +81,7 @@ class MainWindow(QMainWindow):
         self._icon_timer = QTimer(self, singleShot=True, interval=40, timeout=self._apply_icon)
         theme.accent_frame.connect(self._on_accent_frame)
 
+        focus.install(QApplication.instance())  # a focus ring for Tab, none for clicks
         self.toasts = ToastHost(self)
         self.tray = QSystemTrayIcon(app_icon(), self)
         self.tray.setToolTip(APP_NAME)

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QGraphicsDropShadowEffect, Q
 from ..core import tabs
 from ..core import theme as T
 from . import motion
-from .widgets import Card, GlyphLabel, IconTile, button, hbox, label, retain_size, vbox
+from .widgets import Card, EmptyState, GlyphLabel, IconTile, button, hbox, label, retain_size, vbox
 
 # sections of the tools under "More" and in the editor's "Not pinned" list (``ToolModule.category``)
 SECTIONS = [("download", "Download"), ("video", "Video & social"), ("music", "Music"),
@@ -272,7 +272,7 @@ class TabBarEditor(QWidget):
         self._pending = False
 
         self.list = _PinnedList(self)
-        self.empty = label("Nothing pinned.", "faint", wrap=True)
+        self.empty = EmptyState("pin", "Nothing pinned", "Pin a tool below to give it a tab.")
         self.reset_btn = retain_size(button("Reset", "retry", kind="ghost", on_click=lambda: ctx.settings.reset(tabs.KEY),
                                             tooltip="Back to the standard tab bar"))
         pinned_card = Card(padding=20, spacing=10)

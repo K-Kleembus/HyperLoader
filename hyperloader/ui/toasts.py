@@ -13,7 +13,7 @@ from .widgets import Banner, GlyphLabel, hbox, label, vbox
 class Toast(QFrame):
     def __init__(self, parent: QWidget, title: str, text: str, level: str) -> None:
         super().__init__(parent)
-        c = QColor(Banner.COLORS.get(level, "#5B8DEF"))
+        c = QColor(Banner.COLORS.get(level, T.INFO))
         self.setStyleSheet(
             f"Toast {{ background: {T.SURFACE_2}; border: 1px solid {T.BORDER_STRONG}; border-left: 4px solid {c.name()};"
             f" border-radius: {T.RADIUS_CARD}px; }}")
@@ -39,7 +39,20 @@ class Toast(QFrame):
         self._fade.setStartValue(0.0)
         self._fade.setEndValue(1.0)
         self._fade.start()
-        QTimer.singleShot(8000 if level in ("error", "warning") and text else 4500, self.dismiss)
+        # stays while the mouse is on it (reading a long error), then the rest of its time
+        self._life = QTimer(self, singleShot=True, timeout=self.dismiss)
+        self._life.start(8000 if level in ("error", "warning") and text else 4500)
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        super().enterEvent(e)
+        if self._life.isActive():
+            self._left = self._life.remainingTime()
+            self._life.stop()
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        super().leaveEvent(e)
+        if not getattr(self, "leaving", False) and not self._life.isActive():
+            self._life.start(max(1500, getattr(self, "_left", 1500)))
 
     def mousePressEvent(self, _e) -> None:  # noqa: N802
         self.dismiss()

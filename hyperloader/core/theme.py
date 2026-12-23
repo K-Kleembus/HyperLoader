@@ -46,6 +46,7 @@ SUCCESS = "#3DD68C"
 WARNING = "#F0B44C"
 DANGER = "#F0565B"
 INFO = "#5B8DEF"
+FOCUS_RING = TEXT  # keyboard focus: light on every dark surface and every accent (ui/focus.py)
 
 FONT_FAMILY = "Segoe UI Variable Text, Segoe UI, sans-serif"
 
@@ -240,6 +241,13 @@ QScrollBar::handle:vertical:hover {{ background: {TEXT_FAINT}; }}
 QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
 QScrollBar::handle:horizontal {{ background: {BORDER_STRONG}; border-radius: 3px; min-width: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; border: none; width: 0px; height: 0px; }}
+
+/* ---------- keyboard focus (ui/focus.py marks a widget focused by Tab; a click gives no ring) ---------- */
+QPushButton[kbfocus="true"], QToolButton[kbfocus="true"], QLineEdit[kbfocus="true"], QComboBox[kbfocus="true"],
+QSpinBox[kbfocus="true"], QFrame[kbfocus="true"] {{ border: 2px solid {FOCUS_RING}; }}
+QPushButton[kind="segment"][kbfocus="true"] {{ border: 2px solid {FOCUS_RING}; }}
+QCheckBox[kbfocus="true"] {{ color: {FOCUS_RING}; }}
+QCheckBox[kbfocus="true"]::indicator {{ border: 2px solid {FOCUS_RING}; }}
 
 QMenu {{ background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: {RADIUS}px; padding: 4px; }}
 QMenu::item {{ padding: 7px 22px 7px 10px; border-radius: {RADIUS - 1}px; }}

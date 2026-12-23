@@ -15,7 +15,7 @@ from ..core.tasks import run_in_thread
 from ..core.theme import ACCENT_BLUE
 from ..ui.component_progress import ComponentProgress
 from ..ui.tool_tile import ToolTile
-from ..ui.widgets import Banner, Card, GlyphLabel, button, hbox, icon_button, label, page_container, scroll, vbox
+from ..ui.widgets import Banner, Card, EmptyState, GlyphLabel, button, hbox, icon_button, label, page_container, scroll, vbox
 from ..version import VERSION
 
 
@@ -231,8 +231,7 @@ class HomeModule(ToolModule):
         self._clear(c)
         c.add(label("Recent", "h2"))
         if not rows:
-            c.add(label("No recent activity.", "muted",
-                        wrap=True))
+            c.add(EmptyState("history", "No recent activity", "Finished downloads and conversions show up here."))
             return
         for e, outs, log_file in rows:
             m = self.ctx.module(e.module_id)
@@ -258,8 +257,8 @@ class HomeModule(ToolModule):
         self._comp_dirty = False
         c = self.comp_card
         self._clear(c)
-        c.add(hbox(label("Components", "h2"), "stretch",
-                   icon_button("settings", "Manage", lambda: self.ctx.navigate.emit("settings:components"))))
+        c.add(hbox(label("Updates", "h2"), "stretch",
+                   icon_button("settings", "Open Settings › Updates", lambda: self.ctx.navigate.emit("settings:components"))))
         tools = [x for x in self.ctx.components.items if x.id != "app"]
         if all(x.installed and not x.update_available and not x.checking and x.id not in self.ctx.component_jobs
                and x.id not in self.ctx.component_failures for x in tools):

@@ -62,6 +62,7 @@ class AudioSeparatorEngine(PythonEngine):
     # diffq-fixed can't be built on Windows and is only needed by old Demucs models
     overrides = ["diffq-fixed ; sys_platform == 'never'", "diffq ; sys_platform == 'never'"]
     custom_python_key = "instrumentler.python"
+    device_key = "instrumentler.device"
 
 
 @dataclass
@@ -301,7 +302,8 @@ class InstrumentlerModule(ToolModule):
             Field("instrumentler.model_dir", "AI model folder", "folder", section="Save locations",
                   default_factory=lambda: str(MODELS_DIR)),
             Field("instrumentler.device", "Compute on", "choice", "auto", section="AI engine",
-                  choices=[("Automatic (GPU if available)", "auto"), ("CPU only", "cpu")]),
+                  choices=[("Automatic (GPU if available)", "auto"), ("CPU only", "cpu")],
+                  help="“CPU only” also installs the much smaller CPU version of the AI engine."),
             Field("instrumentler.keep_loaded", "Keep model loaded between jobs", "bool", True,
                   section="AI engine", help="Faster for several songs, uses more graphics memory."),
             Field("instrumentler.python", "Use your own Python", "exe", "", section="AI engine",
@@ -385,7 +387,7 @@ class InstrumentlerModule(ToolModule):
                     self.key.currentIndexChanged, self.tempo.currentIndexChanged, self.cb_analyze.toggled):
             sig.connect(lambda *_: self._save_options())
         self.ctx.settings.changed.connect(self._on_setting)
-        self.engine.status_changed.connect(self._update_engine_banner)
+        self.engine.status_changed.connect(lambda: self._update_engine_banner())
         self._update_engine_banner()
         return page
 
@@ -446,14 +448,19 @@ class InstrumentlerModule(ToolModule):
         self.fx_note.setToolTip("Applies to the next songs" if ch else "")
         self.fx_note.setVisible(bool(ch))
 
-    def _update_engine_banner(self) -> None:
+    def _update_engine_banner(self, error: str = "") -> None:
+        """``error``: why the last install failed - said here, else the banner just asked to install again."""
+        if error:
+            self._engine_error = error
         b = self.engine_banner
         b.clear_actions()
         if self.engine.installed:
             b.setVisible(False)
             self.drop.setEnabled(True)
             return
-        b.set(f"AI engine isn't installed. Download size: {self.engine.install_size_hint()}.", "warning")
+        err = getattr(self, "_engine_error", "")
+        b.set(f"Installing the AI engine failed: {err}" if err else
+              f"AI engine isn't installed. Download size: {self.engine.install_size_hint()}.", "warning")
         b.add_action("Install now", self._install_engine, kind="primary")
         b.add_action("Use own Python …", lambda: self.ctx.navigate.emit("settings:instrumentler"))
         b.setVisible(True)
@@ -461,8 +468,9 @@ class InstrumentlerModule(ToolModule):
     def _install_engine(self) -> None:
         if any(getattr(j, "is_maintenance", False) and not j.state.finished for j in self.queue.jobs):
             return
+        self._engine_error = ""
         self.ctx.run_component_job(self.engine, install=True, queue=self.queue,
-                                   on_done=lambda j: self._update_engine_banner())
+                                   on_done=lambda j: self._update_engine_banner(j.error))
         self.engine_banner.set("Installing the AI engine.", "info")
         self.engine_banner.clear_actions()
 

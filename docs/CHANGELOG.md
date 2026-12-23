@@ -65,3 +65,22 @@
   backup; a save that fails is tried again.
 - Version check: "1.10" and "1.10.0" are the same version.
 - README: the cookie options named as they are in the app.
+
+### Look, keyboard and handling
+- Keyboard focus is visible: a light ring on the control reached with Tab (no ring after a mouse click).
+- Empty "Recent" and an empty tab bar list show an empty state with a hint.
+- Wording: the home page card is "Updates" (like the settings page), the More page is "More tools", the sync row
+  says "new items" (also for music).
+- Notifications stay while the mouse is on them.
+- "Choose files" opens in the folder of the files picked last.
+- The site strip on the Download tab checks only once a second while the window is minimized or animations are off
+  (was 60 times a second).
+- Settings › Updates is rebuilt once after a burst of changes, and only while it is visible.
+
+### AI engines
+- The GPU version is only installed where it can run: driver and graphics card are checked (PyTorch: driver 570+,
+  Turing or newer; Transcribe: driver 525+); otherwise the CPU version is installed and the log says why.
+- "Compute on: CPU only" also installs the much smaller CPU version.
+- The install checks the free space first, and a failed install says why in the banner.
+- YouTube sign-in: the temporary browser profile is deleted afterwards; the cookies file is readable by the
+  Windows user only. *(ACL via icacls: untested on Windows)*
