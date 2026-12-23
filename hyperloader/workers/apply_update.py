@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 SYSTEM = "System"
@@ -99,9 +100,52 @@ def unswap(d: str) -> None:
         os.replace(old, d)
 
 
-def main() -> None:
+HEARTBEAT_S = 30                           # the launcher takes a lock older than 5 minutes for a crashed update
+
+# how main() ended
+DONE, ABORTED, APP_RUNNING = "done", "aborted", "app_running"
+
+
+def _wait_for_exit(pid: int, ms: int) -> bool:
+    """True once the process ``pid`` is gone (or never existed), False if it still runs after ``ms``."""
+    if os.name == "nt":
+        k32 = ctypes.windll.kernel32
+        handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return True
+        still_running = k32.WaitForSingleObject(handle, ms) == 0x102  # WAIT_TIMEOUT
+        k32.CloseHandle(handle)
+        return not still_running
+    end = time.monotonic() + ms / 1000
+    while True:  # elsewhere (tests on Linux/macOS): poll
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.2)
+
+
+def _start_app(exe: str, cwd: str) -> None:
+    """Open HyperLoader.exe detached (no console, own process group)."""
+    flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen([exe], cwd=cwd, close_fds=True, creationflags=flags)
+
+
+def _heartbeat(lock: str, stop: threading.Event) -> None:
+    """Keep the lock fresh while files are copied: a slow disk with a virus scanner can take longer than the
+    launcher's 5 minutes, and it would then start the old app in the middle of the update."""
+    while not stop.wait(HEARTBEAT_S):
+        try:
+            os.utime(lock)
+        except OSError:
+            pass
+
+
+def main() -> str:
+    """Applies the update; returns DONE, ABORTED (the old version stays) or APP_RUNNING (nothing was touched)."""
     pid, src, dst, log = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
-    restart = "--restart" in sys.argv[5:]
 
     def write(msg: str) -> None:
         with open(log, "a", encoding="utf-8") as fh:
@@ -119,15 +163,10 @@ def main() -> None:
                 time.sleep(0.5)
 
     write(f"Update: waiting for the app to exit (PID {pid})")
-    k32 = ctypes.windll.kernel32
-    handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
-    if handle:
-        still_running = k32.WaitForSingleObject(handle, WAIT_MS) == 0x102  # WAIT_TIMEOUT
-        k32.CloseHandle(handle)
-        if still_running:  # replacing files under a running app would leave both halves broken
-            write("Update: aborted, the app didn't exit (nothing was changed)")
-            unlock(dst)
-            return
+    if not _wait_for_exit(pid, WAIT_MS):  # replacing files under a running app would leave both halves broken
+        write("Update: aborted, the app didn't exit (nothing was changed)")
+        unlock(dst)
+        return APP_RUNNING
     time.sleep(1.0)  # let Windows release file handles
 
     src_sys = os.path.join(src, SYSTEM) if os.path.isdir(os.path.join(src, SYSTEM)) else src  # new / old package
@@ -146,7 +185,7 @@ def main() -> None:
     #    is touched
     lock = os.path.join(dst_sys, "updating.lock")
 
-    def touch() -> None:  # the launcher takes a lock older than 5 minutes for a crashed update
+    def touch() -> None:  # the launcher takes a lock older than 5 minutes for a crashed update (also _heartbeat)
         try:
             os.utime(lock)
         except OSError:
@@ -173,7 +212,7 @@ def main() -> None:
                 shutil.rmtree(d2 + ".new", ignore_errors=True)
             write("Update: aborted, nothing was changed")
             unlock(dst)
-            return
+            return ABORTED
     swapped = []
     for _s, d in pairs:
         if not attempt(f"replaced {SYSTEM}\\{os.path.basename(d)}", lambda d=d: swap(d)):
@@ -186,7 +225,7 @@ def main() -> None:
                     shutil.rmtree(d2 + ".new", ignore_errors=True)
             write("Update: aborted, the old version stays (a file was in use)")
             unlock(dst)
-            return
+            return ABORTED
         swapped.append(d)
     for d in swapped:
         shutil.rmtree(d + ".old", ignore_errors=True)  # a locked leftover is removed by the app on its next start
@@ -229,12 +268,8 @@ def main() -> None:
             retry(f"removed obsolete {name}", lambda p=p: os.remove(p))
 
     unlock(dst)
-    if restart:
-        exe = os.path.join(dst, "HyperLoader.exe")
-        write("Update: done, restarting HyperLoader")
-        subprocess.Popen([exe], cwd=dst, close_fds=True, creationflags=0x00000008 | 0x00000200)
-    else:
-        write("Update: done")
+    write("Update: done")
+    return DONE
 
 
 def unlock(dst: str) -> None:
@@ -244,9 +279,18 @@ def unlock(dst: str) -> None:
         pass
 
 
-if __name__ == "__main__":
+def run() -> str:
+    """main() plus everything that must happen however it ends: the lock goes away, and with "Restart now" the
+    app opens again - the new version, or the old one if the update was aborted (else the user is left with a
+    closed app and no word why). Not when the old app never exited: it is still open."""
+    restart = "--restart" in sys.argv[5:]
+    stop = threading.Event()
+    if len(sys.argv) > 3:
+        threading.Thread(target=_heartbeat, args=(os.path.join(sys.argv[3], SYSTEM, "updating.lock"), stop),
+                         daemon=True).start()
+    result = ABORTED
     try:
-        main()
+        result = main()
     except Exception as e:  # noqa: BLE001
         try:
             with open(sys.argv[4], "a", encoding="utf-8") as fh:
@@ -254,5 +298,21 @@ if __name__ == "__main__":
         except Exception:  # noqa: BLE001
             pass
     finally:
+        stop.set()
         if len(sys.argv) > 3:
             unlock(sys.argv[3])  # never leave HyperLoader.exe waiting for an update that is over
+    if restart and result != APP_RUNNING and len(sys.argv) > 3:
+        try:
+            with open(sys.argv[4], "a", encoding="utf-8") as fh:
+                fh.write(time.strftime("%Y-%m-%d %H:%M:%S  ") + "Update: restarting HyperLoader\n")
+        except OSError:
+            pass
+        try:
+            _start_app(os.path.join(sys.argv[3], "HyperLoader.exe"), sys.argv[3])
+        except OSError:
+            pass
+    return result
+
+
+if __name__ == "__main__":
+    run()

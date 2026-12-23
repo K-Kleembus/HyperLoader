@@ -429,17 +429,37 @@ class SetupForm : Form
         }
     }
 
-    void Install(string zip, string dir, string version, bool desktop)
+    static List<string> MoveAside(string sys)
     {
-        Progress("Installing …", 0);
-        Directory.CreateDirectory(dir);
-        string sys = Path.Combine(dir, "System");
-        // an update replaces the code folders completely (no stale files), personal folders are never touched
-        foreach (string name in Setup.Code)
+        var moved = new List<string>();
+        try
         {
-            string d = Path.Combine(sys, name);
-            if (Directory.Exists(d)) Directory.Delete(d, true);
+            foreach (string name in Setup.Code)
+            {
+                string d = Path.Combine(sys, name);
+                if (!Directory.Exists(d)) continue;
+                if (Directory.Exists(d + ".old")) Directory.Delete(d + ".old", true);  // left from an earlier try
+                Directory.Move(d, d + ".old");
+                moved.Add(d);
+            }
         }
+        catch
+        {
+            foreach (string d in moved) Directory.Move(d + ".old", d);
+            throw;
+        }
+        return moved;
+    }
+
+    static void TryDelete(string d)
+    {
+        try { if (Directory.Exists(d)) Directory.Delete(d, true); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    void Extract(string zip, string dir)
+    {
         using (ZipArchive archive = ZipFile.OpenRead(zip))
         {
             long total = 0, doneBytes = 0;
@@ -461,6 +481,31 @@ class SetupForm : Form
                 Progress("Installing …", total > 0 ? (double)doneBytes / total : -1);
             }
         }
+    }
+
+    void Install(string zip, string dir, string version, bool desktop)
+    {
+        Progress("Installing …", 0);
+        Directory.CreateDirectory(dir);
+        string sys = Path.Combine(dir, "System");
+        // an update replaces the code folders completely (no stale files), personal folders are never touched.
+        // The old folders are only moved aside (a locked file fails right here, before anything changed) and come
+        // back if extracting fails halfway (yt-dlp.exe still running, disk full) - never a half-deleted install.
+        List<string> moved = MoveAside(sys);
+        try
+        {
+            Extract(zip, dir);
+        }
+        catch
+        {
+            foreach (string d in moved)
+            {
+                TryDelete(d);  // what was extracted so far
+                Directory.Move(d + ".old", d);
+            }
+            throw;
+        }
+        foreach (string d in moved) TryDelete(d + ".old");
         // marks an installed copy: the app then saves to Downloads\HyperLoader instead of an Output folder in here
         File.WriteAllText(Path.Combine(sys, "installed"), "Installed with HyperLoaderSetup.exe\r\n");
         string uninstaller = Path.Combine(sys, "Uninstall.exe");

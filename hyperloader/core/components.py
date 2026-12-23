@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import zipfile
 from pathlib import Path
 
@@ -114,9 +115,12 @@ class Component(QObject):
 
         def fail(e):
             self.checking = False
+            self.checked = True
             log.warning("status check of %s failed: %s", self.id, e)
             self.error = errors.friendly(e)
             self.status_changed.emit()
+            if done:  # else refresh_all() waits forever: no auto-updates, no sync, no update notice
+                done(self)
 
         run_in_thread(work, finish, fail)
 
@@ -173,10 +177,22 @@ class YtDlpTool(BinaryTool):
         if not exe:
             raise RuntimeError("yt-dlp.exe not found")
         job.update_from_thread(None, "Updating yt-dlp …")
-        code = run_streaming([exe, "-U"], job.log.write)
+        code = run_streaming([exe, "-U"], job.log.write, should_cancel=_cancel_or_timeout(job))
+        if job.cancel_requested:
+            raise RuntimeError("Canceled")
         if code != 0:
             raise RuntimeError("yt-dlp update failed (see log)")
         return f"yt-dlp is up to date ({self.read_version()})"
+
+
+TOOL_UPDATE_TIMEOUT_S = 600  # a self-update that hangs (network) is stopped after 10 minutes
+
+
+def _cancel_or_timeout(job, timeout: float = TOOL_UPDATE_TIMEOUT_S):
+    """should_cancel for run_streaming: the user canceled, or it has been running too long. Without it, a canceled
+    update kept running and "Try again" started a second one that replaced the same exe at the same time."""
+    end = time.monotonic() + timeout
+    return lambda: job.cancel_requested or time.monotonic() > end
 
 
 def ytdlp_speed_args() -> list[str]:
@@ -201,7 +217,9 @@ class DenoTool(BinaryTool):
         if not exe:
             raise RuntimeError("deno.exe not found")
         job.update_from_thread(None, "Updating Deno …")
-        code = run_streaming([exe, "upgrade"], job.log.write)
+        code = run_streaming([exe, "upgrade"], job.log.write, should_cancel=_cancel_or_timeout(job))
+        if job.cancel_requested:
+            raise RuntimeError("Canceled")
         if code != 0:
             raise RuntimeError("Deno update failed (see log)")
         return f"Deno is up to date ({self.read_version()})"
@@ -253,25 +271,28 @@ class AppComponent(Component):
         return _pending_version if has_pending_update() else None
 
     def token(self) -> str | None:
-        """Access token for a private update repo: from the settings, else from a logged-in GitHub CLI."""
-        t = (settings.get("updates.token") or "").strip()
-        if t:
-            return t
-        gh = shutil.which("gh")
-        if gh:
-            code, out = run_capture([gh, "auth", "token"], timeout=10)
-            if code == 0 and out.strip():
-                return out.strip().splitlines()[-1]
-        return None
+        """Access token for a private update repo, only as set in the settings. (The GitHub CLI's own login is never
+        read: the update repo is public, and someone's personal token has no business in an update check.)"""
+        return (settings.get("updates.token") or "").strip() or None
+
+    RELEASE_MAX_AGE_S = 600  # an older answer is asked again before installing: a newer version may be out
 
     def fetch_latest(self) -> str | None:
         data = net.github_latest(self.repo, self.token())
-        self._release = data
+        self._release, self._release_at = data, time.monotonic()
         return (data.get("tag_name") or "").lstrip("v") or None
+
+    def _fresh_release(self, token: str | None) -> dict:
+        data = getattr(self, "_release", None)
+        if data and time.monotonic() - getattr(self, "_release_at", 0.0) <= self.RELEASE_MAX_AGE_S:
+            return data
+        data = net.github_latest(self.repo, token)
+        self._release, self._release_at = data, time.monotonic()
+        return data
 
     def do_update(self, job) -> str:
         token = self.token()
-        data = getattr(self, "_release", None) or net.github_latest(self.repo, token)
+        data = self._fresh_release(token)
         # a release has the normal zip and one in the old layout for 1.1.x updaters ("...-legacy-update.zip")
         zips = [a for a in data.get("assets", []) if a["name"].lower().endswith(".zip")]
         asset = next((a for a in zips if "legacy" not in a["name"].lower()), zips[0] if zips else None)
@@ -282,10 +303,12 @@ class AppComponent(Component):
         net.download(asset["url"], zpath,
                      lambda p, t: job.update_from_thread(p, f"Downloading update … {t}"),
                      lambda: job.cancel_requested, token=token)
+        _stop_if_canceled(job)
         want = self._expected_sha(data, asset, token)
         if want and sha256_of(zpath) != want:  # damaged on the way (or swapped): never install it
             zpath.unlink(missing_ok=True)
             raise RuntimeError("The update file arrived damaged. Try again.")
+        _stop_if_canceled(job)
         job.update_from_thread(None, "Extracting …")
         extract = CACHE_DIR / "update" / "extracted"
         shutil.rmtree(extract, ignore_errors=True)
@@ -294,10 +317,8 @@ class AppComponent(Component):
         root = next((p.parent for p in extract.rglob("HyperLoader.exe")), None)
         if root is None:
             raise RuntimeError("HyperLoader.exe not found in the update")
-        # never downgrade tools that updated themselves in the meantime
-        for tool in [*(root / "System" / "bin").glob("*.exe"), *(root / "bin").glob("*.exe")]:
-            if (BIN_DIR / tool.name).exists():
-                tool.unlink()
+        keep_newer_tools(root)
+        _stop_if_canceled(job)  # canceled while extracting: the card says "Canceled", so nothing gets installed
         prepare_restart_update(root, (data.get("tag_name") or "").lstrip("v"))
         return "Restart required"
 
@@ -315,6 +336,55 @@ class AppComponent(Component):
         f = net.download(side["url"], CACHE_DIR / "update" / side["name"], token=token)
         word = (f.read_text(encoding="utf-8", errors="replace").split() or [""])[0].lower()
         return word if re.fullmatch(r"[0-9a-f]{64}", word) else None
+
+
+def _stop_if_canceled(job) -> None:
+    if getattr(job, "cancel_requested", False):
+        raise RuntimeError("Canceled")
+
+
+def _tool_version(exe: Path) -> str | None:
+    """Version of a bundled tool (yt-dlp.exe, ffmpeg.exe ...), or None if it can't be read."""
+    tool = next((c for c in components.items if isinstance(c, BinaryTool) and c.exe.lower() == exe.name.lower()),
+                None)
+    if tool is None:
+        return None
+    try:
+        code, out = run_capture([exe, *tool.version_args], timeout=30)
+    except OSError:
+        return None
+    m = re.search(tool.version_regex, out or "")
+    return m.group(1) if m else None
+
+
+def keep_newer_tools(update_root: Path, version_of=_tool_version) -> None:
+    """The tools in an update's bin/ replace ours only when they are newer: FFmpeg and uv have no updater of their
+    own and come with app updates; a tool that updated itself in the meantime (yt-dlp, Deno) is never downgraded.
+    When a version can't be read on either side, ours stays."""
+    for tool in [*(update_root / "System" / "bin").glob("*.exe"), *(update_root / "bin").glob("*.exe")]:
+        mine = BIN_DIR / tool.name
+        if not mine.exists():
+            continue
+        new_v, old_v = version_of(tool), version_of(mine)
+        if not (new_v and old_v and net.is_newer(new_v, old_v)):
+            tool.unlink()
+
+
+def last_update_failed() -> bool:
+    """Did the last update run (logs/update.log) end aborted? Each failed run is reported once."""
+    f = LOG_DIR / "update.log"
+    try:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        stamp = f.stat().st_mtime
+    except OSError:
+        return False
+    last = text.rsplit("Update: waiting for the app to exit", 1)[-1]
+    if "aborted" not in last or "Update: done" in last:
+        return False
+    if settings.get("updates.failure_noticed") == stamp:
+        return False
+    settings.set("updates.failure_noticed", stamp)
+    return True
 
 
 def sha256_of(path: Path) -> str:
@@ -368,10 +438,20 @@ def launch_pending_update() -> None:
     except OSError:
         log.warning("could not write %s", UPDATE_LOCK)
     DETACHED_PROCESS, NEW_GROUP, BREAKAWAY = 0x00000008, 0x00000200, 0x01000000
-    try:  # break away from job objects so it survives the app exiting
-        subprocess.Popen(args, cwd=str(new), close_fds=True, creationflags=DETACHED_PROCESS | NEW_GROUP | BREAKAWAY)
-    except OSError:  # job doesn't allow breakaway
-        subprocess.Popen(args, cwd=str(new), close_fds=True, creationflags=DETACHED_PROCESS | NEW_GROUP)
+    try:
+        try:  # break away from job objects so it survives the app exiting
+            _popen(args, cwd=str(new), close_fds=True, creationflags=DETACHED_PROCESS | NEW_GROUP | BREAKAWAY)
+        except OSError:  # job doesn't allow breakaway
+            _popen(args, cwd=str(new), close_fds=True, creationflags=DETACHED_PROCESS | NEW_GROUP)
+    except OSError as e:  # e.g. the new pythonw.exe was quarantined: no updater runs, so nothing may wait for one
+        log.warning("could not start the updater: %s", e)
+        try:
+            UPDATE_LOCK.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+_popen = subprocess.Popen  # (tests replace it)
 
 
 def cleanup_old_update() -> None:

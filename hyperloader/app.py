@@ -393,6 +393,10 @@ def _startup_checks(ctx: AppContext) -> None:
     elif settings.restored == "reset":
         ctx.notify.emit("Settings reset", "The file couldn't be read, so everything is back to standard. "
                         "The old file is kept as settings.broken.json.", "warning")
+    if comp_mod.last_update_failed():  # logs/update.log of the last run (the cleanup above keeps it)
+        ctx.notify.emit("Update not installed",
+                        "The old version stays (details in logs/update.log). Try again under Settings › Updates.",
+                        "warning")
     online = bool(settings.get("updates.check_on_start"))
 
     def after_check():

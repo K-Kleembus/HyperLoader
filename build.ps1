@@ -39,7 +39,7 @@ $ErrorActionPreference = 'Stop'
 # On FAT32/exFAT drives uv can't create its "minor version" junction and exits with an error,
 # although python itself was installed fine -> check for python.exe instead of the exit code.
 $src = Get-ChildItem $pyStore -Directory | Where-Object { $_.Name -like 'cpython-3.12.*' -and (Test-Path "$($_.FullName)\python.exe") } |
-    Sort-Object Name | Select-Object -Last 1
+    Sort-Object { [version]($_.Name -replace '^cpython-(\d+\.\d+\.\d+).*$', '$1') } | Select-Object -Last 1  # 3.12.10 > 3.12.9
 if (-not $src) { throw 'Python download failed' }
 Write-Host "Runtime: $($src.Name)"
 Copy-Item $src.FullName "$sys\runtime" -Recurse

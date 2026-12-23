@@ -62,9 +62,9 @@ INTEGRATION_FIELDS = [
 UPDATE_FIELDS = [
     Field("updates.check_on_start", "Check for updates on start", "bool", True, section="Update settings"),
     Field("updates.repo", "Update channel", "text", "", section="Update settings",
-          help="GitHub »owner/repo« that HyperLoader gets its own updates from. Empty = default."),
+          help="GitHub “owner/repo” that HyperLoader gets its own updates from. Empty = default."),
     Field("updates.token", "GitHub token", "secret", "", section="Update settings",
-          help="Only needed for private update channels. Empty = taken from the signed-in GitHub CLI (gh)."),
+          help="Only needed for private update channels."),
 ]
 
 
