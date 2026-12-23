@@ -206,7 +206,7 @@ def search_ytmusic(query: str, kind: str = "songs", limit: int = 8, premium: boo
     for it in items:
         cols = it.get("flexColumns") or []
 
-        def runs(i: int) -> list[dict]:
+        def runs(i: int, cols=cols) -> list[dict]:
             try:
                 return cols[i]["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"]
             except (KeyError, IndexError, TypeError):

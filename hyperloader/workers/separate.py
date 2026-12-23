@@ -31,7 +31,7 @@ class ProgressSniffer:
 
     def write(self, s):
         m = None
-        for m in PCT_RE.finditer(s):
+        for m in PCT_RE.finditer(s):  # noqa: B007 - only the last match is wanted
             pass
         if m:
             pct = int(m.group(1))

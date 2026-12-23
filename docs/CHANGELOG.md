@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (branch `wip`)
+## 1.10.0 (unreleased, branch `wip`)
 
 ### Updates and releases
 - Canceling an app update while it is being checked or extracted really cancels it: nothing gets installed on the
@@ -94,3 +94,7 @@
 ### Music
 - New setting "Cover in the file" (Spotify, Apple Music): "Original size" stays the default; "Smaller: 1400 px"
   is there for car radios and old players. "Cover only (JPG)" always saves the original.
+
+### Development
+- ruff configuration (`ruff.toml`) and a GitHub Actions workflow (Windows runner: ruff + pytest on every push).
+- The updater (`apply_update.py`) and `core/paths.py` also import outside Windows, so more tests run on Linux.

@@ -12,6 +12,9 @@ Fresh setup: `py -3.12 -m venv .venv` → `.venv\Scripts\pip install -r requirem
 (`build\test-home`), so your settings, history and Output folder are never touched. Every test also fails when any
 widget opens as a window of its own: a widget made visible before it has a parent flashes up as a tiny separate window.
 Build widgets with their parent, or only call `hide()`/`setVisible(False)` before they are in a layout.
+**Lint:** `.venv\Scripts\ruff check hyperloader tests` (settings in `ruff.toml`).
+**CI:** `.github/workflows/tests.yml` runs ruff and the tests on a Windows runner on every push and pull request
+(it never builds or releases). Changes are collected in `docs/CHANGELOG.md`.
 
 ## Layout
 ```
@@ -64,6 +67,13 @@ hyperloader/
   otherwise shortened with "…" (full text as tooltip). `Segmented` never shrinks below its natural width, so a row
   must fit the minimum window width (940 px) with the combos at their minimum.
 - Every list that can be empty gets an `EmptyState` with a sentence that says what to do.
+- White text on an accent: always `Accent.fill()` (each stop darkened to WCAG AA 4.5:1, `theme.readable_on_white`);
+  the bright brand colors (`start`/`end`) are for glow, lines and icons. `tests/test_contrast.py` checks every accent.
+- Keyboard focus: `ui/focus.py` marks a widget focused by Tab with `kbfocus`; the stylesheet draws `FOCUS_RING`.
+  No ring after a click.
+- Something that can be undone gets no "Are you sure?" dialog: do it, then `ctx.undoable.emit(title, text, undo)`
+  (a toast with "Undo"). Dialogs only for what can't be undone (uninstall, cancel all, quit with running tasks).
+- Done, but not everything worked: `job.succeed(detail, warning)` - the card turns yellow ("done with warnings").
 
 ## Download tab and sites
 There is one **Download** tab (`modules/download.py`) for every link. Sites (`is_site = True`: YouTube, TikTok, Instagram,

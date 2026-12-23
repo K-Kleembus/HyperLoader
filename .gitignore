@@ -11,3 +11,4 @@ bin/*.exe
 cookies.txt
 build-output.txt
 notes/
+.ruff_cache/

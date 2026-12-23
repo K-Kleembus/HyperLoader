@@ -554,15 +554,15 @@ class DownloaderView(VideoOptions, QObject):
                     site.keep_in_sync(u, so, title)
                 continue
             # the link says whether it's a playlist; a video opened from a playlist: asked once
-            for so, part in site.split_by_playlist(urls, so, self.ask_playlist):
-                queued = [u for u in part if site.in_queue(u, so)]
+            for po, part in site.split_by_playlist(urls, so, self.ask_playlist):
+                queued = [u for u in part if site.in_queue(u, po)]
                 waiting += len(queued)
                 part = [u for u in part if u not in queued]
-                before = site.downloaded_before(part, so)
+                before = site.downloaded_before(part, po)
                 fresh = [u for u in part if u not in before]
                 if fresh:
-                    site.add_urls(fresh, so)
-                dupes += [(site, u, so, e) for u, e in before.items()]
+                    site.add_urls(fresh, po)
+                dupes += [(site, u, po, e) for u, e in before.items()]
         self._show_dupes(dupes)
         if waiting:
             self.ctx.notify.emit("Already in the queue" if waiting == 1 else f"{waiting} links already in the queue",

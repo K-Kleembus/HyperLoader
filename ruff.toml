@@ -1,0 +1,18 @@
+# Lint settings (run: .venv\Scripts\ruff check hyperloader tests). CI runs the same on every push.
+line-length = 120
+target-version = "py312"
+extend-exclude = ["build", "release", ".venv"]
+
+[lint]
+# pyflakes (real mistakes: undefined names, unused imports), pycodestyle errors, bugbear
+select = ["E", "F", "W", "B"]
+ignore = [
+    "E731",  # small lambdas as local helpers are used on purpose
+    "E741",  # "l" for lightness etc.
+    "B008",  # Field(...) defaults are immutable
+    "B905",  # zip() over lists of known equal length
+    "E501",  # long lines: the stylesheet and a few tables read better unbroken (the 120 above is the aim)
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["E402"]  # conftest sets up Qt before the app is imported

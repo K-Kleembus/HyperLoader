@@ -79,7 +79,7 @@ def test_same_link_twice_is_queued_once(hl):
         from hyperloader.modules.ytdlp_job import YtDlpJob
         for u in urls:
             j = YtDlpJob(self, u, o)
-            j._start = lambda: started.append(u)
+            j._start = lambda u=u: started.append(u)
             q.add(j)
     type(yt).add_urls = fake_add
     try:

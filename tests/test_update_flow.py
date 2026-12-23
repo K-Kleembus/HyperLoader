@@ -155,7 +155,7 @@ def test_update_tools_only_replace_older_ones(monkeypatch, tmp_path):
     upd.mkdir(parents=True)
     versions = {"ffmpeg.exe": ("7.1", "6.0"), "yt-dlp.exe": ("2025.01.01", "2026.12.01"), "uv.exe": (None, "0.5"),
                 "deno.exe": ("2.0", None), "new-tool.exe": ("1.0", None)}
-    for name, (new_v, old_v) in versions.items():
+    for name in versions:
         (upd / name).write_text("new")
         if name != "new-tool.exe":
             (bin_dir / name).write_text("old")
