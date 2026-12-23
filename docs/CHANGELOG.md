@@ -84,3 +84,6 @@
 - The install checks the free space first, and a failed install says why in the banner.
 - YouTube sign-in: the temporary browser profile is deleted afterwards; the cookies file is readable by the
   Windows user only. *(ACL via icacls: untested on Windows)*
+- Contrast: buttons, the chosen segment and ticked boxes use a darker shade of each tab's colors under white text,
+  so every one reaches WCAG AA (4.5:1; before down to 1.4:1 on TikTok). Glow, lines and icons keep the bright
+  brand colors. Spotify, Instrumentler and Transcribe now have white text too (was dark).

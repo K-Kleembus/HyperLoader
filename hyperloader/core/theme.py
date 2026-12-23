@@ -91,6 +91,42 @@ class Accent:
         """A lighter variant for text/icons on dark background."""
         return QColor(self.start).lighter(130).name()
 
+    def fill(self) -> "Accent":
+        """The accent as a background for white text (primary buttons, the chosen segment, ticked boxes): each
+        color stop darkened just enough for WCAG AA (4.5:1) - same hue, so the brand stays recognizable. The
+        bright brand colors themselves stay for glow, lines and icons."""
+        return Accent(readable_on_white(self.start), readable_on_white(self.end) if self.end else None,
+                      ON_ACCENT, readable_on_white(self.mid) if self.mid else None)
+
+
+ON_ACCENT = "#FFFFFF"  # text and icons on an accent fill (Accent.fill)
+MIN_CONTRAST = 4.6     # a bit over WCAG AA's 4.5, so rounding never drops below it
+
+
+def luminance(color: str) -> float:
+    """WCAG relative luminance (0 = black, 1 = white)."""
+    c = QColor(color)
+
+    def ch(v: int) -> float:
+        v = v / 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * ch(c.red()) + 0.7152 * ch(c.green()) + 0.0722 * ch(c.blue())
+
+
+def contrast(a: str, b: str) -> float:
+    la, lb = sorted((luminance(a), luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def readable_on_white(color: str, target: float = MIN_CONTRAST) -> str:
+    """``color`` darkened (HSL lightness down, hue and saturation kept) until white text on it reaches ``target``."""
+    c = QColor(color)
+    h, s, l, a = c.getHslF()
+    while contrast(c.name(), ON_ACCENT) < target and l > 0:
+        l = max(0.0, l - 0.01)
+        c = QColor.fromHslF(max(h, 0.0), s, l, a)
+    return c.name()
+
 
 # Predefined accents. New modules can define their own.
 ACCENT_BLUE = Accent("#5555AA", "#6A6AC8")
@@ -126,6 +162,9 @@ def _check_icon(color: str) -> str:
 
 def build_stylesheet(a: Accent) -> str:
     brush = a.qss_brush()
+    fill = a.fill().qss_brush()  # under white text: dark enough for 4.5:1
+    on = ON_ACCENT
+    sel = readable_on_white(a.start)
     hl = a.light()
     soft = with_alpha(a.start, 45)
     h = CONTROL_H - 2          # content height (QSS min-height excludes the 1px border)
@@ -166,7 +205,7 @@ QPushButton:pressed {{ background: {PRESSED}; }}
 QPushButton:disabled {{ color: {TEXT_DISABLED}; background: {SURFACE}; }}
 QPushButton:checked {{ background: {soft}; border: 1px solid {a.start}; }}
 QPushButton[size="big"] {{ min-height: {hb}px; max-height: {hb}px; padding: 0px 18px; }}
-QPushButton[kind="primary"] {{ background: {brush}; color: {a.on_accent}; border: 1px solid transparent; font-weight: 600; }}
+QPushButton[kind="primary"] {{ background: {fill}; color: {on}; border: 1px solid transparent; font-weight: 600; }}
 QPushButton[kind="primary"]:hover {{ border: 1px solid rgba(255,255,255,70); }}
 QPushButton[kind="primary"]:disabled {{ background: {HOVER}; color: {TEXT_DISABLED}; }}
 QPushButton[kind="ghost"] {{ background: transparent; border: 1px solid transparent; }}
@@ -185,18 +224,18 @@ QPushButton[kind="segment"] {{
     min-height: {CONTROL_H - 8}px; max-height: {CONTROL_H - 8}px; color: {TEXT_MUTED};
 }}
 QPushButton[kind="segment"]:hover {{ background: {HOVER}; color: {TEXT}; }}
-QPushButton[kind="segment"]:checked, QPushButton[kind="segment"]:checked:hover {{ background: transparent; color: {a.on_accent}; }}
-QFrame#SegmentPill {{ background: {brush}; border: none; border-radius: {RADIUS - 1}px; }}
+QPushButton[kind="segment"]:checked, QPushButton[kind="segment"]:checked:hover {{ background: transparent; color: {on}; }}
+QFrame#SegmentPill {{ background: {fill}; border: none; border-radius: {RADIUS - 1}px; }}
 
 /* ---------- inputs ---------- */
 QLineEdit, QSpinBox, QComboBox {{
     background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: {RADIUS}px; padding: 0px 10px;
     min-height: {h}px; max-height: {h}px;
-    selection-background-color: {a.start}; selection-color: {a.on_accent};
+    selection-background-color: {sel}; selection-color: {on};
 }}
 QPlainTextEdit, QTextEdit {{
     background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: {RADIUS}px; padding: 6px 8px;
-    selection-background-color: {a.start}; selection-color: {a.on_accent};
+    selection-background-color: {sel}; selection-color: {on};
 }}
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ border: 1px solid {a.start}; }}
 QLineEdit[size="big"] {{ font-size: 11pt; padding: 0px 14px; min-height: {hb}px; max-height: {hb}px; }}
@@ -212,9 +251,9 @@ QSpinBox::up-button, QSpinBox::down-button {{ width: 0px; border: none; }}
 QCheckBox {{ spacing: 10px; background: transparent; min-height: {CONTROL_H}px; }}
 QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_CHECK}; background: {SURFACE_2}; }}
 QCheckBox::indicator:hover {{ border-color: {a.start}; }}
-QCheckBox::indicator:checked {{ background: {brush}; border-color: transparent; image: url({_check_icon(a.on_accent)}); }}
+QCheckBox::indicator:checked {{ background: {fill}; border-color: transparent; image: url({_check_icon(on)}); }}
 QListWidget::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_CHECK}; background: {SURFACE_2}; }}
-QListWidget::indicator:checked {{ background: {brush}; border-color: transparent; image: url({_check_icon(a.on_accent)}); }}
+QListWidget::indicator:checked {{ background: {fill}; border-color: transparent; image: url({_check_icon(on)}); }}
 
 /* ---------- progress ---------- */
 QProgressBar {{ background: {SURFACE_2}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; color: transparent; }}

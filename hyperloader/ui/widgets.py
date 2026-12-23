@@ -42,7 +42,7 @@ def button(text: str = "", icon_name: str | None = None, kind: str | None = None
     if big:
         b.setProperty("size", "big")
     if icon_name:
-        color = T.theme.accent.on_accent if kind == "primary" else T.TEXT
+        color = T.ON_ACCENT if kind == "primary" else T.TEXT
         b.setIcon(icon(icon_name, color, 36))
         b.setIconSize(QSize(16, 16))
     if on_click:

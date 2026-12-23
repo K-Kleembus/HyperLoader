@@ -92,7 +92,7 @@ class Segmented(QFrame):
         for i, ic in enumerate(self._icons):
             if ic:
                 b = self.group.button(i)
-                b.setIcon(icon(ic, self._accent.on_accent if b.isChecked() else T.TEXT_MUTED, 36))
+                b.setIcon(icon(ic, T.ON_ACCENT if b.isChecked() else T.TEXT_MUTED, 36))
 
     def value(self):
         i = self.group.checkedId()
