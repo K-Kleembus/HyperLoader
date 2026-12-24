@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from glob import escape as glob_escape
 from pathlib import Path
@@ -14,7 +15,7 @@ from ..core.jobs import Job
 from ..core.paths import CACHE_DIR, output_root
 from ..core.process import ProcessRunner
 from ..core.tasks import run_in_thread
-from .ytdlp_info import base_lang, language_name
+from .ytdlp_info import base_lang, human_size, language_name
 from .ytdlp_options import (
     DownloadOptions, SUB_PART, THUMB_EXTS, UNMERGED_RE, download_variant, friendly_error, needs_sign_in,
     output_roots,
@@ -27,6 +28,19 @@ if TYPE_CHECKING:  # only for the type: ytdlp_base imports this file
 SIDE_EXTS = {".vtt", ".srt", ".ass", ".ssa", ".ttml", ".srv1", ".srv2", ".srv3", ".json3", ".lrc"}
 MAX_DOWNLOADS_REACHED = 101  # yt-dlp's exit code when --max-downloads stopped it
 MERGE_EXTS = (".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".ogg", ".flac")  # what a merge/convert may write
+
+
+def _number(text: str) -> float:
+    try:
+        return max(0.0, float(text.strip()))
+    except ValueError:  # "NA"
+        return 0.0
+
+
+def _clock(secs: float) -> str:
+    """1:02:03 / 4:05 - how long a live recording runs."""
+    s = int(secs)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
 def new_items_toast(n: int, mode: str, title: str, warning: str = "") -> tuple[str, str]:
@@ -55,6 +69,7 @@ class YtDlpJob(Job):
         self.item_idx, self.item_total = 1, 1
         self.items_seen = 0  # "only the newest N": items started so far
         self.items_saved = 0  # videos (or songs) finished - a video split by chapters is still one
+        self.live = False  # recording a live stream (no percent: time and size instead)
         self.stream_idx, self.stream_total = 0, 1
         self.sub_files: list[Path] = []  # raw subtitle files written by yt-dlp
         self.thumb_files: list[Path] = []  # "thumbnail" mode: pictures written by yt-dlp (before the .jpg conversion)
@@ -160,6 +175,7 @@ class YtDlpJob(Job):
             idx, total, fmt = str(info.get("playlist_index") or ""), str(info.get("n_entries") or ""), \
                 str(info.get("format_id") or "")
             pl_title, title = str(info.get("playlist_title") or ""), str(info.get("title") or "")
+            self.live = info.get("live_status") in ("is_live", "is_upcoming")  # a recording: no percent, no end
             self.item_idx = int(idx) if idx.isdigit() else 1
             self.item_total = int(total) if total.isdigit() else 1
             if self.opts.latest and self.item_total > 1:  # "only N": count what is fetched, not the list
@@ -213,6 +229,9 @@ class YtDlpJob(Job):
             self.stream_idx += 1
             if p is not None:
                 self.streams.append(p)
+        elif line.startswith("[wait]"):  # a scheduled stream: "Waiting for 01:23:45", "Remaining time …: 00:04:59"
+            m = re.search(r"\d+:\d\d(?::\d\d)?", line)
+            self.update(None, "Waiting for the live stream to start" + (f" · {m.group(0)} left" if m else " …"))
         elif "has already been downloaded" in line:
             self.update(self._overall(100), "Already exists")
         elif line.startswith("ERROR:"):
@@ -256,17 +275,30 @@ class YtDlpJob(Job):
         return min(100.0, ((self.item_idx - 1) + item_frac) / self.item_total * 100)
 
     def _on_progress(self, data: str) -> None:
-        pct, speed, eta = (data.split("|") + ["", "", ""])[:3]
+        pct, speed, eta, done, elapsed = (data.split("|") + [""] * 5)[:5]
+        speed = speed.strip() if speed.strip() and "Unknown" not in speed and speed.strip() != "NA" else ""
         try:
             p = float(pct.strip().rstrip("%"))
         except ValueError:
+            p = None
+        if self.live or p is None:  # a live stream (or a size the site doesn't tell): what is there so far
+            parts = ["Recording live" if self.live else "Downloading"]
+            secs = _number(elapsed)
+            if self.live and secs:
+                parts.append(_clock(secs))
+            size = _number(done)
+            if size:
+                parts.append(human_size(size))
+            if speed:
+                parts.append(speed)
+            self.update(None, " · ".join(parts) + self._item_suffix())
             return
         what = "Downloading"
         if self.stream_total > 1:
             what = "Downloading video" if self.stream_idx <= 1 else "Downloading audio"
         parts = [f"{what} · {p:.0f}%"]
-        if speed.strip() and "Unknown" not in speed and speed.strip() != "NA":
-            parts.append(speed.strip())
+        if speed:
+            parts.append(speed)
         if eta.strip() and "Unknown" not in eta and eta.strip() != "NA":
             parts.append(f"{eta.strip()} left")
         self.update(self._overall(p), " · ".join(parts) + self._item_suffix())

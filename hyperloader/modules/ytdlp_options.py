@@ -140,6 +140,8 @@ class DownloadOptions:
     split_chapters: bool = False   # one file per chapter (in a folder named after the video)
     save_thumbnail: bool = False   # the thumbnail as a .jpg next to the file
     latest: int = 0                # playlists/channels: only the first N in the list (channels: the newest), 0 = all
+    live_from_start: bool = True   # a running live stream: from its beginning, not from now (--live-from-start)
+    live_wait: bool = True         # a scheduled stream: wait until it starts (--wait-for-video)
 
     def summary(self) -> str:
         if self.mode == "thumbnail":

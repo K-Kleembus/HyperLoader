@@ -47,6 +47,9 @@ OPTION_ATTRS = {"thumb": "embed_thumbnail", "thumbfile": "save_thumbnail", "meta
                 "chapters": "embed_chapters", "split": "split_chapters", "sponsor": "sponsorblock",
                 "compat": "compat", "subs": "embed_subs", "normalize": "normalize", "playlist": "playlist"}
 
+# a scheduled stream: seconds between checks whether it started (yt-dlp waits for the announced time first)
+LIVE_RETRY = "30-300"
+
 # channels and profiles: "newest first", so a position in the list says nothing (see is_channel)
 CHANNEL_RE = re.compile(r"youtube\.com/(@|channel/|c/|user/)", re.I)
 
@@ -149,9 +152,10 @@ class YtDlpModule(ToolModule):
              "--no-quiet", "--progress", "--no-simulate",
              "--cache-dir", str(CACHE_DIR / "yt-dlp"),
              # JSON (j): a title is text from the site – escaped, a line break in it can't forge our own lines
-             "--print", "before_dl:[HL:T]%(.{playlist_index,n_entries,format_id,playlist_title,title})j",
+             "--print", "before_dl:[HL:T]%(.{playlist_index,n_entries,format_id,playlist_title,title,live_status})j",
              "--print", "after_move:[HL:F]%(filepath)s",
-             "--progress-template", "download:[HL:P]%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
+             "--progress-template", "download:[HL:P]%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s"
+             "|%(progress.downloaded_bytes)s|%(progress.elapsed)s",
              "-P", str(out_dir), "-o", template,
              "--no-mtime",  # files dated now: "written by this download" (cleanup, chapters) relies on it
              # names short enough that folder + (playlist folder +) name stay under Windows' 260 characters
@@ -212,6 +216,11 @@ class YtDlpModule(ToolModule):
             a += ["--embed-metadata"]
         if o.embed_chapters:
             a += ["--embed-chapters"]
+        # live streams only (yt-dlp ignores both for normal videos): from the beginning, and waiting for the start
+        if o.live_from_start:
+            a += ["--live-from-start"]
+        if o.live_wait:
+            a += ["--wait-for-video", LIVE_RETRY]
         if o.split_chapters and not (o.clip_start or o.clip_end):
             folder = template.rsplit("/", 1)[0] + "/" if "/" in template else ""
             a += ["--split-chapters", "-o", f"chapter:{folder}%(title)s/%(section_number)02d - %(section_title)s.%(ext)s"]

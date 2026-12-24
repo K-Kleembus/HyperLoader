@@ -99,6 +99,11 @@ class VideoOptions:
         self.cb_norm.setToolTip("All downloads play equally loud. Re-encodes files that are too quiet or too loud.")
         self.cb_sync = QCheckBox("Keep in sync")
         self.cb_sync.setToolTip("For playlists, channels and profiles. Later only what's new is downloaded, on start or with “Sync now”.")
+        # live streams (shown when the pasted link is one; the choice applies to every live link)
+        self.cb_live_start = QCheckBox("Record from the start")
+        self.cb_live_start.setToolTip("A running live stream is recorded from its beginning, not from now.")
+        self.cb_live_wait = QCheckBox("Wait until it starts")
+        self.cb_live_wait.setToolTip("A scheduled live stream: the download waits and starts recording when it begins.")
         # only the first N of a playlist/channel (the newest of a channel): per download, like a clip
         self.cb_latest = QCheckBox("Only the newest")
         self.cb_latest.setToolTip(LATEST_TIP)
@@ -135,6 +140,7 @@ class VideoOptions:
             ("normalize", self.cb_norm, ("audio",)), ("playlist", self.cb_playlist, ("video", "audio", "subtitles", "thumbnail")),
             ("latest", self.latest_box, ("video", "audio", "subtitles", "thumbnail")),
             ("sync", self.cb_sync, ("video", "audio")),
+            ("live_start", self.cb_live_start, ("video", "audio")), ("live_wait", self.cb_live_wait, ("video", "audio")),
         ]
         for col in range(3):
             g.setColumnStretch(col, 1)
@@ -154,6 +160,10 @@ class VideoOptions:
         v = self._video_site()
         if name == "latest" and v is not None and self._first_link and v.playlist_kind(self._first_link) == "single":
             return True  # one video: nothing to limit
+        if name == "live_start":  # only for a stream that is running or about to
+            return self._info is None or not self._info.live
+        if name == "live_wait":
+            return self._info is None or self._info.live_status != "is_upcoming"
         if name in ("sync", "latest"):  # sites with playlists, channels or profiles
             return v is not None and not v.supports_sync
         return v is not None and v.option_hidden(name)
@@ -242,7 +252,8 @@ class VideoOptions:
                       (self.cb_chap, o.embed_chapters), (self.cb_subs, o.embed_subs), (self.cb_compat, o.compat),
                       (self.cb_playlist, o.playlist), (self.cb_sponsor, o.sponsorblock),
                       (self.cb_split, o.split_chapters), (self.cb_thumbfile, o.save_thumbnail),
-                      (self.cb_norm, o.normalize)):
+                      (self.cb_norm, o.normalize), (self.cb_live_start, o.live_from_start),
+                      (self.cb_live_wait, o.live_wait)):
             cb.setChecked(v)
         self._fill_languages()
         for w in (self.vq, self.af, self.aq, self.sf):
@@ -274,6 +285,7 @@ class VideoOptions:
             playlist=self.cb_playlist.isChecked(), sponsorblock=self.cb_sponsor.isChecked(),
             split_chapters=self.cb_split.isChecked(), save_thumbnail=self.cb_thumbfile.isChecked(),
             normalize=self.cb_norm.isChecked(),
+            live_from_start=self.cb_live_start.isChecked(), live_wait=self.cb_live_wait.isChecked(),
             latest=self.sp_latest.value() if self.cb_latest.isChecked() and not self.latest_box.isHidden() else 0,
             clip_start=self.clip_from.text().strip(), clip_end=self.clip_to.text().strip(),
             sub_format=self.sf.currentData() or "srt")

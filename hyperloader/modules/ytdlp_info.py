@@ -66,6 +66,13 @@ class MediaInfo:
     duration: float = 0                             # seconds, 0 = unknown
     formats: list[Format] = field(default_factory=list)
     is_playlist: bool = False                       # the link is a playlist/channel (only its first video is read)
+    live_status: str = ""                           # "is_live", "is_upcoming", "was_live", "not_live" ... ("" = unknown)
+    release_ts: float = 0                           # an upcoming stream: when it starts (Unix time), 0 = unknown
+
+    @property
+    def live(self) -> bool:
+        """A stream that is running or about to start (a recording, not a file of known length)."""
+        return self.live_status in ("is_live", "is_upcoming")
 
 
 def base_lang(code: str) -> str:
@@ -97,7 +104,9 @@ def parse_info(d: dict) -> MediaInfo:
         info.is_playlist = True
         return info
     info = MediaInfo(title=d.get("title") or "", language=d.get("language") or "",
-                     duration=_num(d.get("duration")), formats=_formats(d))
+                     duration=_num(d.get("duration")), formats=_formats(d),
+                     live_status=str(d.get("live_status") or ("is_live" if d.get("is_live") else "")),
+                     release_ts=_num(d.get("release_timestamp")))
 
     tracks: dict[str, AudioTrack] = {}
     formats = [f for f in d.get("formats") or [] if f.get("acodec") not in (None, "none")]
@@ -237,6 +246,22 @@ def _pick_audio(formats: list[Format], lang: str, prefer_m4a: bool) -> Format | 
     return max(audios, key=lambda f: (_rank(f.acodec, _ACODEC_RANK), f.abr or f.tbr))
 
 
+def live_text(info: MediaInfo, now: float | None = None) -> str:
+    """"Live stream" / "Live stream, starts today 18:00" / "… starts 24.12. 18:00" for the line under the link."""
+    if info.live_status == "is_live":
+        return "Live stream · recorded until it ends"
+    if not info.release_ts:
+        return "Live stream, not started yet"
+    import time
+    from datetime import datetime
+    start = datetime.fromtimestamp(info.release_ts)
+    today = datetime.fromtimestamp(time.time() if now is None else now).date()
+    when = QLocale.system().toString(start.time(), QLocale.ShortFormat)
+    if start.date() != today:
+        when = QLocale.system().toString(start.date(), QLocale.ShortFormat) + " " + when
+    return f"Live stream, starts {when}"
+
+
 def human_size(n: float) -> str:
     """Bytes as Explorer shows them: "8.1 MB", "245 MB", "1.2 GB"."""
     mb = n / 1024 ** 2
@@ -266,6 +291,8 @@ def estimate(info: MediaInfo | None, o, compat_first: bool = False) -> str:
     """What the download will be, from the formats the site listed: "1080p · 245 MB", "1080p · approx. 245 MB" (the
     site gave only an estimate, or a conversion/clip changes it), only "1080p" (the site names no size), "" for
     nothing known. ``o`` is a DownloadOptions (not imported: ytdlp_options imports this file)."""
+    if info is not None and info.live and o.mode in ("video", "audio"):  # no size: it is still going on
+        return live_text(info)
     if info is None or info.is_playlist or not info.formats or o.mode not in ("video", "audio"):
         return ""
     duration = info.duration

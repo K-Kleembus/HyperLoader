@@ -256,6 +256,14 @@ is still too big, encodes once more with a smaller bitrate. `build_args` and fri
   full file in `outputs`, and the full file is deleted when the job is done. Skipped for clips; hidden where
   `chapters` is hidden (`_option_hidden`).
 - `save_thumbnail`: `--write-thumbnail --convert-thumbnails jpg` (kept even when it is embedded too).
+- Live streams: `live_from_start` (`--live-from-start`) and `live_wait` (`--wait-for-video 30-300`) are on by default and
+  passed for every video/audio download – yt-dlp ignores them for normal videos, so several links or an unprobed link
+  still get them. Their boxes only show when the probe says `live_status` is_live / is_upcoming. `[HL:T]` carries
+  `live_status`; a live job shows "Recording live · 1:02:05 · 50 MB" from the progress template's
+  `downloaded_bytes|elapsed` (also used for any download without a percent) and `[wait]` lines as "Waiting for the
+  live stream to start · 01:23:45 left". Cancel = the usual kill + `_delete_partials` (fragments, .part, .ytdl).
+  There is no "stop and keep": yt-dlp only finishes a live file on Ctrl+C, which can't be sent to a process without
+  a console on Windows.
 - `latest` ("Only the newest N", per download): `--max-downloads N` for playlist/collection downloads (not for syncs).
   It counts the items yt-dlp gets to across a channel's tabs (`--playlist-items` would apply to each level: N tabs × N
   videos). yt-dlp then exits with 101 (`MAX_DOWNLOADS_REACHED`), which the job takes as done; the card counts "(1/N)".

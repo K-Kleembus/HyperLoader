@@ -27,6 +27,10 @@ Download
   Just the picture: pick "Thumbnail" instead of Video or Audio. You get
   the thumbnail as a .jpg in the largest size the site has (SoundCloud:
   "Cover"). With "Download whole playlist": one picture per video.
+  Live streams: a running stream is recorded from its beginning, and a
+  scheduled one is waited for – the task shows the time until it starts,
+  then the recording time and size. Both can be switched off under
+  "Options" while a live link is in the field.
   - "Normalize volume" (Audio): every download plays about equally loud.
     Spotify & co.: Settings › Spotify › "Normalize volume".
 
