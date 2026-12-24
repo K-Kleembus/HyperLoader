@@ -29,6 +29,12 @@ MAX_DOWNLOADS_REACHED = 101  # yt-dlp's exit code when --max-downloads stopped i
 MERGE_EXTS = (".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".ogg", ".flac")  # what a merge/convert may write
 
 
+def new_items_toast(n: int, mode: str, title: str, warning: str = "") -> tuple[str, str]:
+    """The message after a sync that found something: "3 new videos from <channel>"."""
+    noun = ("video" if n == 1 else "videos") if mode == "video" else ("track" if n == 1 else "tracks")
+    return f"{n} new {noun} from {title}", "Saved" + (f" · {warning}" if warning else "")
+
+
 # ====================================================================== job
 class YtDlpJob(Job):
     kind_icon = "download"
@@ -48,6 +54,7 @@ class YtDlpJob(Job):
         self.item_errors: list[str] = []  # one "ERROR:" line per item yt-dlp skipped (private, removed ...)
         self.item_idx, self.item_total = 1, 1
         self.items_seen = 0  # "only the newest N": items started so far
+        self.items_saved = 0  # videos (or songs) finished - a video split by chapters is still one
         self.stream_idx, self.stream_total = 0, 1
         self.sub_files: list[Path] = []  # raw subtitle files written by yt-dlp
         self.thumb_files: list[Path] = []  # "thumbnail" mode: pictures written by yt-dlp (before the .jpg conversion)
@@ -180,6 +187,7 @@ class YtDlpJob(Job):
                 self.chapter_files = []
             elif p not in self.outputs:
                 self.outputs.append(p)
+            self.items_saved += 1
         elif line.startswith("[SplitChapters] Chapter") and "Destination:" in line:
             p = self._ours(line.split("Destination:", 1)[1])
             if p is not None:
@@ -338,6 +346,7 @@ class YtDlpJob(Job):
                 self.quiet = self.no_history = True
                 self.succeed("Nothing new")
                 return
+            self.toast = new_items_toast(self.items_saved or n, self.opts.mode, self.title, warning)
             self.succeed(f"{n} new · saved to {self.out_dir.name}" + (f" · {warning}" if warning else ""), warning)
             return
         self.succeed("Saved" + (f" ({n} files)" if n > 1 else "") + (f" · {warning}" if warning else ""), warning)

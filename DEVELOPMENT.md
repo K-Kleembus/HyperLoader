@@ -223,6 +223,13 @@ channel's tabs are listed in turn), and `sync.mark_downloaded` writes "<extracto
 into the archive – yt-dlp's own archive format, so the sync that follows skips them. Canceled or failed, the link is
 not kept in sync (an empty archive would download everything next time). The job carries `opts.sync_id`, so a
 "Sync now" meanwhile waits.
+"Sync while open" (`general.sync_interval`, hours): `core/auto_sync.AutoSync`, started after the startup updates,
+checks every 5 minutes and calls `sync_item()` for each link whose `last_sync` (or last try, kept in memory) is older
+than the interval – queued at the end like any download, so it never jumps ahead of the user's own. Nothing starts
+while a component update runs. The message after a sync: `Job.toast` (title, text) replaces the card's title/detail
+in `on_job_finished` – "3 new videos from <channel>" (`ytdlp_job.new_items_toast`, counts `[HL:F]` items, not chapter
+parts); music runs of a synced link (`CollectionRun.synced`) count only songs that didn't exist (`existed`) and stay
+silent when nothing is new.
 
 Repeat downloads: history entries carry `source` (`history.url_key()`: tracking parameters dropped, every YouTube
 link form -> `youtube:<id>`) and `variant` (`download_variant()`: mode, subtitle language, clip). Before queueing single

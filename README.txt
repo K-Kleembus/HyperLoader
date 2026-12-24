@@ -38,6 +38,9 @@ Synced playlists, channels and profiles
   When you start syncing, HyperLoader asks what to download now:
   everything, only the newest N videos, or nothing – only new ones from
   today on.
+  Settings › General › "Sync while open": also every hour, 6 or 24 hours
+  while HyperLoader is open. When something is new you get a message like
+  "3 new videos from <channel>".
 
 Downloaded that before?
   If a video was already downloaded the same way and the file still exists,

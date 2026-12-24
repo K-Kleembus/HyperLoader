@@ -15,6 +15,11 @@
   Channels and profiles list the newest first; for a playlist the box says "Only the first N", because playlists keep
   their own order. Per download, like a clip; hidden for a single video. Ticked together with "Keep in sync", it is
   the suggested start.
+- "Sync while open" (Settings › General): synced links are checked again every hour, 6 or 24 hours while the app
+  is open, besides "Sync on start". They queue up behind your own downloads; a failed sync waits another interval.
+- After a sync that found something: "3 new videos from <channel>" (Spotify/Apple Music: "2 new songs from
+  <playlist>"). A sync with nothing new says nothing – synced music links no longer report "30 of 30 downloaded"
+  and "30 songs queued" every time.
 
 ## 1.10.0 (never released on its own: ships as part of 1.11.0)
 

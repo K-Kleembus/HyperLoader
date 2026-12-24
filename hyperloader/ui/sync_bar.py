@@ -8,6 +8,7 @@ from PySide6.QtCore import QTimer, QUrl
 from PySide6.QtWidgets import QFrame, QMenu
 
 from ..core import sync
+from ..core.auto_sync import INTERVAL_KEY, interval_hours
 from ..core import theme as T
 from ..core.history import ago
 from ..core.icons import icon
@@ -31,7 +32,7 @@ class SyncBar(QFrame):
         QTimer.singleShot(0, self.refresh)  # once it sits in the page (shown before that, it'd flash as a window)
 
     def _on_setting(self, key: str, _v) -> None:
-        if key == sync.KEY:
+        if key in (sync.KEY, INTERVAL_KEY):
             self.refresh()
 
     def _items(self) -> list[dict]:
@@ -46,7 +47,9 @@ class SyncBar(QFrame):
         last = max(i.get("last_sync") or 0 for i in its)
         n = len(its)
         what = f"{n} synced {'link' if n == 1 else 'links'}"
-        self.text.setText(f"{what} · new items come in on start or with “Sync now”"
+        hours = interval_hours()
+        when = "every hour" if hours == 1 else f"every {hours} hours" if hours else "on start"
+        self.text.setText(f"{what} · new items come in {when} or with “Sync now”"
                           + (f" · last synced {ago(last)}" if last else ""))
         self.show()
 

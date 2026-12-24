@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QListWidget, QListWidgetIt
 
 from ..core import integration, sync, tabs
 from ..core import theme as T
+from ..core.auto_sync import INTERVAL_FIELD
 from ..core.components import AppComponent
 from ..core.errors import friendly
 from ..core.icons import icon
@@ -36,6 +37,7 @@ def general_fields(modules) -> list[Field]:
               help="Ask before quitting while downloads are still running."),
         Field("general.sync_on_start", "Sync on start", "bool", True, section="App",
               help="Downloads what's new in synced links."),
+        INTERVAL_FIELD,
         Field("general.warn_duplicates", "Warn about repeat downloads", "bool", True, section="App",
               help="Asks before downloading a video that's already saved."),
         Field("general.notifications", "Notifications", "choice", "smart", section="App",

@@ -97,6 +97,7 @@ class CollectionRun:
         self.module, self.col, self.folder, self.write_m3u = module, col, folder, write_m3u
         self.jobs: list[Job | None] = [None] * len(col.tracks)
         self.reported = False
+        self.synced = False  # a synced link's run (set by the module): only new songs are reported
         self.started = time.time()  # files written since then belong to this run
 
     def replace(self, old: Job, new: Job) -> None:
@@ -121,9 +122,20 @@ class CollectionRun:
         if self.reported or not (done or failed):  # later single retries / all canceled: no summary
             return
         self.reported = True
-        text = f"{len(done)} of {songs(len(self.jobs))} downloaded" + (f", {len(failed)} failed" if failed else "")
-        self.module.ctx.notify.emit(f"{self.col.kind_label} done: {self.col.name}", text,
-                                    "warning" if failed else "success")
+        if self.synced:  # a sync: only what's new counts, and nothing new says nothing
+            new = [j for j in done if not getattr(j, "existed", False)]
+            if not new and not failed:
+                return
+            text = ("Saved" if new else "Nothing new") + (
+                f" · {len(failed)} failed" if failed else "")
+            title = f"{songs(len(new)).replace('song', 'new song', 1)} from {self.col.name}" if new \
+                else f"{self.col.kind_label}: {self.col.name}"
+            self.module.ctx.notify.emit(title, text, "warning" if failed else "success")
+            done = new
+        else:
+            text = f"{len(done)} of {songs(len(self.jobs))} downloaded" + (f", {len(failed)} failed" if failed else "")
+            self.module.ctx.notify.emit(f"{self.col.kind_label} done: {self.col.name}", text,
+                                        "warning" if failed else "success")
         self.module.ctx.history.record_job(SimpleNamespace(
             module_id=self.module.id, title=f"{self.col.kind_label}: {self.col.name}",
             state=JobState.DONE if done else JobState.FAILED, detail=text,
@@ -242,6 +254,7 @@ class MusicTrackJob(Job):
             ex = self.existing()
             if ex:
                 self.outputs.append(ex)
+                self.existed = True  # a sync reports only what's new
                 return "exists"
 
         if not self.candidates:

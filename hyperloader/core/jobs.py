@@ -65,6 +65,7 @@ class Job(QObject):
     group = None        # jobs sharing a group (e.g. one playlist) stay together, in order, in the list
     quiet = False       # no toast when finished (e.g. a summary is shown instead)
     no_history = False  # don't record in the history (e.g. one entry per playlist instead)
+    toast: tuple[str, str] | None = None  # done: (title, text) of the message instead of the card's title/detail
 
     def __init__(self, module_id: str, title: str, subtitle: str = "") -> None:
         super().__init__()

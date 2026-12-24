@@ -187,13 +187,14 @@ class MusicLinkModule(ToolModule):
             name = f"{col.owner} - {col.name}" if col.kind == "album" and col.owner else col.name
             folder = folder / safe_name(name)
         run = CollectionRun(self, col, folder, bool(self.s("m3u")))
+        run.synced = bool(getattr(job.opts, "sync", False))
         idx = self.queue.jobs.index(job) if job in self.queue.jobs else None
         self.queue.remove(job)
         for i, meta in enumerate(col.tracks, 1):
             j = MusicTrackJob(self, meta, job.opts, folder, run, i)
             run.jobs[i - 1] = j
             self.queue.add(j, None if idx is None else idx + i - 1)
-        if col.kind != "track":
+        if col.kind != "track" and not run.synced:  # a sync speaks only when something is new
             self.ctx.notify.emit(f"{col.kind_label}: {col.name}", f"{songs(len(col.tracks))} queued", "info")
         if col.notice:
             self.ctx.notify.emit(f"{self.service}: {col.name}", col.notice, "warning")

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow, QMenu, QStackedWidget, 
 
 from .core import components as comp_mod
 from .core import errors, integration, sync, tabs
+from .core.auto_sync import AutoSync
 from .core.context import AppContext
 from .core.icons import app_icon, icon
 from .core.logs import cleanup_old_logs, setup_logging
@@ -417,6 +418,8 @@ def _startup_checks(ctx: AppContext) -> None:
                 ctx.run_component_job(c)
         if settings.get("general.sync_on_start"):
             QTimer.singleShot(1000, lambda: _sync_when_idle(ctx))  # after the automatic updates started
+        ctx.auto_sync = AutoSync(ctx)  # "Sync every …": checks every few minutes which links are due
+        ctx.auto_sync.start()
         app_c = ctx.components.get("app")
         if app_c and app_c.update_available:
             ctx.notify.emit("HyperLoader update available",
