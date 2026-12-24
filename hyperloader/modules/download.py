@@ -159,7 +159,11 @@ class DownloadModule(ToolModule):
     # ---------------------------------------------------------------- downloads open at the last close (resume.py)
     _restorable: list[dict] = []  # read at start, until "Continue" or "Discard"
 
+    _closing = False
+
     def _save_pending(self) -> None:
+        if self._closing:  # written for the last time in shutdown(): the canceled jobs must not overwrite it
+            return
         resume.save(resume.collect(self.queue.jobs) + self._restorable)
 
     def offer_resume(self) -> int:
@@ -189,6 +193,7 @@ class DownloadModule(ToolModule):
         """Closing: remember what is still open, stop it without deleting half-loaded files, then cancel."""
         if self.queue is not None:
             self._save_pending()
+            self._closing = True
             for j in self.queue.active:
                 j.keep_partials = True
         super().shutdown()

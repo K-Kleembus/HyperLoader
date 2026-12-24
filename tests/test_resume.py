@@ -137,3 +137,20 @@ def test_quit_question_says_downloads_come_back(hl):
         q.remove_many([job])
         pump(100)
     assert "canceled" in quit_text(1, hl.ctx)
+
+
+def test_after_closing_the_list_is_not_overwritten(hl, monkeypatch, tmp_path):
+    monkeypatch.setattr(resume, "PENDING_FILE", tmp_path / "pending.json")
+    hub = hl.module("download")
+    job = hub.queue.add(_yt_job(hl, url="https://www.youtube.com/watch?v=closing001"))
+    monkeypatch.setattr(type(hub).__mro__[1], "shutdown", lambda self: None)  # the queue stays (tests go on)
+    try:
+        hub.shutdown()
+        assert job.keep_partials and len(resume.load()) == 1
+        job.cancel()
+        hub._save_pending()  # the timer after the cancel
+        assert len(resume.load()) == 1
+    finally:
+        hub._closing = False
+        hub.queue.remove_many([job])
+        pump(100)

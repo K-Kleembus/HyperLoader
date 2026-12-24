@@ -23,7 +23,7 @@
 - "File name" (Settings › Download › a site) shows a grey "Example: Blender - Big Buck Bunny.mp4" line while you
   type: the template applied to a fixed example video, offline (unknown fields become "NA", as yt-dlp writes them).
 - Live streams: a running stream is recorded from its beginning ("Record from the start"), a scheduled one waits
-  until it starts ("Wait until it starts", with the time left on the card). While recording, the card shows the
+  until it starts (single links; a playlist or channel doesn't wait for one premiere) ("Wait until it starts", with the time left on the card). While recording, the card shows the
   running time and size instead of a percent bar; the line under the link says "Live stream" or when it starts.
   Both boxes appear in Options when the pasted link is a stream and are on by default. Canceling removes the
   recorded fragments.

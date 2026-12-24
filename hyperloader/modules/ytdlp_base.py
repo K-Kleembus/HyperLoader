@@ -219,7 +219,7 @@ class YtDlpModule(ToolModule):
         # live streams only (yt-dlp ignores both for normal videos): from the beginning, and waiting for the start
         if o.live_from_start:
             a += ["--live-from-start"]
-        if o.live_wait:
+        if o.live_wait and not (o.playlist or collection or o.sync_id):  # a playlist would wait for one premiere
             a += ["--wait-for-video", LIVE_RETRY]
         if o.split_chapters and not (o.clip_start or o.clip_end):
             folder = template.rsplit("/", 1)[0] + "/" if "/" in template else ""

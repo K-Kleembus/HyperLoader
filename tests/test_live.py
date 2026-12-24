@@ -28,6 +28,8 @@ def test_live_arguments(hl, tmp_path):
     off = yt.build_args("https://www.youtube.com/watch?v=live1",
                         DownloadOptions(live_from_start=False, live_wait=False), tmp_path)
     assert "--live-from-start" not in off and "--wait-for-video" not in off
+    pl = yt.build_args("https://www.youtube.com/@chan", DownloadOptions(playlist=True), tmp_path)
+    assert "--wait-for-video" not in pl and "--live-from-start" in pl  # one premiere mustn't hold up a channel
     subs = yt.build_args("https://www.youtube.com/watch?v=live1", DownloadOptions(mode="subtitles"), tmp_path)
     assert "--live-from-start" not in subs
 

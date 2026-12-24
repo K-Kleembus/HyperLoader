@@ -269,7 +269,8 @@ is still too big, encodes once more with a smaller bitrate. `build_args` and fri
   `SPONSOR_CATEGORIES`. Saved options and synced links of 1.10 hold a bool: `DownloadOptions.__post_init__` turns True
   into "remove". A site that hides "sponsor" gets "" (`restrict`).
 - Live streams: `live_from_start` (`--live-from-start`) and `live_wait` (`--wait-for-video 30-300`) are on by default and
-  passed for every video/audio download – yt-dlp ignores them for normal videos, so several links or an unprobed link
+  passed for every video/audio download (`--wait-for-video` not for playlists, channels and syncs: one scheduled
+  premiere would hold up the whole list for hours) – yt-dlp ignores them for normal videos, so several links or an unprobed link
   still get them. Their boxes only show when the probe says `live_status` is_live / is_upcoming. `[HL:T]` carries
   `live_status`; a live job shows "Recording live · 1:02:05 · 50 MB" from the progress template's
   `downloaded_bytes|elapsed` (also used for any download without a percent) and `[wait]` lines as "Waiting for the
