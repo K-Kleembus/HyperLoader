@@ -219,3 +219,62 @@ def download_variant(o: DownloadOptions) -> str:
 
 def dir_key(mode: str) -> str:
     return {"audio": "audio_dir", "subtitles": "subs_dir"}.get(mode, "video_dir")
+
+
+# ---------------------------------------------------------------- "File name" preview (offline, a fixed example video)
+EXAMPLE_VIDEO = {
+    "title": "Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film", "fulltitle": "Big Buck Bunny",
+    "id": "aqz-KE-bpKQ", "uploader": "Blender", "channel": "Blender", "uploader_id": "@BlenderOfficial",
+    "creator": "Blender", "artist": "Blender", "track": "Big Buck Bunny", "album": "Open Movies",
+    "upload_date": "20140110", "release_date": "20140110", "timestamp": 1389312000, "duration": 635,
+    "duration_string": "10:35", "view_count": 18000000, "like_count": 120000, "resolution": "3840x2160",
+    "width": 3840, "height": 2160, "fps": 60, "vcodec": "avc1", "acodec": "mp4a", "format_id": "137+140",
+    "playlist_title": "Open Movies", "playlist": "Open Movies", "playlist_index": 1, "playlist_count": 12,
+    "playlist_id": "PLa1F2ddGya_-UvuAqHAksYnB0qL9yWDO6", "n_entries": 12, "channel_id": "UCSMOQeBJ2RAnuFungnQOxLg",
+    "extractor": "youtube", "extractor_key": "Youtube", "webpage_url_domain": "youtube.com", "description": "",
+}
+_FIELD_RE = re.compile(r"%\((?P<key>[^)]*)\)(?P<fmt>[-#0+ ]*\d*(?:\.\d+)?)(?P<conv>[diouxXeEfFgGcrsaBjlqDSU])")
+NA = "NA"  # what yt-dlp writes for a field the video doesn't have
+
+
+def _field_value(key: str, ext: str):
+    """``title``, ``a,b`` (the first that exists), ``upload_date>%Y-%m-%d`` (a date), ``x|default``."""
+    default = None
+    if "|" in key:
+        key, default = key.split("|", 1)
+    date_fmt = ""
+    if ">" in key:
+        key, date_fmt = key.split(">", 1)
+    values = {**EXAMPLE_VIDEO, "ext": ext}
+    value = next((values[k.strip()] for k in key.split(",") if values.get(k.strip()) not in (None, "")), None)
+    if value is not None and date_fmt:
+        from datetime import datetime, timezone
+        try:
+            d = (datetime.fromtimestamp(value, timezone.utc) if isinstance(value, (int, float))
+                 else datetime.strptime(str(value), "%Y%m%d"))
+            value = d.strftime(date_fmt)
+        except (ValueError, OSError):
+            value = None
+    return value if value is not None else default
+
+
+def preview_filename(template: str, ext: str = "mp4") -> str:
+    """What yt-dlp would name the example video with this "File name" template – offline, the common fields only
+    (unknown ones become "NA", as yt-dlp writes them). Folders in the template are shown with a backslash."""
+    def one(m: re.Match) -> str:
+        value = _field_value(m.group("key"), ext)
+        if value is None:
+            return NA
+        fmt, conv = m.group("fmt"), m.group("conv")
+        if conv == "B":  # at most N bytes (UTF-8)
+            n = re.search(r"\.(\d+)", fmt)
+            text = str(value)
+            return text.encode("utf-8")[:int(n.group(1))].decode("utf-8", "ignore") if n else text
+        if conv in "diouxX" and not isinstance(value, (int, float)):
+            return str(value)
+        try:
+            return ("%" + fmt + conv) % (value if conv not in "sraj" else str(value))
+        except (TypeError, ValueError):
+            return str(value)
+    name = _FIELD_RE.sub(one, template or "").replace("%%", "%")
+    return name.replace("/", "\\")

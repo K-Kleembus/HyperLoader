@@ -31,7 +31,7 @@ from .ytdlp_info import base_lang
 from .sync_start import ALL, SyncStart, SyncStartJob
 from .ytdlp_job import YtDlpJob
 from .ytdlp_options import (
-    DownloadOptions, SUB_PART, _plain, dir_key, download_variant, split_args, system_lang,
+    DownloadOptions, SUB_PART, _plain, dir_key, download_variant, preview_filename, split_args, system_lang,
 )
 
 URL_RE = re.compile(r"https?://\S+", re.I)
@@ -87,7 +87,8 @@ class YtDlpModule(ToolModule):
                   default_factory=lambda: str(output_root() / f"{self.title} Audio")),
             *subs,
             Field(f"{p}.filename", "File name", "text", self.default_filename, section="Save locations",
-                  help="yt-dlp output template"),
+                  help="yt-dlp output template, e.g. %(uploader)s - %(title)s.%(ext)s",
+                  preview=lambda t: preview_filename(t, "mp4" if self.supports_video else "mp3")),
             Field(f"{p}.parallel", "Max parallel downloads", "int", 2, minimum=1, maximum=6, section="Downloads"),
             Field(f"{p}.rate_limit", "Max. download speed", "text", "", section="Downloads",
                   help="Empty = unlimited. Example: 5M (5 MB/s) or 500K"),

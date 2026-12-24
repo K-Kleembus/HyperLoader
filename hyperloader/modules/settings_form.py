@@ -79,7 +79,14 @@ class FieldEditor(QWidget):
             w = secret_edit(str(v or "")) if f.kind == "secret" else QLineEdit(str(v or ""))
             w.setPlaceholderText(str(f.default or ""))
             w.editingFinished.connect(lambda: s.set(f.key, w.text().strip()))
+            if f.preview is not None and isinstance(w, QLineEdit):
+                # placed under the field by form_card; follows every key press, before it is saved
+                self.preview_label = label("", "faint", wrap=True)
+                self.preview_label.setAccessibleName(f"{f.label} example")
+                w.textChanged.connect(lambda *_: self._show_preview())
         self.editor = w
+        if getattr(self, "preview_label", None) is not None:
+            self._show_preview()
         expand = not isinstance(w, (QSpinBox, QCheckBox, QComboBox))
         lay.addWidget(w, 1 if expand else 0)
         if not expand:
@@ -106,6 +113,14 @@ class FieldEditor(QWidget):
             except RuntimeError:  # the editor is gone already
                 pass
 
+    def _show_preview(self) -> None:
+        text = self.editor.text().strip() or str(self.f.default or "")
+        try:
+            example = self.f.preview(text)
+        except Exception:  # noqa: BLE001 - a half-typed template must never break the page
+            example = ""
+        self.preview_label.setText(f"Example: {example}" if example else "")
+
     def _reset(self) -> None:
         self.ctx.settings.reset(self.f.key)
         self._show_value()
@@ -124,6 +139,8 @@ class FieldEditor(QWidget):
             w.set_text(str(p) if p else "")
         else:
             w.setText(str(v or ""))
+            if getattr(self, "preview_label", None) is not None:  # signals may be blocked: update it here
+                self._show_preview()
 
 
 class TabFolders(QWidget):
@@ -194,6 +211,10 @@ def form_card(title: str, rows: list[tuple[str, QWidget, str]]) -> Card:
         grid.addWidget(lb, r, 0, Qt.AlignTop)
         grid.addWidget(widget, r, 1)
         r += 1
+        preview = getattr(widget, "preview_label", None)
+        if preview is not None:
+            grid.addWidget(preview, r, 1)
+            r += 1
         if help_text:
             grid.addWidget(label(help_text, "faint", wrap=True), r, 1)
             r += 1

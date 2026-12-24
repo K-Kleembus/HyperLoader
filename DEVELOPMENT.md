@@ -49,6 +49,8 @@ hyperloader/
 - Use the building blocks from `ui/widgets.py`: `button()`, `icon_button()`, `Segmented`, `Card`, `page_header()`,
   `PathPicker`, `Banner`, `DropZone`, `retain_size()` (hidden elements keep their space).
 - Forms: `form_card()` in `modules/settings_page.py` (fixed label column, help text below the field).
+  A text field with `Field.preview` (a function: typed text → example) gets a grey "Example: …" line under it that
+  follows every key press (the yt-dlp "File name": `ytdlp_options.preview_filename`, offline, fixed `EXAMPLE_VIDEO`).
 - Every page gets its own stylesheet with its accent color when it's created → switching tabs is instant.
   Everything around the pages (backdrop, top bar, logo, tab indicator, taskbar icon) listens to
   `theme.accent_frame` and shifts color smoothly; page titles simply switch with the page.

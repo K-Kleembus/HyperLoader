@@ -20,6 +20,8 @@
 - After a sync that found something: "3 new videos from <channel>" (Spotify/Apple Music: "2 new songs from
   <playlist>"). A sync with nothing new says nothing – synced music links no longer report "30 of 30 downloaded"
   and "30 songs queued" every time.
+- "File name" (Settings › Download › a site) shows a grey "Example: Blender - Big Buck Bunny.mp4" line while you
+  type: the template applied to a fixed example video, offline (unknown fields become "NA", as yt-dlp writes them).
 
 ## 1.10.0 (never released on its own: ships as part of 1.11.0)
 
