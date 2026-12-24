@@ -49,7 +49,8 @@ class Marquee(QWidget):
     def _tick(self) -> None:
         dt = self._clock.restart() / 1000
         win = self.window()
-        self.moving = motion.enabled()  # the user may switch Windows' animation effects on or off meanwhile
+        if not self.moving:  # standing because animations were off: they may have been switched on meanwhile
+            self.moving = motion.enabled()
         idle = not self.moving or (win is not None and win.isMinimized())
         # standing still: a check once a second instead of 60 frames a second for nothing (battery)
         want = self.IDLE_MS if idle else self.FRAME_MS

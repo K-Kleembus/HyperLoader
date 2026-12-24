@@ -57,6 +57,7 @@ def test_strip_ticks_slowly_while_the_window_is_minimized(hl, monkeypatch):
     from hyperloader.ui.marquee import Marquee
     m = Marquee(lambda: [QLabel(f"Site {i}") for i in range(4)])
     m.setParent(hl.win)
+    m.moving = True  # as with Windows' animation effects on (CI runners have them off)
     m.show()
     try:
         monkeypatch.setattr(type(hl.win), "isMinimized", lambda self: True)
