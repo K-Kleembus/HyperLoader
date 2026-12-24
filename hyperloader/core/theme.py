@@ -252,6 +252,10 @@ QCheckBox {{ spacing: 10px; background: transparent; min-height: {CONTROL_H}px; 
 QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_CHECK}; background: {SURFACE_2}; }}
 QCheckBox::indicator:hover {{ border-color: {a.start}; }}
 QCheckBox::indicator:checked {{ background: {fill}; border-color: transparent; image: url({_check_icon(on)}); }}
+QRadioButton {{ spacing: 10px; background: transparent; min-height: {CONTROL_H}px; }}
+QRadioButton::indicator {{ width: 18px; height: 18px; border-radius: 10px; border: 1px solid {BORDER_CHECK}; background: {SURFACE_2}; }}
+QRadioButton::indicator:hover {{ border-color: {a.start}; }}
+QRadioButton::indicator:checked {{ width: 10px; height: 10px; border: 5px solid {a.start}; background: {ON_ACCENT}; }}
 QListWidget::indicator {{ width: 18px; height: 18px; border-radius: 4px; border: 1px solid {BORDER_CHECK}; background: {SURFACE_2}; }}
 QListWidget::indicator:checked {{ background: {fill}; border-color: transparent; image: url({_check_icon(on)}); }}
 
@@ -287,6 +291,7 @@ QSpinBox[kbfocus="true"], QFrame[kbfocus="true"] {{ border: 2px solid {FOCUS_RIN
 QPushButton[kind="segment"][kbfocus="true"] {{ border: 2px solid {FOCUS_RING}; }}
 QCheckBox[kbfocus="true"] {{ color: {FOCUS_RING}; }}
 QCheckBox[kbfocus="true"]::indicator {{ border: 2px solid {FOCUS_RING}; }}
+QRadioButton[kbfocus="true"] {{ color: {FOCUS_RING}; text-decoration: underline; }}
 
 QMenu {{ background: {SURFACE_2}; border: 1px solid {BORDER}; border-radius: {RADIUS}px; padding: 4px; }}
 QMenu::item {{ padding: 7px 22px 7px 10px; border-radius: {RADIUS - 1}px; }}

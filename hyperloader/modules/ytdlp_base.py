@@ -28,6 +28,7 @@ from ..core.module import ToolModule
 from ..core.paths import APP_DIR, CACHE_DIR, output_root
 from ..core.settings import Field
 from .ytdlp_info import base_lang
+from .sync_start import ALL, SyncStart, SyncStartJob
 from .ytdlp_job import YtDlpJob
 from .ytdlp_options import (
     DownloadOptions, SUB_PART, _plain, dir_key, download_variant, split_args, system_lang,
@@ -323,12 +324,26 @@ class YtDlpModule(ToolModule):
     def supports_sync(self) -> bool:  # playlists/channels/profiles exist on this site
         return "playlist" not in self.hidden_options or bool(self.collection_regex)
 
-    def keep_in_sync(self, url: str, o: DownloadOptions, title: str = "") -> None:
-        """Remember the link and download it now; later syncs only fetch what's new."""
-        keep = {k: v for k, v in asdict(o).items() if k not in ("clip_start", "clip_end", "sync_id", "sub_lang",
-                                                                 "sub_kind", "sub_name", "audio_lang", "audio_name")}
-        item = sync.add(self.id, url, title or url, keep)
-        self.sync_item(item)
+    @staticmethod
+    def sync_options(o: DownloadOptions) -> dict:
+        """What a synced link remembers of the options (not what belongs to one video or one download)."""
+        return {k: v for k, v in asdict(o).items() if k not in (
+            "clip_start", "clip_end", "sync_id", "sub_lang", "sub_kind", "sub_name", "audio_lang", "audio_name")}
+
+    def is_synced(self, url: str, o: DownloadOptions) -> bool:
+        """This link is already kept in sync this way: it continues where it is, nothing to ask."""
+        return sync.find(self.id, url, self.sync_options(o)) is not None
+
+    def keep_in_sync(self, url: str, o: DownloadOptions, title: str = "", start: SyncStart | None = None) -> None:
+        """Remember the link and download it now (``start``: everything, the latest N, or nothing older than today);
+        later syncs only fetch what's new. A link that is already synced just syncs."""
+        known = self.is_synced(url, o)
+        item = sync.add(self.id, url, title or url, self.sync_options(o))
+        if known or start is None or start.mode == ALL:
+            self.sync_item(item)
+            return
+        self.hub.page()
+        self.hub.queue.add(SyncStartJob(self, item, start))
 
     def sync_item(self, item: dict) -> None:
         if any(getattr(getattr(j, "opts", None), "sync_id", "") == item["id"] for j in self.lane_jobs()):

@@ -32,6 +32,9 @@ Synced playlists, channels and profiles
   channel or profile (YouTube, TikTok, SoundCloud, Spotify ...). HyperLoader
   downloads it now and later only what's new – every time it starts, or
   with "Sync now" on that tab. "Manage" there stops syncing a link.
+  When you start syncing, HyperLoader asks what to download now:
+  everything, only the newest N videos, or nothing – only new ones from
+  today on.
 
 Downloaded that before?
   If a video was already downloaded the same way and the file still exists,

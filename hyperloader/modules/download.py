@@ -532,7 +532,8 @@ class DownloaderView(VideoOptions, QObject):
             if parse_time(t) is None:
                 self.ctx.notify.emit("Enter clip times as 1:23 or 1:02:03", "", "warning")
                 return
-        self._queue(groups, o, keep_in_sync=True)
+        if not self._queue(groups, o, keep_in_sync=True):
+            return  # nothing queued: the link and the options stay as they are
         foreign = [u for u in find_links(text) if u not in {x for _, us in groups for x in us}]
         self._keep_site = True  # the next link of the same site needs no new look
         self.url_edit.setText(" ".join(foreign))  # links of other sites stay, with their banner
@@ -541,10 +542,19 @@ class DownloaderView(VideoOptions, QObject):
         self.cb_sync.setChecked(False)  # per link, not remembered
         self.cb_music_sync.setChecked(False)
 
-    def _queue(self, groups, o: DownloadOptions, keep_in_sync: bool = False) -> None:
-        """Hand each site its links (music services: their own settings; yt-dlp sites: the shown options)."""
+    def _queue(self, groups, o: DownloadOptions, keep_in_sync: bool = False) -> bool:
+        """Hand each site its links (music services: their own settings; yt-dlp sites: the shown options).
+        False: nothing was queued (the question where new synced links start was canceled)."""
         dupes: list[tuple[YtDlpModule, str, DownloadOptions, object]] = []
         waiting = 0
+        start = None
+        if keep_in_sync and self.cb_sync.isChecked():
+            new = [(site, u) for site, urls in groups if isinstance(site, YtDlpModule) and site.supports_sync
+                   for u in urls if not site.is_synced(u, site.restrict(o))]
+            if new:
+                start = self.ask_sync_start(len(new), all(site.is_channel(u) for site, u in new))
+                if start is None:
+                    return False
         for site, urls in groups:
             if isinstance(site, MusicLinkModule):
                 if keep_in_sync and self.cb_music_sync.isChecked() and site.current_options().fmt != "cover":
@@ -556,7 +566,7 @@ class DownloaderView(VideoOptions, QObject):
             if keep_in_sync and self.cb_sync.isChecked() and site.supports_sync:
                 for u in urls:
                     title = self._info.title if u == self._info_url and self._info is not None else ""
-                    site.keep_in_sync(u, so, title)
+                    site.keep_in_sync(u, so, title, start)
                 continue
             # the link says whether it's a playlist; a video opened from a playlist: asked once
             for po, part in site.split_by_playlist(urls, so, self.ask_playlist):
@@ -572,6 +582,11 @@ class DownloaderView(VideoOptions, QObject):
         if waiting:
             self.ctx.notify.emit("Already in the queue" if waiting == 1 else f"{waiting} links already in the queue",
                                  "", "info")
+        return True
+
+    def ask_sync_start(self, n: int, channels: bool):
+        from ..ui.sync_start_dialog import ask_sync_start
+        return ask_sync_start(self.page, self.ctx.settings, n, channels)
 
     def ask_playlist(self, n: int) -> bool | None:
         from ..ui.dialogs import ask_playlist

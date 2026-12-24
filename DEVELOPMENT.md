@@ -216,6 +216,13 @@ says `supports_sync` and implements `sync_item()`: yt-dlp tabs download with `--
 no toast, no history entry). Music tabs just read the link again; existing songs are skipped anyway. `ui/sync_bar.py`
 is the row on the page (count, "Sync now", "Manage"); `app._sync_when_idle` syncs on start, after the automatic
 component updates.
+Where a new synced link starts (`ui/sync_start_dialog.py`, asked once per "Download" for the links not synced yet,
+last choice in `download.sync_start`): "Everything" just syncs; "Only the newest N" / "from today on" first queue a
+`SyncStartJob` (`modules/sync_start.py`): `yt-dlp --flat-playlist --print [HL:E]{id,ie_key,…}` lists the link (a
+channel's tabs are listed in turn), and `sync.mark_downloaded` writes "<extractor key> <id>" for all but the first N
+into the archive – yt-dlp's own archive format, so the sync that follows skips them. Canceled or failed, the link is
+not kept in sync (an empty archive would download everything next time). The job carries `opts.sync_id`, so a
+"Sync now" meanwhile waits.
 
 Repeat downloads: history entries carry `source` (`history.url_key()`: tracking parameters dropped, every YouTube
 link form -> `youtube:<id>`) and `variant` (`download_variant()`: mode, subtitle language, clip). Before queueing single

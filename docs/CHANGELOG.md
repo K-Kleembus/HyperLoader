@@ -7,6 +7,10 @@
   ("1080p · 245 MB"); it changes with the quality, format, audio track and clip. "approx." when the site only
   gives an estimate or a conversion changes the size, only the resolution when the site names no size, nothing for
   playlists.
+- "Keep in sync" asks where a new playlist or channel starts: "Everything", "Only the newest N" (playlists:
+  "Only the first N", they keep their own order) or "Only new ones from today on". The older videos are written into
+  the link's archive as downloaded (a quick listing, nothing is downloaded), so later syncs never fetch them. A link
+  that is already synced just syncs. The choice is remembered.
 
 ## 1.10.0 (never released on its own: ships as part of 1.11.0)
 

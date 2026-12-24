@@ -128,6 +128,23 @@ def restore(removed) -> None:
         archive(item["id"]).write_text(kept, encoding="utf-8")
 
 
+def find(module_id: str, url: str, options: dict | None = None) -> dict | None:
+    """The entry ``add`` would update for this link and kind of download, if there is one."""
+    key, kind = url_key(url), variant(options)
+    return next((i for i in items(module_id) if i.get("key") == key and i.get("variant") == kind), None)
+
+
+def mark_downloaded(item_id: str, lines: list[str]) -> None:
+    """Adds yt-dlp archive lines ("youtube <id>") to a synced link's archive: those videos count as downloaded and
+    are never fetched (where a new synced link starts, see modules/sync_start.py)."""
+    f = archive(item_id)
+    have = set(f.read_text(encoding="utf-8").splitlines()) if f.exists() else set()
+    new = [ln for ln in dict.fromkeys(lines) if ln not in have]
+    if new:
+        with f.open("a", encoding="utf-8") as out:
+            out.write("".join(ln + "\n" for ln in new))
+
+
 def archive(item_id: str) -> Path:
     """yt-dlp's list of what was already downloaded for this link."""
     SYNC_DIR.mkdir(parents=True, exist_ok=True)
