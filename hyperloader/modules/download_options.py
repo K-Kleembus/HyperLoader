@@ -15,7 +15,7 @@ from ..ui import motion
 from ..ui.widgets import hbox, label
 from ..ui.controls import Segmented
 from .ytdlp_options import (
-    AUDIO_FORMATS, AUDIO_QUALITIES, COMMON_LANGS, SUBTITLE_FORMATS, VIDEO_QUALITIES, DownloadOptions, system_lang,
+    AUDIO_FORMATS, AUDIO_QUALITIES, COMMON_LANGS, SPONSORBLOCK, SUBTITLE_FORMATS, VIDEO_QUALITIES, DownloadOptions, system_lang,
 )
 from .ytdlp_base import YtDlpModule
 from .ytdlp_info import MediaInfo, base_lang, estimate, language_name, pick_subtitle, probe
@@ -89,8 +89,20 @@ class VideoOptions:
         self.cb_playlist = QCheckBox("Download whole playlist")
         self.cb_playlist.setToolTip("For sites whose links don't say it. YouTube links decide themselves: a playlist or channel "
                                     "downloads everything, a video in a playlist asks.")
-        self.cb_sponsor = QCheckBox("Remove sponsor segments")
-        self.cb_sponsor.setToolTip("Removes sponsors, self-promotion and “subscribe” reminders through SponsorBlock.")
+        # SponsorBlock: sponsors, self-promotion and "subscribe" reminders kept, marked as chapters or cut out
+        self.sponsor = QComboBox()
+        for t, v in SPONSORBLOCK:
+            self.sponsor.addItem(t, v)
+        self.sponsor.setItemData(0, "The video stays as it is", Qt.ToolTipRole)
+        self.sponsor.setItemData(1, "Chapters show where they are; you can skip them in the player", Qt.ToolTipRole)
+        self.sponsor.setItemData(2, "The segments are removed from the file", Qt.ToolTipRole)
+        self.sponsor.setAccessibleName("Sponsor segments (SponsorBlock)")
+        self.sponsor.setToolTip("Sponsors, self-promotion and “subscribe” reminders, found by SponsorBlock")
+        self.sponsor_box = QWidget()
+        self.sponsor_box.setObjectName("Transparent")
+        sl = hbox(label("Sponsor segments"), self.sponsor, "stretch")
+        sl.setContentsMargins(0, 0, 0, 0)
+        self.sponsor_box.setLayout(sl)
         self.cb_split = QCheckBox("Split by chapters")
         self.cb_split.setToolTip("One file per chapter, in a folder named after the video. Videos without chapters stay one file.")
         self.cb_thumbfile = QCheckBox("Save thumbnail as image")
@@ -135,7 +147,7 @@ class VideoOptions:
         self._opt_boxes = [
             ("thumb", self.cb_thumb, ("video", "audio")), ("thumbfile", self.cb_thumbfile, ("video", "audio")),
             ("meta", self.cb_meta, ("video", "audio")), ("chapters", self.cb_chap, ("video", "audio")),
-            ("split", self.cb_split, ("video", "audio")), ("sponsor", self.cb_sponsor, ("video", "audio")),
+            ("split", self.cb_split, ("video", "audio")), ("sponsor", self.sponsor_box, ("video", "audio")),
             ("compat", self.cb_compat, ("video",)), ("subs", self.cb_subs, ("video",)),
             ("normalize", self.cb_norm, ("audio",)), ("playlist", self.cb_playlist, ("video", "audio", "subtitles", "thumbnail")),
             ("latest", self.latest_box, ("video", "audio", "subtitles", "thumbnail")),
@@ -250,13 +262,14 @@ class VideoOptions:
         self.sf.setCurrentIndex(max(0, self.sf.findData(o.sub_format)))
         for cb, v in ((self.cb_thumb, o.embed_thumbnail), (self.cb_meta, o.embed_metadata),
                       (self.cb_chap, o.embed_chapters), (self.cb_subs, o.embed_subs), (self.cb_compat, o.compat),
-                      (self.cb_playlist, o.playlist), (self.cb_sponsor, o.sponsorblock),
+                      (self.cb_playlist, o.playlist),
                       (self.cb_split, o.split_chapters), (self.cb_thumbfile, o.save_thumbnail),
                       (self.cb_norm, o.normalize), (self.cb_live_start, o.live_from_start),
                       (self.cb_live_wait, o.live_wait)):
             cb.setChecked(v)
+        self.sponsor.setCurrentIndex(max(0, self.sponsor.findData(o.sponsorblock)))
         self._fill_languages()
-        for w in (self.vq, self.af, self.aq, self.sf):
+        for w in (self.vq, self.af, self.aq, self.sf, self.sponsor):
             w.currentIndexChanged.connect(lambda *_: self._save_options())
         for w in (self.vq, self.aq):
             w.currentIndexChanged.connect(lambda *_: self._update_estimate())
@@ -282,7 +295,7 @@ class VideoOptions:
             audio_format=self.af.currentData(), audio_quality=self.aq.currentData(),
             embed_thumbnail=self.cb_thumb.isChecked(), embed_metadata=self.cb_meta.isChecked(),
             embed_chapters=self.cb_chap.isChecked(), embed_subs=self.cb_subs.isChecked(),
-            playlist=self.cb_playlist.isChecked(), sponsorblock=self.cb_sponsor.isChecked(),
+            playlist=self.cb_playlist.isChecked(), sponsorblock=self.sponsor.currentData() or "",
             split_chapters=self.cb_split.isChecked(), save_thumbnail=self.cb_thumbfile.isChecked(),
             normalize=self.cb_norm.isChecked(),
             live_from_start=self.cb_live_start.isChecked(), live_wait=self.cb_live_wait.isChecked(),

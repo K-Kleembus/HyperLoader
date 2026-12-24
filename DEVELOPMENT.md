@@ -265,6 +265,9 @@ is still too big, encodes once more with a smaller bitrate. `build_args` and fri
   full file in `outputs`, and the full file is deleted when the job is done. Skipped for clips; hidden where
   `chapters` is hidden (`_option_hidden`).
 - `save_thumbnail`: `--write-thumbnail --convert-thumbnails jpg` (kept even when it is embedded too).
+- `sponsorblock`: "" / "mark" (`--sponsorblock-mark` + `--embed-chapters`) / "remove" (`--sponsorblock-remove`), for
+  `SPONSOR_CATEGORIES`. Saved options and synced links of 1.10 hold a bool: `DownloadOptions.__post_init__` turns True
+  into "remove". A site that hides "sponsor" gets "" (`restrict`).
 - Live streams: `live_from_start` (`--live-from-start`) and `live_wait` (`--wait-for-video 30-300`) are on by default and
   passed for every video/audio download – yt-dlp ignores them for normal videos, so several links or an unprobed link
   still get them. Their boxes only show when the probe says `live_status` is_live / is_upcoming. `[HL:T]` carries

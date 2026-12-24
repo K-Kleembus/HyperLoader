@@ -8,7 +8,8 @@ Download
   and shows its options; pick Video or Audio and click "Download". Even
   quicker: copy a link and click "Download" with the field empty – it
   downloads the copied link with your last settings. Under "Options":
-  quality, playlists, only a clip, remove sponsor segments and more.
+  quality, playlists, only a clip, sponsor segments (mark them as
+  chapters or cut them out) and more.
   Under the link you see what you'll get, e.g. "1080p · 245 MB" – it
   changes with the quality you pick ("approx." when the site only gives
   an estimate).

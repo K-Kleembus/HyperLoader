@@ -32,6 +32,9 @@
   half-loaded files, so yt-dlp continues them where they stopped; "Discard" deletes them (only files written by
   those downloads). Synced links run their sync again, music links are read again (saved songs are skipped). The
   quit question says that open downloads can be continued.
+- SponsorBlock is a choice now: "Sponsor segments: Off / Mark as chapters / Cut out" (before: a checkbox that cut
+  them out). "Mark as chapters" keeps the video whole and adds chapters where sponsors, self-promotion and
+  "subscribe" reminders are. A ticked box of 1.10 (also in synced links) stays "Cut out".
 
 ## 1.10.0 (never released on its own: ships as part of 1.11.0)
 

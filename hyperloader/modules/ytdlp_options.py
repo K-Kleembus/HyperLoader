@@ -93,6 +93,11 @@ def parse_time(text: str) -> str | None:
     return text
 
 
+# SponsorBlock: what happens to sponsors, self-promotion and "subscribe" reminders
+SPONSORBLOCK = [("Off", ""), ("Mark as chapters", "mark"), ("Cut out", "remove")]
+SPONSORBLOCK_VALUES = {v for _, v in SPONSORBLOCK}
+SPONSOR_CATEGORIES = "sponsor,selfpromo,interaction"
+
 SUBTITLE_FORMATS = [("SRT file", "srt"), ("VTT file", "vtt"), ("Plain text", "txt")]
 
 
@@ -126,7 +131,7 @@ class DownloadOptions:
     embed_chapters: bool = True
     embed_subs: bool = False
     playlist: bool = False
-    sponsorblock: bool = False
+    sponsorblock: str = ""         # SponsorBlock: "" off | "mark" (as chapters) | "remove" (cut out)
     clip_start: str = ""
     clip_end: str = ""
     audio_lang: str = ""           # audio track language ("" = the original)
@@ -142,6 +147,11 @@ class DownloadOptions:
     latest: int = 0                # playlists/channels: only the first N in the list (channels: the newest), 0 = all
     live_from_start: bool = True   # a running live stream: from its beginning, not from now (--live-from-start)
     live_wait: bool = True         # a scheduled stream: wait until it starts (--wait-for-video)
+
+    def __post_init__(self) -> None:
+        # up to 1.10 a checkbox ("Remove sponsor segments"): saved options and synced links keep their choice
+        if isinstance(self.sponsorblock, bool) or self.sponsorblock not in SPONSORBLOCK_VALUES:
+            self.sponsorblock = "remove" if self.sponsorblock is True else ""
 
     def summary(self) -> str:
         if self.mode == "thumbnail":

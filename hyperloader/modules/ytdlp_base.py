@@ -31,7 +31,7 @@ from .ytdlp_info import base_lang
 from .sync_start import ALL, SyncStart, SyncStartJob
 from .ytdlp_job import YtDlpJob
 from .ytdlp_options import (
-    DownloadOptions, SUB_PART, _plain, dir_key, download_variant, preview_filename, split_args, system_lang,
+    DownloadOptions, SPONSOR_CATEGORIES, SUB_PART, _plain, dir_key, download_variant, preview_filename, split_args, system_lang,
 )
 
 URL_RE = re.compile(r"https?://\S+", re.I)
@@ -226,8 +226,12 @@ class YtDlpModule(ToolModule):
             a += ["--split-chapters", "-o", f"chapter:{folder}%(title)s/%(section_number)02d - %(section_title)s.%(ext)s"]
         if o.save_thumbnail:
             a += ["--write-thumbnail", "--convert-thumbnails", "jpg"]
-        if o.sponsorblock:
-            a += ["--sponsorblock-remove", "sponsor,selfpromo,interaction"]
+        if o.sponsorblock == "remove":
+            a += ["--sponsorblock-remove", SPONSOR_CATEGORIES]
+        elif o.sponsorblock == "mark":  # chapters named after the segment ("Sponsor"), the video stays whole
+            a += ["--sponsorblock-mark", SPONSOR_CATEGORIES]
+            if "--embed-chapters" not in a:
+                a += ["--embed-chapters"]
         if o.sync_id:
             a += ["--download-archive", str(sync.archive(o.sync_id))]
         if o.clip_start or o.clip_end:
@@ -267,7 +271,7 @@ class YtDlpModule(ToolModule):
             o.mode = self.modes()[0]
         for name, attr in OPTION_ATTRS.items():
             if self.option_hidden(name):
-                setattr(o, attr, False)
+                setattr(o, attr, "" if attr == "sponsorblock" else False)
         if self.option_hidden("clip") or o.mode in ("subtitles", "thumbnail"):
             o.clip_start = o.clip_end = ""
         if not self.supports_sync:  # no playlists here
