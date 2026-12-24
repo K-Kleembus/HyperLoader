@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.0 (unreleased, branch `wip`)
+
+### New
+- Size and resolution before the download: a line under the link says what the chosen options give
+  ("1080p · 245 MB"); it changes with the quality, format, audio track and clip. "approx." when the site only
+  gives an estimate or a conversion changes the size, only the resolution when the site names no size, nothing for
+  playlists.
+
+## 1.10.0 (never released on its own: ships as part of 1.11.0)
+
 ## 1.10.0 (unreleased, branch `wip`)
 
 ### Updates and releases

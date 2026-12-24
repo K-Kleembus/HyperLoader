@@ -1,7 +1,8 @@
-"""Reads the audio languages and subtitles of a link (``yt-dlp -J``) before it is downloaded.
+"""Reads the audio languages, subtitles and formats of a link (``yt-dlp -J``) before it is downloaded.
 
 ``probe()`` is blocking (run it in a thread), ``parse_info()`` is pure and turns yt-dlp's JSON into
-the few things the download page shows: audio tracks and subtitle languages.
+the few things the download page shows: audio tracks, subtitle languages and (``estimate``) the size and
+resolution the chosen options will give.
 """
 from __future__ import annotations
 
@@ -39,12 +40,32 @@ class SubtitleTrack:
                 "translated": f"{self.name} (auto-translated)"}[self.kind]
 
 
+@dataclass(frozen=True)
+class Format:
+    """One format the site offers, as far as the size estimate needs it."""
+    id: str = ""
+    height: int = 0                 # 0 = no video
+    fps: float = 0
+    vcodec: str = ""                # "" = no video
+    acodec: str = ""                # "" = no audio
+    size: int = 0                   # bytes, 0 = unknown
+    approx: bool = False            # the site only gave an estimate (filesize_approx)
+    tbr: float = 0                  # kbit/s
+    abr: float = 0
+    asr: int = 0
+    language: str = ""
+    lang_pref: int = 0              # yt-dlp's language_preference (the original track is the highest)
+
+
 @dataclass
 class MediaInfo:
     title: str = ""
     language: str = ""                              # language of the video, if known
     audio: list[AudioTrack] = field(default_factory=list)
     subtitles: list[SubtitleTrack] = field(default_factory=list)
+    duration: float = 0                             # seconds, 0 = unknown
+    formats: list[Format] = field(default_factory=list)
+    is_playlist: bool = False                       # the link is a playlist/channel (only its first video is read)
 
 
 def base_lang(code: str) -> str:
@@ -70,9 +91,13 @@ def parse_info(d: dict) -> MediaInfo:
     if d.get("_type") == "playlist":
         entries = [e for e in d.get("entries") or [] if isinstance(e, dict)]
         if not entries:
-            return MediaInfo(title=d.get("title") or "")
+            return MediaInfo(title=d.get("title") or "", is_playlist=True)
         d = entries[0]
-    info = MediaInfo(title=d.get("title") or "", language=d.get("language") or "")
+        info = parse_info(d)
+        info.is_playlist = True
+        return info
+    info = MediaInfo(title=d.get("title") or "", language=d.get("language") or "",
+                     duration=_num(d.get("duration")), formats=_formats(d))
 
     tracks: dict[str, AudioTrack] = {}
     formats = [f for f in d.get("formats") or [] if f.get("acodec") not in (None, "none")]
@@ -119,6 +144,167 @@ def parse_info(d: dict) -> MediaInfo:
     subs += sorted(translated, key=lambda s: s.name.lower())
     info.subtitles = subs
     return info
+
+
+def _num(v) -> float:
+    try:
+        return max(0.0, float(v or 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _codec(v) -> str:
+    v = str(v or "")
+    return "" if v in ("none", "None") else v
+
+
+def _formats(d: dict) -> list[Format]:
+    out = []
+    for f in d.get("formats") or []:
+        if not isinstance(f, dict):
+            continue
+        exact, approx = int(_num(f.get("filesize"))), int(_num(f.get("filesize_approx")))
+        vcodec, acodec = _codec(f.get("vcodec")), _codec(f.get("acodec"))
+        if not vcodec and not acodec:  # storyboards, images
+            continue
+        out.append(Format(
+            id=str(f.get("format_id") or ""), height=int(_num(f.get("height"))) if vcodec else 0,
+            fps=_num(f.get("fps")), vcodec=vcodec, acodec=acodec, size=exact or approx, approx=not exact,
+            tbr=_num(f.get("tbr")), abr=_num(f.get("abr")), asr=int(_num(f.get("asr"))),
+            language=str(f.get("language") or ""), lang_pref=int(_num(f.get("language_preference")))))
+    return out
+
+
+# ---------------------------------------------------------------- size and resolution before the download
+# a rough rank of video codecs as yt-dlp prefers them (av1 > vp9 > h265 > h264 > vp8)
+_VCODEC_RANK = (("av01", 5), ("vp09", 4), ("vp9", 4), ("hev", 3), ("hvc", 3), ("h265", 3), ("avc", 2), ("h264", 2),
+                ("vp8", 1))
+_ACODEC_RANK = (("opus", 3), ("vorbis", 2), ("mp4a", 1), ("aac", 1))
+# what an audio conversion writes, in kbit/s ("0" = best VBR: about 245 for MP3)
+_TARGET_KBPS = {"0": 245, "320K": 320, "192K": 192, "128K": 128}
+
+
+def _rank(codec: str, table) -> int:
+    c = codec.lower()
+    return next((r for name, r in table if c.startswith(name)), 0)
+
+
+def _is_h264(f: Format) -> bool:
+    return f.vcodec.lower().startswith(("avc", "h264"))
+
+
+def _bytes(f: Format, duration: float) -> tuple[float, bool]:
+    """(size, is an estimate); size 0 = unknown."""
+    if f.size:
+        return float(f.size), f.approx
+    if f.tbr and duration:
+        return f.tbr * 1000 / 8 * duration, True
+    return 0.0, True
+
+
+def _pick_video(formats: list[Format], quality: int, compat: bool, compat_first: bool) -> Format | None:
+    """The video format ``-S res:<q>[,vcodec:h264]`` picks: the highest resolution up to the limit (none that low:
+    the lowest there is), then H.264 when "maximum compatibility" is on, then frame rate and codec."""
+    videos = [f for f in formats if f.vcodec and f.height]
+    if compat and compat_first and any(_is_h264(f) for f in videos):
+        videos = [f for f in videos if _is_h264(f)]
+    if not videos:
+        return None
+    if quality:
+        under = [f for f in videos if f.height <= quality]
+        height = max(f.height for f in under) if under else min(f.height for f in videos)
+    else:
+        height = max(f.height for f in videos)
+    pool = [f for f in videos if f.height == height]
+    if compat:
+        return max(pool, key=lambda f: (_is_h264(f), f.fps, f.tbr or f.size))
+    return max(pool, key=lambda f: (f.fps, _rank(f.vcodec, _VCODEC_RANK), f.tbr or f.size))
+
+
+def _pick_audio(formats: list[Format], lang: str, prefer_m4a: bool) -> Format | None:
+    """The audio track ``ba`` picks: the chosen language (else the original track), then the codec, then bitrate."""
+    audios = [f for f in formats if f.acodec and not f.vcodec]
+    if lang:
+        same = [f for f in audios if f.language == lang] or [f for f in audios
+                                                              if base_lang(f.language) == base_lang(lang)]
+        audios = same or audios
+    if not audios:
+        return None
+    top = max(f.lang_pref for f in audios)
+    audios = [f for f in audios if f.lang_pref == top]
+    if prefer_m4a:
+        return max(audios, key=lambda f: (_rank(f.acodec, _ACODEC_RANK) == 1, f.abr or f.tbr))
+    return max(audios, key=lambda f: (_rank(f.acodec, _ACODEC_RANK), f.abr or f.tbr))
+
+
+def human_size(n: float) -> str:
+    """Bytes as Explorer shows them: "8.1 MB", "245 MB", "1.2 GB"."""
+    mb = n / 1024 ** 2
+    if mb >= 1000:
+        return f"{mb / 1024:.1f} GB"
+    return f"{mb:.1f} MB" if mb < 10 else f"{mb:.0f} MB"
+
+
+def _clip_seconds(start: str, end: str, duration: float) -> float:
+    def secs(t: str) -> float | None:
+        try:
+            parts = [float(p) for p in t.split(":")]
+        except ValueError:
+            return None
+        v = 0.0
+        for p in parts:
+            v = v * 60 + p
+        return v
+    a = secs(start) if start else 0.0
+    b = secs(end) if end else duration
+    if a is None or b is None:
+        return duration
+    return max(0.0, min(b, duration) - a)
+
+
+def estimate(info: MediaInfo | None, o, compat_first: bool = False) -> str:
+    """What the download will be, from the formats the site listed: "1080p · 245 MB", "1080p · approx. 245 MB" (the
+    site gave only an estimate, or a conversion/clip changes it), only "1080p" (the site names no size), "" for
+    nothing known. ``o`` is a DownloadOptions (not imported: ytdlp_options imports this file)."""
+    if info is None or info.is_playlist or not info.formats or o.mode not in ("video", "audio"):
+        return ""
+    duration = info.duration
+    clipped = bool(o.clip_start or o.clip_end) and duration > 0
+    factor = _clip_seconds(o.clip_start, o.clip_end, duration) / duration if clipped else 1.0
+    size, approx, res = 0.0, clipped, ""
+    if o.mode == "video":
+        v = _pick_video(info.formats, o.video_quality, o.compat, compat_first)
+        if v is None:  # one muxed format without a known resolution
+            return ""
+        res = f"{v.height}p"
+        size, approx_v = _bytes(v, duration)
+        approx = approx or approx_v
+        if not v.acodec:
+            a = _pick_audio(info.formats, o.audio_lang, o.compat)
+            if a is not None:
+                a_size, approx_a = _bytes(a, duration)
+                size = size + a_size if size and a_size else 0
+                approx = approx or approx_a
+    else:
+        src = _pick_audio(info.formats, o.audio_lang, False)
+        if src is None:
+            return ""
+        fmt, q = o.audio_format, o.audio_quality
+        same = (fmt == "opus" and src.acodec.lower().startswith("opus")) or (
+            fmt == "m4a" and src.acodec.lower().startswith(("mp4a", "aac")))
+        if same and q == "0":  # the track is kept as it is
+            size, approx_s = _bytes(src, duration)
+            approx = approx or approx_s
+        elif fmt == "wav" and duration:
+            size, approx = (src.asr or 48000) * 2 * 2 * duration, True  # 16 bit, stereo
+        elif fmt in ("mp3", "m4a", "opus") and duration:
+            kbps = _TARGET_KBPS.get(q, 0) if fmt == "mp3" or q != "0" else (src.abr or src.tbr or 160)
+            size, approx = kbps * 1000 / 8 * duration, True
+        else:  # FLAC: how well it packs can't be told in advance
+            size = 0
+    size *= factor
+    text = "approx. " + human_size(size) if size and approx else human_size(size) if size else ""
+    return " · ".join(x for x in (res, text) if x)
 
 
 def pick_subtitle(subs: list[SubtitleTrack], preferred: str, video_lang: str = "") -> SubtitleTrack | None:

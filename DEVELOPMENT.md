@@ -189,7 +189,11 @@ Vimeo is no site of its own: yt-dlp needs a signed-in account for vimeo.com link
 Audio tracks and subtitles: when one link of a yt-dlp site is in the Download field, `ytdlp_info.probe()` reads it in the background
 (`yt-dlp -J`, first video of a playlist). The audio-track combo only appears when the video has several
 languages; the subtitle-language combo (mode "Subtitles") lists real subtitles, then auto-generated, then
-auto-translated ones. These choices only apply to the analyzed link – other links get the original audio and
+auto-translated ones. The same probe keeps the formats (`MediaInfo.formats`, `duration`): `ytdlp_info.estimate()` mimics yt-dlp's choice
+for the options shown (`-S res:<q>,vcodec:h264,acodec:m4a`, `ba` = chosen or original track) and the line under the
+link (`size_lbl`) says "1080p · 245 MB" – "approx." for `filesize_approx`, a bitrate × duration guess, a conversion or a
+clip; only the resolution when no size is known; nothing for playlists, subtitles and pictures.
+These choices only apply to the analyzed link – other links get the original audio and
 the preferred subtitle language (the last one picked by hand). Subtitles are written as `name.hl-part-<id>.<lang>.srt`
 and then cleaned up and converted by `core/subtitles.py` (SRT, VTT or plain text). The mode is offered for every
 site that supports video and doesn't hide `"subs"`.

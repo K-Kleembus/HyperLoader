@@ -232,6 +232,11 @@ class DownloaderView(VideoOptions, QObject):
         self.go = button("Download", "download", "primary", on_click=self._submit, big=True,
                          tooltip="Empty field: downloads the copied link")
         card.add(hbox(self.url_edit, paste, self.go))
+        # what the chosen options give for the pasted link (read by yt-dlp -J in the background)
+        self.size_lbl = label("", "muted")
+        self.size_lbl.setAccessibleName("Size and resolution")
+        self.size_lbl.hide()
+        card.add(self.size_lbl)
 
         self._build_video_controls()
         self._build_music_controls()

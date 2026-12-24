@@ -18,7 +18,7 @@ from .ytdlp_options import (
     AUDIO_FORMATS, AUDIO_QUALITIES, COMMON_LANGS, SUBTITLE_FORMATS, VIDEO_QUALITIES, DownloadOptions, system_lang,
 )
 from .ytdlp_base import YtDlpModule
-from .ytdlp_info import MediaInfo, base_lang, language_name, pick_subtitle, probe
+from .ytdlp_info import MediaInfo, base_lang, estimate, language_name, pick_subtitle, probe
 
 log = logging.getLogger("hyperloader.download")
 
@@ -158,6 +158,7 @@ class VideoOptions:
         self.sl.setVisible(not music and mode == "subtitles")
         self.al.setVisible(not music and mode in ("video", "audio") and self.al.count() > 1)
         self.fmt.setVisible(music)
+        self._update_estimate()
         self._sync_more_btn()
         self._layout_options(mode)
         self._show_more()
@@ -219,6 +220,12 @@ class VideoOptions:
         self._fill_languages()
         for w in (self.vq, self.af, self.aq, self.sf):
             w.currentIndexChanged.connect(lambda *_: self._save_options())
+        for w in (self.vq, self.aq):
+            w.currentIndexChanged.connect(lambda *_: self._update_estimate())
+        self.cb_compat.toggled.connect(lambda *_: self._update_estimate())
+        self.al.activated.connect(lambda *_: self._update_estimate())
+        for e in (self.clip_from, self.clip_to):
+            e.textChanged.connect(lambda *_: self._update_estimate())
         for _, b, _ in self._opt_boxes:
             if b is not self.cb_sync:
                 b.toggled.connect(lambda *_: self._save_options())
@@ -266,6 +273,21 @@ class VideoOptions:
     def _options_key(self) -> str:
         """The Download tab's video options are shared by every site; a site's own tab keeps its own (as before)."""
         return f"{self.locked.id}.last_options" if self.locked is not None else OPTIONS_KEY
+
+    # ---------------------------------------------------------------- size and resolution of the pasted link
+    def _update_estimate(self) -> None:
+        """The line under the link: "1080p · approx. 245 MB" for what is chosen now; nothing when the site names
+        neither, for several links, playlists, subtitles and pictures."""
+        site, text = self._video_site(), ""
+        if site is not None and self._info_url:
+            if self._probing == self._info_url:
+                text = "Checking size and resolution …" if self._shown_mode() in ("video", "audio") else ""
+            elif self._info is not None:
+                text = estimate(self._info, site.restrict(self.video_options(self._info_url)), site.compat_before_res)
+        if text != self.size_lbl.text() or self.size_lbl.isHidden() == bool(text):
+            if text:
+                self.size_lbl.setText(text)
+            motion.reveal(self.size_lbl, bool(text))
 
     # ---------------------------------------------------------------- languages of the pasted link
     def _probe_url(self) -> None:

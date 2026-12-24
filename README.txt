@@ -9,6 +9,9 @@ Download
   quicker: copy a link and click "Download" with the field empty – it
   downloads the copied link with your last settings. Under "Options":
   quality, playlists, only a clip, remove sponsor segments and more.
+  Under the link you see what you'll get, e.g. "1080p · 245 MB" – it
+  changes with the quality you pick ("approx." when the site only gives
+  an estimate).
   Finished files go to "Output\YouTube Video", "Output\YouTube Audio" and
   so on, one folder per site (can be changed in Settings).
   Age-restricted or members-only videos: sign in to YouTube once under
