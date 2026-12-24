@@ -247,6 +247,10 @@ is still too big, encodes once more with a smaller bitrate. `build_args` and fri
   full file in `outputs`, and the full file is deleted when the job is done. Skipped for clips; hidden where
   `chapters` is hidden (`_option_hidden`).
 - `save_thumbnail`: `--write-thumbnail --convert-thumbnails jpg` (kept even when it is embedded too).
+- `latest` ("Only the newest N", per download): `--max-downloads N` for playlist/collection downloads (not for syncs).
+  It counts the items yt-dlp gets to across a channel's tabs (`--playlist-items` would apply to each level: N tabs × N
+  videos). yt-dlp then exits with 101 (`MAX_DOWNLOADS_REACHED`), which the job takes as done; the card counts "(1/N)".
+  The box says "Only the first" for links that aren't channels/profiles (`is_channel`), and hides for single videos.
 
 ## Instrumentler: tempo, key, transposing
 - `workers/analyze.py` runs in the audio engine after the separation (librosa/numpy come with audio-separator):

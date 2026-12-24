@@ -116,7 +116,7 @@ def test_keep_in_sync_asks_once_and_cancel_queues_nothing(hl, monkeypatch):
     hl.go("download")
     view = hl.module("download").view
     asked = []
-    monkeypatch.setattr(view, "ask_sync_start", lambda n, channels: asked.append((n, channels)))  # returns None
+    monkeypatch.setattr(view, "ask_sync_start", lambda n, channels, latest=0: asked.append((n, channels)))  # returns None
     links = f"{CHANNEL} https://www.youtube.com/@synctest2"
     view.url_edit.setText(links)
     pump(50)
@@ -140,3 +140,57 @@ def test_canceling_while_waiting_drops_the_link(hl, monkeypatch):
     job, item, _calls = _job(hl, SyncStart(LATEST, 3), monkeypatch)
     job.cancel()
     assert sync.get(item["id"]) is None and job.state.value == "canceled"
+
+
+# ---------------------------------------------------------------- only the newest N of a playlist/channel (#1)
+def test_only_the_newest_n_stops_yt_dlp_after_n(hl, tmp_path):
+    yt = hl.module("youtube")
+    a = yt.build_args(CHANNEL, DownloadOptions(playlist=True, latest=5), tmp_path)
+    assert a[a.index("--max-downloads") + 1] == "5"
+    single = yt.build_args("https://www.youtube.com/watch?v=x", DownloadOptions(latest=5), tmp_path)
+    assert "--max-downloads" not in single  # one video: nothing to limit
+    thumbs = yt.build_args(CHANNEL, DownloadOptions(mode="thumbnail", playlist=True, latest=3), tmp_path)
+    assert "--max-downloads" in thumbs
+    synced = yt.build_args(CHANNEL, DownloadOptions(playlist=True, latest=5, sync_id="abc"), tmp_path)
+    assert "--max-downloads" not in synced  # a sync takes what's new, however much
+
+
+def test_stopping_after_n_is_done_not_failed(hl, tmp_path, monkeypatch):
+    from test_download_fixes import _job
+    monkeypatch.setattr(hl.module("youtube"), "cookies_on_error", lambda: False)
+    job = _job(hl, tmp_path, url=CHANNEL, playlist=True, latest=2)
+    for i in (1, 2):
+        job._on_line("[HL:T]" + json.dumps({"playlist_index": i + 3, "n_entries": 300, "title": f"V{i}",
+                                            "playlist_title": "Chan"}))
+        assert job.item_total == 2 and job.item_idx == i  # "(1/2)", not "(4/300)"
+        f = tmp_path / f"V{i}.mp4"
+        f.write_bytes(b"x")
+        job._on_line(f"[HL:F]{f}")
+    job._on_finished(101)
+    assert job.state.value == "done" and not job.warning and "2 files" in job.detail
+
+
+def test_the_newest_n_box_is_named_honestly(hl):
+    hl.go("download")
+    view = hl.module("download").view
+    try:
+        view.url_edit.setText(CHANNEL)
+        pump(50)
+        assert view.cb_latest.text() == "Only the newest"
+        view.url_edit.setText("https://www.youtube.com/playlist?list=PLabc")
+        pump(50)
+        assert view.cb_latest.text() == "Only the first"
+        view.more_btn.setChecked(True)
+        pump(300)
+        assert not view.latest_box.isHidden()
+        view.sp_latest.setValue(4)  # typing a number ticks the box
+        assert view.cb_latest.isChecked() and view.video_options().latest == 4
+        assert "only 4" in view.video_options().summary() or not view.video_options().playlist
+        view.url_edit.setText("https://www.youtube.com/watch?v=single1")  # one video: nothing to limit
+        pump(300)
+        assert view.latest_box.isHidden() and view.video_options().latest == 0
+    finally:
+        view.cb_latest.setChecked(False)
+        view.more_btn.setChecked(False)
+        view.url_edit.clear()
+        pump(100)

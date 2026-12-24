@@ -163,6 +163,10 @@ class YtDlpModule(ToolModule):
         if deno:
             a += ["--js-runtimes", f"deno:{deno}"]
         a += ytdlp_speed_args()
+        if o.latest and (o.playlist or collection) and not o.sync_id:
+            # the first N items yt-dlp gets to (channels and profiles list the newest first); counts across a
+            # channel's tabs, unlike --playlist-items. yt-dlp ends with 101 when it stops there (see YtDlpJob)
+            a += ["--max-downloads", str(o.latest)]
 
         if o.mode == "thumbnail":  # the picture only: the best one the site has, as a .jpg
             a += ["--skip-download", "--write-thumbnail", "--convert-thumbnails", "jpg", "--force-overwrites",
@@ -256,6 +260,8 @@ class YtDlpModule(ToolModule):
                 setattr(o, attr, False)
         if self.option_hidden("clip") or o.mode in ("subtitles", "thumbnail"):
             o.clip_start = o.clip_end = ""
+        if not self.supports_sync:  # no playlists here
+            o.latest = 0
         return o
 
     def is_collection(self, url: str) -> bool:
@@ -328,7 +334,8 @@ class YtDlpModule(ToolModule):
     def sync_options(o: DownloadOptions) -> dict:
         """What a synced link remembers of the options (not what belongs to one video or one download)."""
         return {k: v for k, v in asdict(o).items() if k not in (
-            "clip_start", "clip_end", "sync_id", "sub_lang", "sub_kind", "sub_name", "audio_lang", "audio_name")}
+            "clip_start", "clip_end", "sync_id", "sub_lang", "sub_kind", "sub_name", "audio_lang", "audio_name",
+            "latest")}
 
     def is_synced(self, url: str, o: DownloadOptions) -> bool:
         """This link is already kept in sync this way: it continues where it is, nothing to ask."""
@@ -350,7 +357,7 @@ class YtDlpModule(ToolModule):
             return  # still running (e.g. "Sync now" during the sync on start): two runs would write the same files
         raw = item.get("options") or {}
         o = DownloadOptions(**{k: v for k, v in raw.items() if k in DownloadOptions.__dataclass_fields__})
-        o = replace(o, playlist=True, sync_id=item["id"], clip_start="", clip_end="")
+        o = replace(o, playlist=True, sync_id=item["id"], clip_start="", clip_end="", latest=0)
         self.add_urls([item["url"]], o)
 
     def in_queue(self, url: str, o: DownloadOptions) -> bool:

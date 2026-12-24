@@ -25,6 +25,7 @@ if TYPE_CHECKING:  # only for the type: ytdlp_base imports this file
 
 
 SIDE_EXTS = {".vtt", ".srt", ".ass", ".ssa", ".ttml", ".srv1", ".srv2", ".srv3", ".json3", ".lrc"}
+MAX_DOWNLOADS_REACHED = 101  # yt-dlp's exit code when --max-downloads stopped it
 MERGE_EXTS = (".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".ogg", ".flac")  # what a merge/convert may write
 
 
@@ -46,6 +47,7 @@ class YtDlpJob(Job):
         self.last_error = ""
         self.item_errors: list[str] = []  # one "ERROR:" line per item yt-dlp skipped (private, removed ...)
         self.item_idx, self.item_total = 1, 1
+        self.items_seen = 0  # "only the newest N": items started so far
         self.stream_idx, self.stream_total = 0, 1
         self.sub_files: list[Path] = []  # raw subtitle files written by yt-dlp
         self.thumb_files: list[Path] = []  # "thumbnail" mode: pictures written by yt-dlp (before the .jpg conversion)
@@ -153,6 +155,10 @@ class YtDlpJob(Job):
             pl_title, title = str(info.get("playlist_title") or ""), str(info.get("title") or "")
             self.item_idx = int(idx) if idx.isdigit() else 1
             self.item_total = int(total) if total.isdigit() else 1
+            if self.opts.latest and self.item_total > 1:  # "only N": count what is fetched, not the list
+                self.items_seen += 1
+                self.item_total = min(self.item_total, self.opts.latest)
+                self.item_idx = min(self.items_seen, self.item_total)
             self.stream_idx, self.stream_total = 0, fmt.count("+") + 1
             if self.opts.mode == "subtitles":
                 self.stream_total = 1
@@ -260,6 +266,9 @@ class YtDlpJob(Job):
     def _on_finished(self, code: int) -> None:
         if self.state.finished:  # canceled
             return
+        if code == MAX_DOWNLOADS_REACHED and self.opts.latest:  # stopped after the N asked for: done
+            self.log.write(f"Stopped after {self.opts.latest} as asked.")
+            code = 1 if self.item_errors else 0  # unavailable items before that: done with a warning
         if code == 0 and self.opts.mode == "subtitles":
             self._finish_subtitles()
             return

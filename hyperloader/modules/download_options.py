@@ -6,7 +6,7 @@ import logging
 from dataclasses import asdict
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QLineEdit, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QLineEdit, QSpinBox, QWidget
 
 from ..core import theme as T
 from ..core.icons import icon
@@ -25,7 +25,9 @@ log = logging.getLogger("hyperloader.download")
 OPTIONS_KEY = "download.video_options"
 # per download, not remembered
 PER_DOWNLOAD = ("clip_start", "clip_end", "audio_lang", "audio_name", "sub_lang", "sub_kind", "sub_name",
-                "sync_id")
+                "sync_id", "latest")
+LATEST_TIP = ("Channels and profiles list the newest first: these are the newest. Playlists keep their own order: "
+              "these are the first entries in the playlist, not always the newest.")
 
 
 class VideoOptions:
@@ -97,6 +99,21 @@ class VideoOptions:
         self.cb_norm.setToolTip("All downloads play equally loud. Re-encodes files that are too quiet or too loud.")
         self.cb_sync = QCheckBox("Keep in sync")
         self.cb_sync.setToolTip("For playlists, channels and profiles. Later only what's new is downloaded, on start or with “Sync now”.")
+        # only the first N of a playlist/channel (the newest of a channel): per download, like a clip
+        self.cb_latest = QCheckBox("Only the newest")
+        self.cb_latest.setToolTip(LATEST_TIP)
+        self.sp_latest = QSpinBox()
+        self.sp_latest.setRange(1, 999)
+        self.sp_latest.setValue(10)
+        self.sp_latest.setFixedWidth(70)
+        self.sp_latest.setAccessibleName("How many")
+        self.sp_latest.setToolTip(LATEST_TIP)
+        self.sp_latest.valueChanged.connect(lambda *_: self.cb_latest.setChecked(True))
+        self.latest_box = QWidget()
+        self.latest_box.setObjectName("Transparent")
+        ll = hbox(self.cb_latest, self.sp_latest, "stretch")
+        ll.setContentsMargins(0, 0, 0, 0)
+        self.latest_box.setLayout(ll)
         self.clip_from = QLineEdit()
         self.clip_from.setPlaceholderText("from  0:00")
         self.clip_to = QLineEdit()
@@ -116,6 +133,7 @@ class VideoOptions:
             ("split", self.cb_split, ("video", "audio")), ("sponsor", self.cb_sponsor, ("video", "audio")),
             ("compat", self.cb_compat, ("video",)), ("subs", self.cb_subs, ("video",)),
             ("normalize", self.cb_norm, ("audio",)), ("playlist", self.cb_playlist, ("video", "audio", "subtitles", "thumbnail")),
+            ("latest", self.latest_box, ("video", "audio", "subtitles", "thumbnail")),
             ("sync", self.cb_sync, ("video", "audio")),
         ]
         for col in range(3):
@@ -134,7 +152,9 @@ class VideoOptions:
 
     def _hidden(self, name: str) -> bool:
         v = self._video_site()
-        if name == "sync":
+        if name == "latest" and v is not None and self._first_link and v.playlist_kind(self._first_link) == "single":
+            return True  # one video: nothing to limit
+        if name in ("sync", "latest"):  # sites with playlists, channels or profiles
             return v is not None and not v.supports_sync
         return v is not None and v.option_hidden(name)
 
@@ -158,11 +178,18 @@ class VideoOptions:
         self.sl.setVisible(not music and mode == "subtitles")
         self.al.setVisible(not music and mode in ("video", "audio") and self.al.count() > 1)
         self.fmt.setVisible(music)
+        self._name_latest()
         self._update_estimate()
         self._sync_more_btn()
         self._layout_options(mode)
         self._show_more()
         self._sync_target()
+
+    def _name_latest(self) -> None:
+        """Honest about what "only N" gets: the newest of a channel, the first entries of a playlist."""
+        site, url = self._video_site(), self._first_link
+        playlist = site is not None and bool(url) and not site.is_channel(url)
+        self.cb_latest.setText("Only the first" if playlist else "Only the newest")
 
     def _sync_more_btn(self) -> None:
         """Options need a known site; a music link set to "Cover only" has none."""
@@ -227,7 +254,7 @@ class VideoOptions:
         for e in (self.clip_from, self.clip_to):
             e.textChanged.connect(lambda *_: self._update_estimate())
         for _, b, _ in self._opt_boxes:
-            if b is not self.cb_sync:
+            if isinstance(b, QCheckBox) and b is not self.cb_sync:  # not "Keep in sync"/"Only N": per download
                 b.toggled.connect(lambda *_: self._save_options())
 
     def _mode_clicked(self, mode: str) -> None:
@@ -247,6 +274,7 @@ class VideoOptions:
             playlist=self.cb_playlist.isChecked(), sponsorblock=self.cb_sponsor.isChecked(),
             split_chapters=self.cb_split.isChecked(), save_thumbnail=self.cb_thumbfile.isChecked(),
             normalize=self.cb_norm.isChecked(),
+            latest=self.sp_latest.value() if self.cb_latest.isChecked() and not self.latest_box.isHidden() else 0,
             clip_start=self.clip_from.text().strip(), clip_end=self.clip_to.text().strip(),
             sub_format=self.sf.currentData() or "srt")
         analyzed = url is not None and url == self._info_url and self._info is not None

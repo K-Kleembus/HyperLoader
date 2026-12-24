@@ -139,6 +139,7 @@ class DownloadOptions:
     normalize: bool = False        # audio: even out the volume afterwards (core/loudness.py)
     split_chapters: bool = False   # one file per chapter (in a folder named after the video)
     save_thumbnail: bool = False   # the thumbnail as a .jpg next to the file
+    latest: int = 0                # playlists/channels: only the first N in the list (channels: the newest), 0 = all
 
     def summary(self) -> str:
         if self.mode == "thumbnail":
@@ -166,6 +167,8 @@ class DownloadOptions:
             s += " · normalized"
         if self.playlist:
             s += " · Playlist"
+        if self.latest and self.playlist:
+            s += f" · only {self.latest}"
         return s
 
 

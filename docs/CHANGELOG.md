@@ -11,6 +11,10 @@
   "Only the first N", they keep their own order) or "Only new ones from today on". The older videos are written into
   the link's archive as downloaded (a quick listing, nothing is downloaded), so later syncs never fetch them. A link
   that is already synced just syncs. The choice is remembered.
+- "Only the newest N" (Options, next to the playlist choice): a playlist or channel download stops after N videos.
+  Channels and profiles list the newest first; for a playlist the box says "Only the first N", because playlists keep
+  their own order. Per download, like a clip; hidden for a single video. Ticked together with "Keep in sync", it is
+  the suggested start.
 
 ## 1.10.0 (never released on its own: ships as part of 1.11.0)
 

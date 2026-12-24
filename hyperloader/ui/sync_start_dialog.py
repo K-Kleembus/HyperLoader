@@ -62,13 +62,17 @@ class SyncStartDialog(QDialog):
         return SyncStart(mode, self.count.value())
 
 
-def ask_sync_start(parent: QWidget | None, settings, n_links: int, channels: bool) -> SyncStart | None:
-    """Asks where new synced links start; None = canceled. The choice is remembered for next time."""
+def ask_sync_start(parent: QWidget | None, settings, n_links: int, channels: bool,
+                   latest: int = 0) -> SyncStart | None:
+    """Asks where new synced links start; None = canceled. The choice is remembered for next time.
+    ``latest``: "Only the newest N" is ticked in the options – that is the suggestion."""
     raw = settings.get(KEY)
     try:
         last = SyncStart(str(raw.get("mode") or ALL), int(raw.get("count") or 10))
     except (AttributeError, TypeError, ValueError):  # nothing saved yet, or edited by hand
         last = SyncStart()
+    if latest:
+        last = SyncStart(LATEST, latest)
     dlg = SyncStartDialog(n_links, channels, last, parent)
     if dlg.exec() != QDialog.Accepted:
         return None

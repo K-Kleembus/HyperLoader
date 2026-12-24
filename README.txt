@@ -21,6 +21,9 @@ Download
   - "Split by chapters": one file per chapter (e.g. the songs of a full
     album video), in a folder named after the video.
   - "Save thumbnail as image": the thumbnail as a .jpg next to the file.
+  - "Only the newest 10" (any number): of a channel or profile only the
+    newest videos. For a playlist it says "Only the first" – playlists
+    keep their own order, so these are its first entries.
   Just the picture: pick "Thumbnail" instead of Video or Audio. You get
   the thumbnail as a .jpg in the largest size the site has (SoundCloud:
   "Cover"). With "Download whole playlist": one picture per video.

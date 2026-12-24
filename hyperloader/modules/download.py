@@ -382,6 +382,9 @@ class DownloaderView(VideoOptions, QObject):
             groups = self.groups(text)
             self._apply_site(groups[0][0] if groups else None, others=max(0, len(groups) - 1))
             self._set_ready(bool(groups))
+        self._name_latest()
+        if self._video_site() is not None and self.latest_box.isHidden() != self._hidden("latest"):  # a single video after a playlist of the same site
+            self._sync_rows()
         self._probe_timer.start()
 
     def _set_ready(self, ready: bool) -> None:
@@ -539,6 +542,7 @@ class DownloaderView(VideoOptions, QObject):
         self.url_edit.setText(" ".join(foreign))  # links of other sites stay, with their banner
         self.clip_from.clear()
         self.clip_to.clear()
+        self.cb_latest.setChecked(False)  # per download, like a clip
         self.cb_sync.setChecked(False)  # per link, not remembered
         self.cb_music_sync.setChecked(False)
 
@@ -552,7 +556,7 @@ class DownloaderView(VideoOptions, QObject):
             new = [(site, u) for site, urls in groups if isinstance(site, YtDlpModule) and site.supports_sync
                    for u in urls if not site.is_synced(u, site.restrict(o))]
             if new:
-                start = self.ask_sync_start(len(new), all(site.is_channel(u) for site, u in new))
+                start = self.ask_sync_start(len(new), all(site.is_channel(u) for site, u in new), o.latest)
                 if start is None:
                     return False
         for site, urls in groups:
@@ -584,9 +588,9 @@ class DownloaderView(VideoOptions, QObject):
                                  "", "info")
         return True
 
-    def ask_sync_start(self, n: int, channels: bool):
+    def ask_sync_start(self, n: int, channels: bool, latest: int = 0):
         from ..ui.sync_start_dialog import ask_sync_start
-        return ask_sync_start(self.page, self.ctx.settings, n, channels)
+        return ask_sync_start(self.page, self.ctx.settings, n, channels, latest)
 
     def ask_playlist(self, n: int) -> bool | None:
         from ..ui.dialogs import ask_playlist
