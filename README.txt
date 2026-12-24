@@ -46,6 +46,11 @@ Synced playlists, channels and profiles
   while HyperLoader is open. When something is new you get a message like
   "3 new videos from <channel>".
 
+Closed HyperLoader while downloads were running?
+  On the next start the Download tab asks whether to continue them.
+  "Continue" picks up where they stopped, "Discard" deletes the
+  half-loaded files.
+
 Downloaded that before?
   If a video was already downloaded the same way and the file still exists,
   HyperLoader shows it instead of downloading it twice ("Download again" is

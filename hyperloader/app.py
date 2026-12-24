@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow, QMenu, QStackedWidget, 
 from .core import components as comp_mod
 from .core import errors, integration, sync, tabs
 from .core.auto_sync import AutoSync
+from .modules import resume
 from .core.context import AppContext
 from .core.icons import app_icon, icon
 from .core.logs import cleanup_old_logs, setup_logging
@@ -90,6 +91,7 @@ class MainWindow(QMainWindow):
         self.tray.messageClicked.connect(self.bring_to_front)
         ctx.notify.connect(self.notify)
         ctx.undoable.connect(lambda title, text, undo: self.toasts.show(title, text, "info", ("Undo", undo)))
+        ctx.notify_action.connect(lambda title, text, btn, cb: self.toasts.show(title, text, "info", (btn, cb)))
         self.after_done = AfterDone(ctx, self)  # "when all tasks are done: sleep / shut down"
         self.header.add_right_widget(self.after_done.button)
         ctx.choose_tool.connect(self._choose_tool)
@@ -289,8 +291,7 @@ class MainWindow(QMainWindow):
         busy = self.ctx.busy()
         uninstalling = getattr(self.ctx, "uninstalling", False)  # asked already, see the About page
         if busy and settings.get("general.confirm_close") and not uninstalling:
-            if not confirm(self, "Quit?", f"{busy} task{'' if busy == 1 else 's'} still running. "
-                           f"{'It' if busy == 1 else 'They'}'ll be canceled.", "Quit", "Keep running"):
+            if not confirm(self, "Quit?", quit_text(busy, self.ctx), "Quit", "Keep running"):
                 e.ignore()
                 return
         settings.set("general.geometry", bytes(self.saveGeometry().toBase64()).decode())
@@ -309,6 +310,16 @@ class MainWindow(QMainWindow):
         if not uninstalling:
             comp_mod.launch_pending_update()
         e.accept()
+
+
+def quit_text(busy: int, ctx) -> str:
+    """The question on close: open downloads come back at the next start (modules/resume.py), the rest is canceled."""
+    hub = ctx.module("download")
+    downloads = bool(hub is not None and hub.queue is not None and resume.collect(hub.queue.jobs))
+    text = f"{busy} task{'' if busy == 1 else 's'} still running. "
+    if downloads:
+        return text + "Open downloads can be continued at the next start; anything else is canceled."
+    return text + f"{'It' if busy == 1 else 'They'}'ll be canceled."
 
 
 # ====================================================================== single instance
@@ -418,6 +429,7 @@ def _startup_checks(ctx: AppContext) -> None:
                 ctx.run_component_job(c)
         if settings.get("general.sync_on_start"):
             QTimer.singleShot(1000, lambda: _sync_when_idle(ctx))  # after the automatic updates started
+        ctx.module("download").offer_resume()  # downloads still open when the app closed last time
         ctx.auto_sync = AutoSync(ctx)  # "Sync every …": checks every few minutes which links are due
         ctx.auto_sync.start()
         app_c = ctx.components.get("app")

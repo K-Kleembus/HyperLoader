@@ -27,6 +27,11 @@
   running time and size instead of a percent bar; the line under the link says "Live stream" or when it starts.
   Both boxes appear in Options when the pasted link is a stream and are on by default. Canceling removes the
   recorded fragments.
+- Downloads that were still open when HyperLoader closed (or crashed) come back: the next start says "3 downloads
+  were still open" (toast + a banner on the Download tab) with "Continue" and "Discard". Closing no longer deletes
+  half-loaded files, so yt-dlp continues them where they stopped; "Discard" deletes them (only files written by
+  those downloads). Synced links run their sync again, music links are read again (saved songs are skipped). The
+  quit question says that open downloads can be continued.
 
 ## 1.10.0 (never released on its own: ships as part of 1.11.0)
 

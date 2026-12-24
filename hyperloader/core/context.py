@@ -24,6 +24,7 @@ log = logging.getLogger("hyperloader")
 class AppContext(QObject):
     notify = Signal(str, str, str)   # title, message, level (info|success|error|warning)
     undoable = Signal(str, str, object)  # title, message, callback: a toast with "Undo" (instead of "Are you sure?")
+    notify_action = Signal(str, str, str, object)  # title, message, button text, callback: a toast with a button
     navigate = Signal(str)           # module id (or "settings[:section]")
     component_jobs_changed = Signal()  # an install/update of a component started or ended
     choose_tool = Signal(list, list)   # files that several tools can take: paths, module ids -> the window asks

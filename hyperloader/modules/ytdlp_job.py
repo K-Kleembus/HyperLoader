@@ -70,6 +70,7 @@ class YtDlpJob(Job):
         self.items_seen = 0  # "only the newest N": items started so far
         self.items_saved = 0  # videos (or songs) finished - a video split by chapters is still one
         self.live = False  # recording a live stream (no percent: time and size instead)
+        self.keep_partials = False  # stopped because the app closes: half-loaded files stay for "Continue"
         self.stream_idx, self.stream_total = 0, 1
         self.sub_files: list[Path] = []  # raw subtitle files written by yt-dlp
         self.thumb_files: list[Path] = []  # "thumbnail" mode: pictures written by yt-dlp (before the .jpg conversion)
@@ -114,6 +115,10 @@ class YtDlpJob(Job):
         self.runner.start()
 
     def _cancel(self) -> None:
+        if self.keep_partials:  # the app closes: yt-dlp continues the .part files after a restart (modules/resume.py)
+            if self.runner:
+                self.runner.kill()
+            return
         if self.runner:
             self.runner.kill(then=self._delete_partials)  # locked until yt-dlp and its FFmpeg are gone
         else:

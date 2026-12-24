@@ -233,6 +233,15 @@ in `on_job_finished` – "3 new videos from <channel>" (`ytdlp_job.new_items_toa
 parts); music runs of a synced link (`CollectionRun.synced`) count only songs that didn't exist (`existed`) and stay
 silent when nothing is new.
 
+Open downloads across a restart (`modules/resume.py`): the Download tab writes `resume.collect(queue.jobs)` to
+`data/pending.json` 2 s after each queue change and in `DownloadModule.shutdown()`, which also sets `keep_partials` on
+every open job – `YtDlpJob._cancel` then only kills yt-dlp, the `.part` files stay and yt-dlp continues them later.
+One entry per link: `ytdlp` (link + options + announced streams + start time), `sync` (the item id) or `music` (the
+collection's link; re-read with `songs_only=True`, so saved songs are skipped). Converter & co. aren't remembered.
+`offer_resume()` (after the startup updates) shows `resume_banner` and a toast (`ctx.notify_action`); unanswered
+entries stay in `_restorable` and are written down again with the queue. "Discard" runs `_delete_partials` for the
+streams of each entry (only files written since it started; no start time = nothing deleted).
+
 Repeat downloads: history entries carry `source` (`history.url_key()`: tracking parameters dropped, every YouTube
 link form -> `youtube:<id>`) and `variant` (`download_variant()`: mode, subtitle language, clip). Before queueing single
 videos, `YtDlpModule._downloaded_before()` looks for a finished entry whose files still exist and shows a banner

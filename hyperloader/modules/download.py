@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import sync, tabs
+from . import resume
 from ..core import theme as T
 from ..core.history import ago
 from ..core.jobs import JobAction, JobState
@@ -149,8 +150,48 @@ class DownloadModule(ToolModule):
                                    inline_label="Choose version"))
         self._badges: dict[str, int] = {}
         q.activity_changed.connect(lambda *_: self._site_badges())
+        # what is open is written down a moment after each change (a crash keeps the last state)
+        self._pending_timer = QTimer(self, singleShot=True, interval=2000, timeout=self._save_pending)
+        q.activity_changed.connect(lambda *_: self._pending_timer.start())
         self.view = DownloaderView(self)
         return self.view.page
+
+    # ---------------------------------------------------------------- downloads open at the last close (resume.py)
+    _restorable: list[dict] = []  # read at start, until "Continue" or "Discard"
+
+    def _save_pending(self) -> None:
+        resume.save(resume.collect(self.queue.jobs) + self._restorable)
+
+    def offer_resume(self) -> int:
+        """At start: downloads that were still open last time? Ask on the Download tab (and say so in a toast)."""
+        entries = resume.load()
+        if not entries:
+            return 0
+        self._restorable = entries
+        self.page()
+        n = len(entries)
+        self.view.show_resume(n)
+        what = "1 download was" if n == 1 else f"{n} downloads were"
+        self.ctx.notify_action.emit(f"{what} still open", "Continue them on the Download tab.", "Show",
+                                    lambda: self.ctx.navigate.emit(self.id))
+        return n
+
+    def resume_open(self, go: bool) -> None:
+        """"Continue": queue them again. "Discard": delete what they had half loaded and forget them."""
+        entries, self._restorable = self._restorable, []
+        if go:
+            resume.requeue(self.ctx, entries)
+        else:
+            resume.discard(self.ctx, entries)
+        self._save_pending()
+
+    def shutdown(self) -> None:
+        """Closing: remember what is still open, stop it without deleting half-loaded files, then cancel."""
+        if self.queue is not None:
+            self._save_pending()
+            for j in self.queue.active:
+                j.keep_partials = True
+        super().shutdown()
 
     def _site_badges(self) -> None:
         """Every site's own count (its pinned tab, its card under More)."""
@@ -267,6 +308,9 @@ class DownloaderView(VideoOptions, QObject):
         self.foreign_banner = Banner("", "info")  # a site's tab: links of other sites go elsewhere
         self.foreign_banner.setVisible(False)
         lay.addWidget(self.foreign_banner)
+        self.resume_banner = Banner("", "info")  # downloads still open when the app closed last time
+        self.resume_banner.setVisible(False)
+        lay.addWidget(self.resume_banner)
         self.sync_bar = SyncBar(self.locked or self.hub)
         lay.addWidget(self.sync_bar)
         self.dup_banner = Banner("", "info")  # nothing is queued until you decide
@@ -591,6 +635,19 @@ class DownloaderView(VideoOptions, QObject):
     def ask_sync_start(self, n: int, channels: bool, latest: int = 0):
         from ..ui.sync_start_dialog import ask_sync_start
         return ask_sync_start(self.page, self.ctx.settings, n, channels, latest)
+
+    def show_resume(self, n: int) -> None:
+        b = self.resume_banner
+        b.set(f"{'1 download was' if n == 1 else f'{n} downloads were'} still open when HyperLoader closed. "
+              "Continue where they stopped?", "info")
+        b.clear_actions()
+
+        def answer(go: bool) -> None:
+            b.setVisible(False)
+            self.hub.resume_open(go)
+        b.add_action("Continue", lambda: answer(True), kind="primary")
+        b.add_action("Discard", lambda: answer(False), kind="ghost")
+        b.setVisible(True)
 
     def ask_playlist(self, n: int) -> bool | None:
         from ..ui.dialogs import ask_playlist
