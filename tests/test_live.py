@@ -59,6 +59,18 @@ def test_a_recording_shows_time_and_size_not_percent(hl, tmp_path):
     assert normal.detail.startswith("Downloading · 50%")
 
 
+def test_from_the_start_video_and_audio_count_together(hl, tmp_path):
+    """--live-from-start loads video and audio side by side and puts "1: " / "2: " before each progress line (seen
+    with a real stream): the card showed "Starting download …" for the whole recording."""
+    job = _job(hl, tmp_path)
+    job._on_line("[HL:T]" + json.dumps({"format_id": "134+140", "title": "Radio", "live_status": "is_live"}))
+    job._on_line("1: [HL:P]  0.0%| 364.61KiB/s|00:00|11084881|21.7")
+    assert job.detail.startswith("Recording live · 0:21 · 11 MB")
+    job._on_line("2: [HL:P]  0.0%| 314.14KiB/s|00:00|6474518|22.06")
+    assert job.detail.startswith("Recording live · 0:22 · 17 MB")  # both streams, the longer time
+    assert "KiB/s" not in job.detail and job.progress is None
+
+
 def test_cancel_while_recording_removes_the_fragments(hl, tmp_path):
     job = _job(hl, tmp_path)
     job.started_at = time.time()
@@ -96,5 +108,32 @@ def test_the_live_boxes_show_only_for_live_links(hl):
     finally:
         view.cb_live_start.setChecked(True)
         view.more_btn.setChecked(False)
+        view.url_edit.clear()
+        pump(100)
+
+
+def test_only_a_scheduled_stream_waits(hl):
+    """--wait-for-video makes yt-dlp retry a deleted, private or ended video forever ("Waiting for the live stream
+    to start"): only a link known to be a scheduled stream gets it, the box itself stays as chosen."""
+    hl.go("download")
+    view = hl.module("download").view
+    url = "https://www.youtube.com/watch?v=livewait01"
+    try:
+        assert view.cb_live_wait.isChecked()
+        view.url_edit.setText(url)
+        pump(50)
+        view._probe_timer.stop()
+        assert not view.video_options(url).live_wait  # not looked at (yet): a normal or a dead link
+        assert not view.video_options().live_wait  # several links, the clipboard, links from the browser
+        view._info_url = url
+        view._set_info(url, parse_info({"title": "Normal", "formats": []}))
+        pump(100)
+        assert not view.video_options(url).live_wait
+        view._set_info(url, parse_info(UPCOMING))
+        pump(100)
+        assert view.video_options(url).live_wait
+        view._save_options()
+        assert hl.settings.get("download.video_options")["live_wait"] is True  # the choice is kept
+    finally:
         view.url_edit.clear()
         pump(100)

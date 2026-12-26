@@ -14,6 +14,7 @@ server answers.
 """
 import os
 import socket
+from itertools import islice
 import time
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -97,7 +98,8 @@ def _parallel(fd, filename, info):
     with open(tmp, "wb") as out, ThreadPoolExecutor(WORKERS) as pool:
         out.truncate(size)
         todo = iter(pieces)
-        running = {pool.submit(fetch, p) for p, _ in zip(todo, range(WORKERS * 2))}
+        # islice, not zip(todo, range(n)): zip takes one piece more from todo and drops it (a hole of zeros)
+        running = {pool.submit(fetch, p) for p in islice(todo, WORKERS * 2)}
         try:
             while running:
                 finished, running = wait(running, return_when=FIRST_COMPLETED)
@@ -120,6 +122,8 @@ def _parallel(fd, filename, info):
             for f in running:
                 f.cancel()
             raise
+    if done != size:  # every piece written once: anything else leaves a gap (falls back to yt-dlp's download)
+        raise OSError(f"got {done} of {size} bytes")
     fd.try_rename(tmp, filename)
     try:
         os.remove(tmp + MARK)

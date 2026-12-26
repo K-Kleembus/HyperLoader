@@ -50,3 +50,19 @@ def test_the_choice_is_remembered(hl):
         view.more_btn.setChecked(False)
         view.url_edit.clear()
         pump(100)
+
+
+def test_without_ffprobe_the_duration_comes_from_ffmpeg():
+    """HyperLoader has no ffprobe.exe: yt-dlp needs a file's duration before SponsorBlock changes chapters and
+    failed every such download ("ffprobe not found"). The plugin reads it from ffmpeg -i instead."""
+    import importlib.util
+    from pathlib import Path
+    f = Path(__file__).parents[1] / "hyperloader/ytdlp_plugins/hyperloader/yt_dlp_plugins/postprocessor/hl_no_ffprobe.py"
+    spec = importlib.util.spec_from_file_location("hl_no_ffprobe", f)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # without yt-dlp installed: loads, changes nothing
+    text = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'x.mp4':\n  Duration: 00:08:05.44, start: 0.000000, bitrate: 516 kb/s"
+    assert abs(mod.duration_from_ffmpeg(text) - 485.44) < 1e-6
+    assert mod.duration_from_ffmpeg("  Duration: 01:00:00.00, start") == 3600
+    assert mod.duration_from_ffmpeg("  Duration: N/A, bitrate: N/A") is None
+    assert mod.duration_from_ffmpeg("") is None

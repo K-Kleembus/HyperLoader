@@ -298,11 +298,14 @@ class VideoOptions:
             playlist=self.cb_playlist.isChecked(), sponsorblock=self.sponsor.currentData() or "",
             split_chapters=self.cb_split.isChecked(), save_thumbnail=self.cb_thumbfile.isChecked(),
             normalize=self.cb_norm.isChecked(),
-            live_from_start=self.cb_live_start.isChecked(), live_wait=self.cb_live_wait.isChecked(),
+            live_from_start=self.cb_live_start.isChecked(), live_wait=False,
             latest=self.sp_latest.value() if self.cb_latest.isChecked() and not self.latest_box.isHidden() else 0,
             clip_start=self.clip_from.text().strip(), clip_end=self.clip_to.text().strip(),
             sub_format=self.sf.currentData() or "srt")
         analyzed = url is not None and url == self._info_url and self._info is not None
+        # waiting only for a link known to be a scheduled stream: --wait-for-video makes yt-dlp retry a deleted,
+        # private or ended video forever ("Waiting for the live stream to start") instead of failing
+        o.live_wait = self.cb_live_wait.isChecked() and analyzed and self._info.live_status == "is_upcoming"
         if analyzed and mode in ("video", "audio") and not self.al.isHidden():
             code, original, name = self.al.currentData() or ("", True, "")
             if not original:
@@ -319,6 +322,7 @@ class VideoOptions:
         o = asdict(self.video_options())
         for k in PER_DOWNLOAD:
             o.pop(k)
+        o["live_wait"] = self.cb_live_wait.isChecked()  # the box, not whether this link waits
         o["mode"] = self._mode_pref  # the choice, not what this site shows (SoundCloud: audio only)
         o["audio_pref"], o["sub_pref"] = self._audio_pref, self._sub_pref
         self.ctx.settings.set(self._options_key(), o)

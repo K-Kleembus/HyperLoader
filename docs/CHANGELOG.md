@@ -36,9 +36,18 @@
   them out). "Mark as chapters" keeps the video whole and adds chapters where sponsors, self-promotion and
   "subscribe" reminders are. A ticked box of 1.10 (also in synced links) stays "Cut out".
 
-## 1.10.0 (never released on its own: ships as part of 1.11.0)
+### Fixed (found by testing the built 1.11.0 with real downloads)
+- YouTube downloads over about 4 MB had a 256 KB hole of zeros at 4 MB (the parallel download dropped one piece):
+  a moment of broken picture or sound, ffmpeg reports decode errors. In every version since 1.7.0. The bytes are
+  now the same as yt-dlp's own download.
+- SponsorBlock never worked: "Cut out" (and the checkbox before 1.11) failed with "ffprobe not found", HyperLoader
+  has no ffprobe. "Mark as chapters" and "Cut out" now work.
+- A deleted, private or ended video no longer waits forever as "Waiting for the live stream to start": only a link
+  known to be a scheduled stream waits (the box stays on).
+- Recording a running stream from its start shows time and size again (it stayed on "Starting download …":
+  yt-dlp loads video and audio side by side then and marks each progress line with "1:" / "2:").
 
-## 1.10.0 (unreleased, branch `wip`)
+## 1.10.0 (never released on its own: ships as part of 1.11.0)
 
 ### Updates and releases
 - Canceling an app update while it is being checked or extracted really cancels it: nothing gets installed on the

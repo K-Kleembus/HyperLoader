@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PROBE = ("import ctypes, runpy, sys; "
          "ctypes.windll.user32.MessageBoxW = lambda h, text, title, f: print('BOX:', text); "
-         "sys.argv = ['main.py']; runpy.run_path(r'%s', run_name='__main__')" % (ROOT / "main.py"))
+         "sys.argv = ['main.py']; runpy.run_path(%r, run_name='__main__')" % str(ROOT / "main.py"))
 
 
 def _start(home: Path) -> subprocess.CompletedProcess:

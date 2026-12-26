@@ -27,6 +27,7 @@ if TYPE_CHECKING:  # only for the type: ytdlp_base imports this file
 
 SIDE_EXTS = {".vtt", ".srt", ".ass", ".ssa", ".ttml", ".srv1", ".srv2", ".srv3", ".json3", ".lrc"}
 MAX_DOWNLOADS_REACHED = 101  # yt-dlp's exit code when --max-downloads stopped it
+PARALLEL_PROGRESS = re.compile(r"(\d+): \[HL:P\]")  # a progress line of one of several streams at once
 MERGE_EXTS = (".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".opus", ".ogg", ".flac")  # what a merge/convert may write
 
 
@@ -70,6 +71,7 @@ class YtDlpJob(Job):
         self.items_seen = 0  # "only the newest N": items started so far
         self.items_saved = 0  # videos (or songs) finished - a video split by chapters is still one
         self.live = False  # recording a live stream (no percent: time and size instead)
+        self._parallel: dict[str, tuple[float, float]] = {}  # stream number -> (bytes, seconds), see _on_progress
         self.keep_partials = False  # stopped because the app closes: half-loaded files stay for "Continue"
         self.stream_idx, self.stream_total = 0, 1
         self.sub_files: list[Path] = []  # raw subtitle files written by yt-dlp
@@ -165,6 +167,10 @@ class YtDlpJob(Job):
         if line.startswith("[HL:P]"):
             self._on_progress(line[6:])
             return
+        m = PARALLEL_PROGRESS.match(line)
+        if m:  # --live-from-start loads video and audio at once: "1: [HL:P]…", "2: [HL:P]…"
+            self._on_progress(line[m.end():], m.group(1))
+            return
         self.log.write(line)
         if self.last_error.strip() == "ERROR:":  # yt-dlp put the message on the next line
             self.last_error = "ERROR: " + line
@@ -188,6 +194,7 @@ class YtDlpJob(Job):
                 self.item_total = min(self.item_total, self.opts.latest)
                 self.item_idx = min(self.items_seen, self.item_total)
             self.stream_idx, self.stream_total = 0, fmt.count("+") + 1
+            self._parallel = {}
             if self.opts.mode == "subtitles":
                 self.stream_total = 1
             if self.opts.playlist and pl_title:
@@ -279,8 +286,13 @@ class YtDlpJob(Job):
         item_frac = (s_idx + stream_pct / 100) / self.stream_total
         return min(100.0, ((self.item_idx - 1) + item_frac) / self.item_total * 100)
 
-    def _on_progress(self, data: str) -> None:
+    def _on_progress(self, data: str, stream: str = "") -> None:
         pct, speed, eta, done, elapsed = (data.split("|") + [""] * 5)[:5]
+        if stream:  # streams loaded side by side: the card shows them together
+            self._parallel[stream] = (_number(done) or 0, _number(elapsed) or 0)
+            done = str(sum(d for d, _ in self._parallel.values()))
+            elapsed = str(max(e for _, e in self._parallel.values()))
+            speed = ""  # one stream's speed would read as the whole
         speed = speed.strip() if speed.strip() and "Unknown" not in speed and speed.strip() != "NA" else ""
         try:
             p = float(pct.strip().rstrip("%"))

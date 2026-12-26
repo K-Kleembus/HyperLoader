@@ -272,6 +272,55 @@ def test_unfinished_parallel_download_is_never_resumed(tmp_path):
     assert not mod._drop_unfinished(FD, target) and part.exists()
 
 
+def test_parallel_download_writes_every_piece(tmp_path):
+    """Seen with a real 1080p video: bytes 4 MiB-4.25 MiB were zeros in every parallel download (the first batch
+    was taken with zip(todo, range(16)), which pulls a 17th piece and drops it) - a broken picture for a moment."""
+    mod = _plugin()
+    size = mod.PIECE * 40 + 123
+    data = bytes((i * 7 + i // 997) % 251 for i in range(size))
+    mod.update_url_query = lambda url, q: q["range"]
+    mod.Request = lambda url, headers=None, extensions=None: url
+
+    class Resp:
+        def __init__(self, rng):
+            a, b = map(int, rng.split("-"))
+            self.body, self.headers = data[a:b + 1], {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return self.body
+
+    class FD:
+        params = {}
+
+        class ydl:  # noqa: N801
+            urlopen = staticmethod(Resp)
+
+        @staticmethod
+        def temp_name(name):
+            return name + ".part"
+
+        def report_destination(self, name):
+            pass
+
+        def _get_impersonate_target(self, info):
+            return None
+
+        def _hook_progress(self, status, info):
+            pass
+
+        def try_rename(self, a, b):
+            os.replace(a, b)
+    target = str(tmp_path / "Video.mp4")
+    assert mod._parallel(FD(), target, {"filesize": size, "url": "https://x.googlevideo.com/v"})
+    assert Path(target).read_bytes() == data and not Path(target + ".part" + mod.MARK).exists()
+
+
 # ---------------------------------------------------------------- links (#25), messages (#26), artists (#22)
 @pytest.mark.parametrize("text,links", [
     ("https://youtu.be/a,https://youtu.be/b", ["https://youtu.be/a", "https://youtu.be/b"]),

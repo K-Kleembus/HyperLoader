@@ -209,7 +209,11 @@ yt-dlp.exe through `--plugin-dirs`, never imported by the app). YouTube throttle
 still work without a PO token to a few dozen KiB/s; the plugin wraps `HttpFD.real_download` and fetches YouTube https
 formats of known size in 256 KiB pieces over 8 connections into yt-dlp's normal `.part` file (same bytes, file names,
 progress lines and cancel cleanup). On any error it deletes its `.part` and lets yt-dlp download as usual (a warning in
-the job log). If a yt-dlp update changes the internals it relies on, it silently does nothing.
+the job log). If a yt-dlp update changes the internals it relies on, it silently does nothing. It writes every piece
+exactly once and checks that the bytes add up before the rename (up to 1.11 the first batch dropped one piece: 256 KiB of
+zeros at 4 MiB in every download – `test_parallel_download_writes_every_piece`).
+`hl_no_ffprobe.py` (same folder): HyperLoader ships no ffprobe, but yt-dlp asks ffprobe for a file's duration before it
+changes chapters (SponsorBlock mark/cut, `ModifyChaptersPP`); the plugin answers from `ffmpeg -i` instead.
 
 ## Synced links and repeat downloads
 `core/sync.py` keeps the synced links (setting `sync.items`: id, module, link, title, options, last sync). A module
