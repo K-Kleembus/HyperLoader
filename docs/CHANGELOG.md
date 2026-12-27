@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.11.0 (unreleased, branch `wip`)
+## 1.11.0 (2026-12-27)
 
 ### New
 - Size and resolution before the download: a line under the link says what the chosen options give
@@ -29,8 +29,9 @@
   recorded fragments.
 - Downloads that were still open when HyperLoader closed (or crashed) come back: the next start says "3 downloads
   were still open" (toast + a banner on the Download tab) with "Continue" and "Discard". Closing no longer deletes
-  half-loaded files, so yt-dlp continues them where they stopped; "Discard" deletes them (only files written by
-  those downloads). Synced links run their sync again, music links are read again (saved songs are skipped). The
+  half-loaded files, so yt-dlp continues them where they stopped (a YouTube download that used the parallel
+  download starts that file over instead; the finished file is complete either way); "Discard" deletes them
+  (only files written by those downloads). Synced links run their sync again, music links are read again (saved songs are skipped). The
   quit question says that open downloads can be continued.
 - SponsorBlock is a choice now: "Sponsor segments: Off / Mark as chapters / Cut out" (before: a checkbox that cut
   them out). "Mark as chapters" keeps the video whole and adds chapters where sponsors, self-promotion and
