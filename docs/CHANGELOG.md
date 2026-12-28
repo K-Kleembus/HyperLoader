@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.1 (2026-12-28)
+
+### Changed
+- "Only a part" (Download and Converter): type only the digits, the colons come by themselves. "1000" becomes 10:00;
+  before, a plain "10" silently meant 10 seconds. Leaving the field turns 0:90 into 1:30. Empty still means from the
+  start / to the end, and fractions ("1:02.5") still work.
+
 ## 1.11.0 (2026-12-27)
 
 ### New

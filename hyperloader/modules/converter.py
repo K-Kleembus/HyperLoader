@@ -6,7 +6,7 @@ import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from PySide6.QtWidgets import QGridLayout, QLineEdit, QWidget
+from PySide6.QtWidgets import QGridLayout, QWidget
 
 from ..core import errors
 from ..core import theme as T
@@ -18,7 +18,7 @@ from ..core.settings import Field
 from ..ui.job_list import JobList
 from ..ui.widgets import Card, button, hbox, label, page_container, page_header
 from ..ui.drop_zone import DropZone
-from ..ui.controls import ElidedCombo, Segmented
+from ..ui.controls import ElidedCombo, Segmented, TimeEdit
 from .ytdlp_options import AUDIO_FORMATS, AUDIO_QUALITIES, parse_time
 
 ACCENT = T.Accent("#7C5CFF", "#38BDF8")
@@ -422,11 +422,7 @@ class ConverterModule(ToolModule):
         g = QGridLayout(self.more)
         g.setContentsMargins(2, 4, 0, 0)
         g.setHorizontalSpacing(32)
-        self.t_from, self.t_to = QLineEdit(), QLineEdit()
-        self.t_from.setPlaceholderText("from  0:00")
-        self.t_to.setPlaceholderText("to  end")
-        for e in (self.t_from, self.t_to):
-            e.setFixedWidth(120)
+        self.t_from, self.t_to = TimeEdit("from  0:00"), TimeEdit("to  end")
         g.addWidget(label("Only a part", "formlabel"), 0, 0)
         g.addLayout(hbox(self.t_from, label("–", "muted"), self.t_to,
                          label("Empty = whole file. “No re-encoding” cuts at the nearest keyframe.", "faint"),
@@ -490,7 +486,7 @@ class ConverterModule(ToolModule):
         trim = self.more_btn.isChecked()  # "Only a part" counts while it can be seen: a closed panel = whole file
         return ConvOptions(mode=self.mode.value() or "video", vformat=self.vf.currentData(), height=self.vr.currentData(),
                            aformat=self.af.currentData(), aquality=self.aq.currentData(), size_mb=self.sz.currentData(),
-                           start=self.t_from.text().strip() if trim else "", end=self.t_to.text().strip() if trim else "")
+                           start=self.t_from.value() if trim else "", end=self.t_to.value() if trim else "")
 
     def _load_options(self) -> None:
         raw = self.ctx.settings.get("converter.last_options") or {}

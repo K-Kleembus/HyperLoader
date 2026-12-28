@@ -1,9 +1,11 @@
 """Input controls: segmented switch, combo boxes that cut their text nicely, folder picker."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QSize, Qt, Signal, QTimer, QPropertyAnimation
+from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QPushButton, QStyle, QStyleOptionComboBox,
     QStylePainter, QWidget,
@@ -151,6 +153,70 @@ class ElidedCombo(QComboBox):
         field = self.style().subControlRect(QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxEditField, self)
         opt.currentText = self.fontMetrics().elidedText(opt.currentText, Qt.ElideRight, max(0, field.width() - 4))
         p.drawControl(QStyle.CE_ComboBoxLabel, opt)
+
+
+def shift_time(text: str, pos: int) -> tuple[str, int] | None:
+    """What a time field shows after an edit: the digits fill up from the right, the colons come by themselves
+    ("1" -> "0:01", "1000" -> "10:00"). ``pos`` is the cursor; it stays in front of the same digits. A "." starts
+    fractions of a second. None: no room for another digit."""
+    text = text.replace(",", ".")
+    whole, dot, frac = text.partition(".")
+    typed = re.sub(r"\D", "", whole)
+    digits = typed.lstrip("0")
+    if len(digits) > 6:
+        return None
+    # all zeros: a typed "0" is a time, what is left of "0:01" after Backspace is an empty field
+    if not digits and not dot and typed != "0" and len(typed) < 3:
+        return "", 0
+    digits = digits.zfill(3)
+    shown = ":".join(filter(None, (digits[:-4], digits[-4:-2], digits[-2:])))
+    if dot:
+        shown += "." + re.sub(r"\D", "", frac)[:3]
+    behind = len(re.sub(r"[^\d.]", "", text[pos:]))
+    at = len(shown)
+    while at and behind:
+        at -= 1
+        behind -= shown[at] != ":"
+    return shown, at
+
+
+class _TimeValidator(QValidator):
+    def validate(self, text: str, pos: int):
+        res = shift_time(text, pos)
+        return (QValidator.Invalid, text, pos) if res is None else (QValidator.Acceptable, *res)
+
+
+class TimeEdit(QLineEdit):
+    """A time in a video: type only the digits (see shift_time). Empty stays empty and shows ``hint``."""
+
+    def __init__(self, hint: str) -> None:
+        super().__init__()
+        self.hint = hint
+        self.setPlaceholderText(hint)
+        self.setFixedWidth(120)
+        self.setValidator(_TimeValidator(self))
+
+    def value(self) -> str:
+        """The time as "M:SS" or "H:MM:SS" ("0:90" -> "1:30"), "" when empty."""
+        whole, _, frac = self.text().partition(".")
+        if not whole:
+            return ""
+        secs = 0
+        for part in whole.split(":"):
+            secs = secs * 60 + int(part)
+        m, s = divmod(secs, 60)
+        h, m = divmod(m, 60)
+        return (f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}") + (f".{frac}" if frac else "")
+
+    def focusInEvent(self, e) -> None:
+        self.setPlaceholderText("0:00")
+        super().focusInEvent(e)
+
+    def focusOutEvent(self, e) -> None:
+        self.setPlaceholderText(self.hint)
+        if self.text() != self.value():
+            self.setText(self.value())
+        super().focusOutEvent(e)
 
 
 class PathPicker(QWidget):

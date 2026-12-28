@@ -6,14 +6,14 @@ import logging
 from dataclasses import asdict
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QLineEdit, QSpinBox, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QSpinBox, QWidget
 
 from ..core import theme as T
 from ..core.icons import icon
 from ..core.tasks import run_in_thread
 from ..ui import motion
 from ..ui.widgets import hbox, label
-from ..ui.controls import Segmented
+from ..ui.controls import Segmented, TimeEdit
 from .ytdlp_options import (
     AUDIO_FORMATS, AUDIO_QUALITIES, COMMON_LANGS, SPONSORBLOCK, SUBTITLE_FORMATS, VIDEO_QUALITIES, DownloadOptions, system_lang,
 )
@@ -131,12 +131,7 @@ class VideoOptions:
         ll = hbox(self.cb_latest, self.sp_latest, "stretch")
         ll.setContentsMargins(0, 0, 0, 0)
         self.latest_box.setLayout(ll)
-        self.clip_from = QLineEdit()
-        self.clip_from.setPlaceholderText("from  0:00")
-        self.clip_to = QLineEdit()
-        self.clip_to.setPlaceholderText("to  end")
-        for e in (self.clip_from, self.clip_to):
-            e.setFixedWidth(120)
+        self.clip_from, self.clip_to = TimeEdit("from  0:00"), TimeEdit("to  end")
         self.clip_lbl = label("Only a part", "formlabel")
         self.clip_fields = QWidget()
         self.clip_fields.setObjectName("Transparent")
@@ -300,7 +295,7 @@ class VideoOptions:
             normalize=self.cb_norm.isChecked(),
             live_from_start=self.cb_live_start.isChecked(), live_wait=False,
             latest=self.sp_latest.value() if self.cb_latest.isChecked() and not self.latest_box.isHidden() else 0,
-            clip_start=self.clip_from.text().strip(), clip_end=self.clip_to.text().strip(),
+            clip_start=self.clip_from.value(), clip_end=self.clip_to.value(),
             sub_format=self.sf.currentData() or "srt")
         analyzed = url is not None and url == self._info_url and self._info is not None
         # waiting only for a link known to be a scheduled stream: --wait-for-video makes yt-dlp retry a deleted,
